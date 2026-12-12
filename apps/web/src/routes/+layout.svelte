@@ -6,10 +6,8 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { ChevronRight, PanelLeft } from '@lucide/svelte';
 	import { goToLogin } from '#lib/login-url.ts';
-	import { newIssueTarget } from '#lib/new-issue-target.ts';
 	import AppSidebar from '#lib/components/AppSidebar.svelte';
 	import NavProgress from '#lib/components/NavProgress.svelte';
-	import NewIssueButton from '#lib/components/NewIssueButton.svelte';
 	import TactLogo from '#lib/components/TactLogo.svelte';
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import ImageLightbox from '#lib/components/ImageLightbox.svelte';
@@ -99,16 +97,6 @@
 		}
 		return [{ label: 'プロジェクト' }];
 	});
-
-	// 上のバーの「課題を追加」。課題の詳細などから、一覧へ戻らずに起票できるようにする
-	const newIssue = $derived(
-		newIssueTarget({
-			canCreate: data.canCreateIssue,
-			current: page.data.project as { key: string; archivedAt: unknown } | undefined,
-			projects: data.projects,
-			url: page.url
-		})
-	);
 </script>
 
 <svelte:head>
@@ -159,9 +147,6 @@
 						{/if}
 					{/each}
 				</nav>
-				<div class="topbar-actions">
-					<NewIssueButton target={newIssue} />
-				</div>
 			</header>
 			<main class="content">
 				<div class="container">
@@ -223,13 +208,6 @@
 		align-items: center;
 		gap: 6px;
 		min-width: 0;
-	}
-	.topbar-actions {
-		margin-left: auto;
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-shrink: 0;
 	}
 	.crumb {
 		color: var(--muted-foreground);

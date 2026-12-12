@@ -108,8 +108,14 @@
 		variant?: 'page' | 'sheet';
 		/** 属性の保存に成功したとき（呼び出し側の一覧を取り直すため） */
 		onsaved?: () => void;
+		/**
+		 * 「新規課題」の行き先。起票できるときだけ詳細ページが渡す（一覧と同じボタン。一覧へ戻らずに起票できるように）。
+		 * 横に出す表示（sheet）では、後ろの一覧の見出しに同じボタンがあるので出さない
+		 */
+		newIssueHref?: string;
 	}
-	let { projectKey, number, variant = 'page', onsaved }: Props = $props();
+	let { projectKey, number, variant = 'page', onsaved, newIssueHref }: Props = $props();
+	const newIssue = $derived(variant === 'page' ? newIssueHref : undefined);
 	const ref = $derived({ key: projectKey, number });
 	const me = $derived(page.data.user);
 	// 同じページで別の課題に切り替えても入力が混ざらないよう、フォームは課題ごとに分ける。
@@ -870,6 +876,10 @@
 				{#if savedType}<IssueTypeTag name={savedType.name} color={savedType.color} />{/if}
 				<StatusPill status={issue.status} statuses={detail.statuses} />
 				<PriorityPill priority={issue.priority} />
+				{#if newIssue}
+					<!-- 1 列の画面では属性の列が下へ回るので、ここに出す（2 列では属性の列の上） -->
+					<a href={newIssue} class="btn btn-primary new-issue-narrow ml-auto"><Plus />新規課題</a>
+				{/if}
 			</div>
 			<!-- 編集中は、見出しの位置にタイトル・本文の入力欄を出す（下の section） -->
 			<div class="flex items-start gap-2" hidden={editing}>
@@ -1345,6 +1355,9 @@
 
 	{#if variant === 'page'}
 		<aside class="side">
+			{#if newIssue}
+				<a href={newIssue} class="btn btn-primary new-issue-wide"><Plus />新規課題</a>
+			{/if}
 			{@render attributes()}
 			{#if perms.delete}
 				<ConfirmAction
@@ -1371,6 +1384,19 @@
 	.side {
 		display: grid;
 		gap: 16px;
+	}
+	/* 「新規課題」は、2 列では属性の列の上の右端（一覧の見出しのボタンと同じ、ページの右上）、1 列では課題キーの行の右端 */
+	.new-issue-wide {
+		display: none;
+		justify-self: end;
+	}
+	@media (min-width: 1100px) {
+		.new-issue-wide {
+			display: inline-flex;
+		}
+		.new-issue-narrow {
+			display: none;
+		}
 	}
 	@media (min-width: 1100px) {
 		.detail:not(.sheet) {
