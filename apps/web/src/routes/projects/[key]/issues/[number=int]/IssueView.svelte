@@ -36,8 +36,7 @@
 		Tag,
 		Timer,
 		Trash2,
-		UsersRound,
-		X
+		UsersRound
 	} from '@lucide/svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
@@ -45,9 +44,20 @@
 	import { formatBytes } from '#lib/attachment-rules.ts';
 	import CommentReactions from '#lib/components/CommentReactions.svelte';
 	import CustomFieldInputs from '#lib/components/CustomFieldInputs.svelte';
+	import DraftBanner from '#lib/components/DraftBanner.svelte';
 	import ConfirmAction from '#lib/components/ConfirmAction.svelte';
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
+	import {
+		clearDraft,
+		draftWriter,
+		isStale,
+		readDraft,
+		restoredValues,
+		type Draft,
+		type DraftBase,
+		type DraftTarget
+	} from '#lib/drafts.ts';
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
 	import PriorityPill from '#lib/components/PriorityPill.svelte';
@@ -304,7 +314,156 @@
 		}
 	}
 	const canSave = $derived(perms.edit || perms.changeStatus || perms.assign);
-	let editing = $state(false);
+	/**
+	 * タイトル・本文の編集を始めたときの入力欄の初期値。null なら表示モード。
+	 * シートで別の課題に切り替えたら閉じるよう、課題キーと組にして持つ
+	 */
+	let editStart = $state<{
+		issue: string;
+		title: string;
+		body: string;
+		/** 編集を始めたときの保存済みの値（バックアップの後にほかの人が変えたかを見分ける） */
+		base: DraftBase;
+	} | null>(null);
+	const editing = $derived(editStart?.issue === issueKey);
+	// 課題を切り替えたら編集を閉じる（課題のページでは、同じコンポーネントのまま別の課題に移る）。
+	// 開いたままにすると、戻ってきたときに編集を始めたときの値で入力欄を開き直してしまう。入力は帯から復元する
+	$effect.pre(() => {
+		void issueKey;
+		untrack(() => {
+			if (editStart && editStart.issue !== issueKey) editStart = null;
+		});
+	});
+	let editRegion = $state<HTMLElement>();
+	let editButton = $state<HTMLButtonElement>();
+	let discardDialog = $state<HTMLDialogElement>();
+	const savedTitleBody = () => ({ title: shown.title, body: shown.description });
+	/** 入力欄を開き、タイトルの欄にフォーカスを移す（押したボタンは隠れるので、移さないとページの先頭に戻る） */
+	async function openEdit(values: { title: string; body: string }) {
+		editStart = { issue: issueKey, ...values, base: savedTitleBody() };
+		await tick();
+		editRegion?.querySelector<HTMLInputElement>('#issue-title')?.focus();
+	}
+	function startEdit() {
+		openEdit({ title: shown.title, body: shown.description });
+	}
+	/**
+	 * 入力欄を閉じる。フォーカスが入力欄の中にあって消えたときは「編集」に戻す
+	 * （属性の「保存」で閉じたときは、そのボタンに残す）。画面は動かさない
+	 */
+	async function closeEdit() {
+		editStart = null;
+		await tick();
+		if (!document.activeElement || document.activeElement === document.body) {
+			editButton?.focus({ preventScroll: true });
+		}
+	}
+	/** 編集中のタイトル・本文の入力欄の値 */
+	function editedValues() {
+		return {
+			title: editRegion?.querySelector<HTMLInputElement>('#issue-title')?.value ?? '',
+			body:
+				editRegion?.querySelector<HTMLTextAreaElement>('textarea#issue-description')?.value ?? ''
+		};
+	}
+	/** 保存済みの値から変えていなければそのまま閉じ、変えていれば破棄するかを確かめる */
+	function cancelEdit() {
+		const { title, body } = editedValues();
+		if (title.trim() === shown.title.trim() && body.trim() === shown.description.trim()) {
+			// 打って元に戻した分は flush で消える（帯の入力があれば keep で書き戻す）。残ったものを読み直す
+			editWriter?.flush();
+			editDraft = readEditDraft();
+			closeEdit();
+		} else discardDialog?.showModal();
+	}
+
+	// 保存していないタイトル・本文の入力のバックアップ（$lib/drafts.ts）。ユーザー ID は値で持ち、
+	// page.data が取り直されても（ID が同じなら）書き込みを作り直さない
+	const userId = $derived(me?.id);
+	const editTarget = $derived<DraftTarget | null>(
+		userId ? { kind: 'edit', userId, projectKey, number } : null
+	);
+	const editWriter = $derived(editTarget && draftWriter(editTarget));
+	// 課題を切り替えたとき・画面を離れるときは、待たずに書く
+	$effect(() => {
+		const w = editWriter;
+		return () => w?.flush();
+	});
+	/** 表示中の課題のバックアップ（帯に出す）。localStorage はブラウザでだけ読む */
+	let editDraft = $state<{ issue: string; draft: Draft } | null>(null);
+	/** 表示中の課題のバックアップを、どの課題のものかと組にして読む（課題を切り替えた直後に前の課題の帯を出さない） */
+	function readIssueDraft(t: DraftTarget | null) {
+		const draft = t && readDraft(t);
+		return draft ? { issue: issueKey, draft } : null;
+	}
+	const readEditDraft = () => readIssueDraft(editTarget);
+	$effect(() => {
+		void editTarget;
+		editDraft = untrack(readEditDraft);
+	});
+	/** 帯の入力を復元も破棄もしていないうちは、打って元に戻したら帯の入力を残す（keep） */
+	const unresolved = (d: { issue: string; draft: Draft } | null) =>
+		d?.issue === issueKey ? d.draft : undefined;
+	function onEditInput() {
+		if (!editStart) return;
+		editWriter?.schedule(editedValues(), savedTitleBody(), {
+			base: editStart.base,
+			keep: unresolved(editDraft)
+		});
+	}
+	function restoreEdit() {
+		const d = editDraft?.draft;
+		if (!d) return;
+		// 注意を見た上で続けるので、次は今の値を元にして比べる（openEdit が base を今の値にする）
+		editDraft = null;
+		openEdit(restoredValues(d, savedTitleBody()));
+	}
+	/** 保存・破棄したとき。待っている書き込みも捨てる（画面を離れたときの flush で戻ってこないように） */
+	function discardEditBackup() {
+		editWriter?.cancel();
+		if (editTarget) clearDraft(editTarget);
+		editDraft = null;
+	}
+
+	// 送っていないコメントのバックアップ。新しいコメントの欄だけ（既存のコメントの編集は対象外）
+	const commentTarget = $derived<DraftTarget | null>(
+		userId ? { kind: 'comment', userId, projectKey, number } : null
+	);
+	const commentWriter = $derived(commentTarget && draftWriter(commentTarget));
+	$effect(() => {
+		const w = commentWriter;
+		return () => w?.flush();
+	});
+	let commentDraft = $state<{ issue: string; draft: Draft } | null>(null);
+	$effect(() => {
+		void commentTarget;
+		commentDraft = untrack(() => readIssueDraft(commentTarget));
+	});
+	let commentFormEl = $state<HTMLFormElement>();
+	let commentEditor = $state<MarkdownEditor>();
+	function onCommentInput() {
+		const body = commentFormEl?.querySelector('textarea')?.value ?? '';
+		commentWriter?.schedule({ body }, { body: '' }, { keep: unresolved(commentDraft) });
+	}
+	function restoreComment() {
+		const textarea = commentFormEl?.querySelector('textarea');
+		if (!commentDraft || !textarea) return;
+		// 送信に失敗したときに戻すのと同じく、input を出して remote form とエディタに伝える
+		textarea.value = commentDraft.draft.body;
+		textarea.dispatchEvent(new Event('input', { bubbles: true }));
+		commentDraft = null;
+		focusCommentEditor();
+	}
+	function discardCommentBackup() {
+		commentWriter?.cancel();
+		if (commentTarget) clearDraft(commentTarget);
+		commentDraft = null;
+	}
+	/** 帯のボタンは消えるので、コメントの欄にフォーカスを移す（エディタが復元した本文を読み込んでから） */
+	async function focusCommentEditor() {
+		await tick();
+		commentEditor?.focus();
+	}
 	/** 差分を開いている履歴（差分の計算は開いたときだけ行う） */
 	const openDiffs = new SvelteSet<string>();
 	let editingComment = $state<string | null>(null);
@@ -429,13 +588,22 @@
 			} finally {
 				pendingComments = pendingComments.filter((c) => c.id !== pending.id);
 			}
-			if (!ok && !textarea.value) {
+			if (ok) discardCommentBackup();
+			// 失敗して本文を戻したときは、戻すときの input で改めてバックアップされる
+			else if (!textarea.value) {
 				textarea.value = body;
 				textarea.dispatchEvent(new Event('input', { bubbles: true }));
 			}
 		})
 	);
 </script>
+
+<svelte:window
+	onpagehide={() => {
+		editWriter?.flush();
+		commentWriter?.flush();
+	}}
+/>
 
 {#snippet attributes()}
 	<form
@@ -444,9 +612,12 @@
 		style="padding: 20px"
 		onformdata={dropUnchanged}
 		{...save.enhance(async ({ submit }) => {
+			// 編集していなかったときの保存（属性だけ）では、タイトル・本文のバックアップを残す
+			const titleBodySent = editing;
 			try {
 				if (await submit()) {
-					editing = false;
+					if (titleBodySent) discardEditBackup();
+					closeEdit();
 					pickedType = undefined;
 					saves++;
 					toast.success('保存しました');
@@ -667,21 +838,9 @@
 				</div>
 			{/key}
 		</div>
-		{#if canSave || perms.edit}
-			<div class="flex flex-wrap items-center gap-2">
-				{#if canSave}<button type="submit" class="btn btn-primary">保存</button>{/if}
-				{#if perms.edit}
-					<!-- 同じ位置で「編集」と「編集をやめる」を切り替える -->
-					<button
-						type="button"
-						class="btn btn-outline btn-sm"
-						aria-pressed={editing}
-						onclick={() => (editing = !editing)}
-					>
-						{#if editing}<X />編集をやめる{:else}<Pencil />タイトル・本文を編集{/if}
-					</button>
-				{/if}
-			</div>
+		{#if canSave}
+			<!-- タイトル・本文の編集中なら、それも一緒に保存する（入力欄は form 属性でこのフォームに紐づく） -->
+			<button type="submit" class="btn btn-primary">保存</button>
 		{:else}
 			<p class="hint">この課題の属性は変更できません</p>
 		{/if}
@@ -712,8 +871,19 @@
 				<StatusPill status={issue.status} statuses={detail.statuses} />
 				<PriorityPill priority={issue.priority} />
 			</div>
-			<div class="flex items-start gap-2">
+			<!-- 編集中は、見出しの位置にタイトル・本文の入力欄を出す（下の section） -->
+			<div class="flex items-start gap-2" hidden={editing}>
 				<h1 class="page-title" style="font-size: 1.375rem; text-wrap: pretty">{issue.title}</h1>
+				{#if perms.edit && !issue.deletedAt}
+					<button
+						type="button"
+						class="btn btn-outline btn-sm mt-0.5 shrink-0"
+						bind:this={editButton}
+						onclick={startEdit}
+					>
+						<Pencil />編集
+					</button>
+				{/if}
 				{#if !issue.deletedAt}
 					<button
 						type="button"
@@ -742,19 +912,21 @@
 			</p>
 		</header>
 
-		{#if variant === 'sheet'}{@render attributes()}{/if}
-
-		{#each save.fields.allIssues() ?? [] as i (i.message)}<FormAlert message={i.message} />{/each}
-
-		{#if editing}
-			<!-- title/description は右列の属性フォーム(id=issue-attributes)に form 属性で紐づけ、編集中だけ送信される -->
-			<div class="card">
+		{#if editing && editStart}
+			<!-- title/description は属性フォーム(id=attrFormId)に form 属性で紐づける。
+			     下の「保存」も属性の「保存」も同じフォームを送り、変えた項目をまとめて 1 回で保存する -->
+			<section
+				class="card"
+				aria-label="タイトル・本文の編集"
+				bind:this={editRegion}
+				oninput={onEditInput}
+			>
 				<div class="field">
 					<label class="label" for="issue-title">タイトル</label>
 					<input
 						class="input"
 						id="issue-title"
-						{...save.fields.title.as('text', shown.title)}
+						{...save.fields.title.as('text', editStart.title)}
 						form={attrFormId}
 						required
 						maxlength={200}
@@ -764,17 +936,48 @@
 					<label class="label" for="issue-description">本文</label>
 					<MarkdownEditor
 						id="issue-description"
-						{...save.fields.description.as('text', shown.description)}
+						{...save.fields.description.as('text', editStart.body)}
 						form={attrFormId}
 						rows={10}
 						label="本文"
 						projectKey={ref.key}
 						{mentionCandidates}
 					/>
-					<p class="hint">{variant === 'page' ? '右' : '上'}の「保存」で反映されます。</p>
 				</div>
-			</div>
-		{:else}
+				<div class="flex justify-end gap-2">
+					<button type="button" class="btn btn-outline" onclick={cancelEdit}>キャンセル</button>
+					<button type="submit" class="btn btn-primary" form={attrFormId}>保存</button>
+				</div>
+				<ConfirmAction
+					bind:dialog={discardDialog}
+					onconfirm={async () => {
+						discardEditBackup();
+						await closeEdit();
+					}}
+					title="タイトル・本文の変更を破棄しますか？"
+					confirmLabel="破棄する"
+					cancelLabel="編集を続ける"
+				/>
+			</section>
+		{/if}
+
+		{#if variant === 'sheet'}{@render attributes()}{/if}
+
+		{#each save.fields.allIssues() ?? [] as i (i.message)}<FormAlert message={i.message} />{/each}
+
+		{#if !editing && editDraft?.issue === issueKey && perms.edit && !issue.deletedAt}
+			<DraftBanner
+				savedAt={editDraft.draft.savedAt}
+				stale={isStale(editDraft.draft, savedTitleBody())}
+				onrestore={restoreEdit}
+				ondiscard={() => {
+					discardEditBackup();
+					editButton?.focus();
+				}}
+			/>
+		{/if}
+
+		{#if !editing}
 			<div class="card body">
 				{#if issue.description}
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it(html:false) で生成した HTML -->
@@ -1098,14 +1301,30 @@
 						<p class="activity-empty">コメントはありません</p>
 					{/if}
 					{#if perms.comment}
-						<form {...commentForm} class="new-comment">
+						<form
+							{...commentForm}
+							class="new-comment"
+							bind:this={commentFormEl}
+							oninput={onCommentInput}
+						>
 							<input {...post.fields.key.as('hidden', ref.key)} />
 							<input {...post.fields.number.as('hidden', ref.number)} />
 							<label class="label" for="new-comment">コメントを追加</label>
+							{#if commentDraft?.issue === issueKey}
+								<DraftBanner
+									savedAt={commentDraft.draft.savedAt}
+									onrestore={restoreComment}
+									ondiscard={() => {
+										discardCommentBackup();
+										focusCommentEditor();
+									}}
+								/>
+							{/if}
 							{#each post.fields.allIssues() ?? [] as i (i.message)}<FormAlert
 									message={i.message}
 								/>{/each}
 							<MarkdownEditor
+								bind:this={commentEditor}
 								id="new-comment"
 								{...post.fields.body.as('text')}
 								rows={3}
