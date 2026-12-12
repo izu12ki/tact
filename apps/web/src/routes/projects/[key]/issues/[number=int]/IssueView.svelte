@@ -335,15 +335,28 @@
 		});
 	});
 	let editRegion = $state<HTMLElement>();
+	let editButton = $state<HTMLButtonElement>();
 	let discardDialog = $state<HTMLDialogElement>();
 	const savedTitleBody = () => ({ title: shown.title, body: shown.description });
+	/** 入力欄を開き、タイトルの欄にフォーカスを移す（押したボタンは隠れるので、移さないとページの先頭に戻る） */
+	async function openEdit(values: { title: string; body: string }) {
+		editStart = { issue: issueKey, ...values, base: savedTitleBody() };
+		await tick();
+		editRegion?.querySelector<HTMLInputElement>('#issue-title')?.focus();
+	}
 	function startEdit() {
-		editStart = {
-			issue: issueKey,
-			title: shown.title,
-			body: shown.description,
-			base: savedTitleBody()
-		};
+		openEdit({ title: shown.title, body: shown.description });
+	}
+	/**
+	 * 入力欄を閉じる。フォーカスが入力欄の中にあって消えたときは「編集」に戻す
+	 * （属性の「保存」で閉じたときは、そのボタンに残す）。画面は動かさない
+	 */
+	async function closeEdit() {
+		editStart = null;
+		await tick();
+		if (!document.activeElement || document.activeElement === document.body) {
+			editButton?.focus({ preventScroll: true });
+		}
 	}
 	/** 編集中のタイトル・本文の入力欄の値 */
 	function editedValues() {
@@ -357,10 +370,10 @@
 	function cancelEdit() {
 		const { title, body } = editedValues();
 		if (title.trim() === shown.title.trim() && body.trim() === shown.description.trim()) {
-			// 打って元に戻した分は flush で消える。前からあったバックアップは残るので読み直す
+			// 打って元に戻した分は flush で消える（帯の入力があれば keep で書き戻す）。残ったものを読み直す
 			editWriter?.flush();
-			editStart = null;
 			editDraft = readEditDraft();
+			closeEdit();
 		} else discardDialog?.showModal();
 	}
 
@@ -388,15 +401,22 @@
 		void editTarget;
 		editDraft = untrack(readEditDraft);
 	});
+	/** 帯の入力を復元も破棄もしていないうちは、打って元に戻したら帯の入力を残す（keep） */
+	const unresolved = (d: { issue: string; draft: Draft } | null) =>
+		d?.issue === issueKey ? d.draft : undefined;
 	function onEditInput() {
-		if (editStart) editWriter?.schedule(editedValues(), savedTitleBody(), editStart.base);
+		if (!editStart) return;
+		editWriter?.schedule(editedValues(), savedTitleBody(), {
+			base: editStart.base,
+			keep: unresolved(editDraft)
+		});
 	}
 	function restoreEdit() {
 		const d = editDraft?.draft;
 		if (!d) return;
-		// 注意を見た上で続けるので、次は今の値を元にして比べる
-		editStart = { issue: issueKey, ...restoredValues(d, savedTitleBody()), base: savedTitleBody() };
+		// 注意を見た上で続けるので、次は今の値を元にして比べる（openEdit が base を今の値にする）
 		editDraft = null;
+		openEdit(restoredValues(d, savedTitleBody()));
 	}
 	/** 保存・破棄したとき。待っている書き込みも捨てる（画面を離れたときの flush で戻ってこないように） */
 	function discardEditBackup() {
@@ -420,9 +440,10 @@
 		commentDraft = untrack(() => readIssueDraft(commentTarget));
 	});
 	let commentFormEl = $state<HTMLFormElement>();
+	let commentEditor = $state<MarkdownEditor>();
 	function onCommentInput() {
 		const body = commentFormEl?.querySelector('textarea')?.value ?? '';
-		commentWriter?.schedule({ body }, { body: '' });
+		commentWriter?.schedule({ body }, { body: '' }, { keep: unresolved(commentDraft) });
 	}
 	function restoreComment() {
 		const textarea = commentFormEl?.querySelector('textarea');
@@ -431,11 +452,17 @@
 		textarea.value = commentDraft.draft.body;
 		textarea.dispatchEvent(new Event('input', { bubbles: true }));
 		commentDraft = null;
+		focusCommentEditor();
 	}
 	function discardCommentBackup() {
 		commentWriter?.cancel();
 		if (commentTarget) clearDraft(commentTarget);
 		commentDraft = null;
+	}
+	/** 帯のボタンは消えるので、コメントの欄にフォーカスを移す（エディタが復元した本文を読み込んでから） */
+	async function focusCommentEditor() {
+		await tick();
+		commentEditor?.focus();
 	}
 	/** 差分を開いている履歴（差分の計算は開いたときだけ行う） */
 	const openDiffs = new SvelteSet<string>();
@@ -590,7 +617,7 @@
 			try {
 				if (await submit()) {
 					if (titleBodySent) discardEditBackup();
-					editStart = null;
+					closeEdit();
 					pickedType = undefined;
 					saves++;
 					toast.success('保存しました');
@@ -848,7 +875,12 @@
 			<div class="flex items-start gap-2" hidden={editing}>
 				<h1 class="page-title" style="font-size: 1.375rem; text-wrap: pretty">{issue.title}</h1>
 				{#if perms.edit && !issue.deletedAt}
-					<button type="button" class="btn btn-outline btn-sm mt-0.5 shrink-0" onclick={startEdit}>
+					<button
+						type="button"
+						class="btn btn-outline btn-sm mt-0.5 shrink-0"
+						bind:this={editButton}
+						onclick={startEdit}
+					>
 						<Pencil />編集
 					</button>
 				{/if}
@@ -920,7 +952,7 @@
 					bind:dialog={discardDialog}
 					onconfirm={async () => {
 						discardEditBackup();
-						editStart = null;
+						await closeEdit();
 					}}
 					title="タイトル・本文の変更を破棄しますか？"
 					confirmLabel="破棄する"
@@ -938,7 +970,10 @@
 				savedAt={editDraft.draft.savedAt}
 				stale={isStale(editDraft.draft, savedTitleBody())}
 				onrestore={restoreEdit}
-				ondiscard={discardEditBackup}
+				ondiscard={() => {
+					discardEditBackup();
+					editButton?.focus();
+				}}
 			/>
 		{/if}
 
@@ -1279,13 +1314,17 @@
 								<DraftBanner
 									savedAt={commentDraft.draft.savedAt}
 									onrestore={restoreComment}
-									ondiscard={discardCommentBackup}
+									ondiscard={() => {
+										discardCommentBackup();
+										focusCommentEditor();
+									}}
 								/>
 							{/if}
 							{#each post.fields.allIssues() ?? [] as i (i.message)}<FormAlert
 									message={i.message}
 								/>{/each}
 							<MarkdownEditor
+								bind:this={commentEditor}
 								id="new-comment"
 								{...post.fields.body.as('text')}
 								rows={3}

@@ -95,6 +95,12 @@
 		handle?.editor.focus(undefined, { defaultSelection: 'rootEnd' });
 	}
 
+	/** 入力欄にフォーカスを移す（見たまま編集なら末尾に）。外から bind:this で呼ぶ */
+	export function focus() {
+		if (rich) focusEditor();
+		else textarea?.focus();
+	}
+
 	onMount(() => {
 		try {
 			if (localStorage.getItem(MODE_KEY) === 'source') mode = 'source';

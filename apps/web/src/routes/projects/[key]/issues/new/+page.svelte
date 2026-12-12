@@ -49,12 +49,13 @@
 	}
 
 	// 起票していないタイトル・本文のバックアップ（$lib/drafts.ts）。子課題の追加は親課題ごとに分ける。
-	// 属性はすぐ選び直せるので残さない
+	// 属性はすぐ選び直せるので残さない。
+	// 対象は値で持ち、data が取り直されても（値が同じなら）書き込みを作り直さず、帯も読み直さない
 	const userId = $derived(data.user?.id);
+	const projectKey = $derived(data.project.key);
+	const parentNumber = $derived(data.parent?.number ?? null);
 	const draftTarget = $derived<DraftTarget | null>(
-		userId
-			? { kind: 'new', userId, projectKey: data.project.key, parent: data.parent?.number ?? null }
-			: null
+		userId ? { kind: 'new', userId, projectKey, parent: parentNumber } : null
 	);
 	const writer = $derived(draftTarget && draftWriter(draftTarget));
 	// 画面を離れるときは待たずに書く
@@ -68,15 +69,25 @@
 		const t = draftTarget;
 		draft = untrack(() => t && readDraft(t));
 	});
-	/** タイトルが空で、本文が空か選んでいる種別のテンプレートのままなら残さない */
+	/**
+	 * タイトルが空で、本文が空か選んでいる種別のテンプレートのままなら残さない。
+	 * 帯をまだ選んでいなければ、属性を変えただけ・打って消しただけでは帯の入力を消さない（keep）
+	 */
 	function scheduleBackup() {
-		writer?.schedule({ title, body: description }, { title: '', body: templateOf(typeId) });
+		writer?.schedule(
+			{ title, body: description },
+			{ title: '', body: templateOf(typeId) },
+			{ keep: draft ?? undefined }
+		);
 	}
+	let titleInput = $state<HTMLInputElement>();
+	/** 帯のボタンは消えるので、タイトルの欄にフォーカスを移す */
 	function restore() {
 		if (!draft) return;
 		title = draft.title ?? '';
 		description = draft.body;
 		draft = null;
+		titleInput?.focus();
 	}
 	const isIssuePage = (location: string) =>
 		/^\/projects\/[^/]+\/issues\/\d+$/.test(new URL(location, window.location.href).pathname);
@@ -122,7 +133,14 @@
 	</div>
 	{#if form?.message}<FormAlert message={form.message} />{/if}
 	{#if draft}
-		<DraftBanner savedAt={draft.savedAt} onrestore={restore} ondiscard={discardBackup} />
+		<DraftBanner
+			savedAt={draft.savedAt}
+			onrestore={restore}
+			ondiscard={() => {
+				discardBackup();
+				titleInput?.focus();
+			}}
+		/>
 	{/if}
 	{#if data.issueTypes.length > 0}
 		<div class="flex items-center gap-2">
@@ -145,6 +163,7 @@
 		class="input title"
 		id="issue-title"
 		name="title"
+		bind:this={titleInput}
 		bind:value={title}
 		placeholder="タイトル"
 		required

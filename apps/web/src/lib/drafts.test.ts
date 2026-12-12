@@ -109,6 +109,15 @@ describe('drafts', () => {
 		expect(readDraft(target, { storage })).toBeNull();
 	});
 
+	it('タイトルも本文も空なら書かずに消す（中身のない帯を出さない）', () => {
+		const target: DraftTarget = { kind: 'new', userId: 'u1', projectKey: 'ACME', parent: null };
+		const initial = { title: '', body: 'テンプレ' };
+		writeDraft(target, { title: 'x', body: 'テンプレ' }, initial, { storage });
+		writeDraft(target, { title: ' ', body: '\n' }, initial, { storage });
+		expect(readDraft(target, { storage })).toBeNull();
+		expect(storage.length).toBe(0);
+	});
+
 	it('30 日を過ぎたものは読むときに消す', () => {
 		writeDraft(edit, { title: 't', body: 'b' }, { title: '', body: '' }, { storage, now: 0 });
 		expect(readDraft(edit, { storage, now: DRAFT_TTL_MS })).not.toBeNull();
@@ -123,6 +132,17 @@ describe('drafts', () => {
 		storage.setItem(draftKey(edit), JSON.stringify({ savedAt: 1, body: 3 }));
 		expect(readDraft(edit, { storage })).toBeNull();
 		expect(storage.getItem(draftKey(edit))).toBeNull();
+		// base の形が違う（期限切れで消えたのと見分けるため now を渡す）
+		storage.setItem(
+			draftKey(edit),
+			JSON.stringify({ savedAt: 1, body: 'b', base: { title: 't', body: 'u' } })
+		);
+		expect(readDraft(edit, { storage, now: 2 })).not.toBeNull();
+		for (const base of [null, 'x', { title: 't' }, { title: 't', body: 1 }]) {
+			storage.setItem(draftKey(edit), JSON.stringify({ savedAt: 1, body: 'b', base }));
+			expect(readDraft(edit, { storage, now: 2 })).toBeNull();
+			expect(storage.getItem(draftKey(edit))).toBeNull();
+		}
 	});
 
 	it('localStorage が使えなくても例外を出さない', () => {
@@ -198,12 +218,31 @@ describe('drafts', () => {
 	it('flush は待たずに書く', () => {
 		vi.useFakeTimers();
 		const w = draftWriter(edit, { storage });
-		w.schedule({ body: 'すぐ' }, { body: '' }, { title: 'a', body: 'b' });
+		w.schedule({ body: 'すぐ' }, { body: '' }, { base: { title: 'a', body: 'b' } });
 		w.flush();
 		expect(readDraft(edit, { storage })).toMatchObject({
 			body: 'すぐ',
 			base: { title: 'a', body: 'b' }
 		});
+	});
+
+	it('keep を渡すと、入力がない（開いたときの値のまま・空）ときは消さずに keep を書き戻す', () => {
+		const target: DraftTarget = { kind: 'new', userId: 'u1', projectKey: 'ACME', parent: null };
+		const initial = { title: '', body: 'テンプレ' };
+		const keep = { title: '前の課題', body: '前の本文', savedAt: 5 };
+		const w = draftWriter(target, { storage });
+		writeDraft(target, { title: '前の課題', body: '前の本文' }, initial, { storage, now: 5 });
+		// 属性だけ変えた・打って消した
+		w.schedule({ title: '', body: 'テンプレ' }, initial, { keep });
+		w.flush();
+		expect(readDraft(target, { storage, now: 6 })).toEqual(keep);
+		// 一度ほかの入力で上書きされても、入力がなくなれば戻す
+		w.schedule({ title: '新しい課題', body: 'テンプレ' }, initial, { keep });
+		w.flush();
+		expect(readDraft(target, { storage, now: 6 })?.title).toBe('新しい課題');
+		w.schedule({ title: '', body: '' }, initial, { keep });
+		w.flush();
+		expect(readDraft(target, { storage, now: 6 })).toEqual(keep);
 	});
 
 	it('cancel の後の flush は何も書かない（保存の後に画面を離れても戻ってこない）', () => {

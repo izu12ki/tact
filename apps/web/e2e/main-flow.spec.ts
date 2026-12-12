@@ -2302,15 +2302,17 @@ test('タイトル・本文はタイトルの横の「編集」で編集し、�
 	const titleBox = region.getByRole('textbox', { name: 'タイトル' });
 	await expect(page.getByRole('button', { name: 'タイトル・本文を編集' })).toHaveCount(0);
 
-	// 入力欄の下の「保存」
+	// 入力欄の下の「保存」。開くとタイトルの欄に、閉じると「編集」にフォーカスを移す
 	await editButton.click();
 	await expect(region).toBeVisible();
 	await expect(heading).toBeHidden();
+	await expect(titleBox).toBeFocused();
 	await titleBox.fill('編集で変えたタイトル');
 	await region.getByRole('button', { name: '保存', exact: true }).click();
 	await expect(page.getByText('保存しました').first()).toBeVisible();
 	await expect(heading).toHaveText('編集で変えたタイトル');
 	await expect(region).toBeHidden();
+	await expect(editButton).toBeFocused();
 
 	// 編集中に属性の「保存」を押すと、タイトルも一緒に 1 回で保存される
 	await editButton.click();
@@ -2329,6 +2331,7 @@ test('タイトル・本文はタイトルの横の「編集」で編集し、�
 	await region.getByRole('button', { name: 'キャンセル' }).click();
 	await expect(region).toBeHidden();
 	await expect(discard).toBeHidden();
+	await expect(editButton).toBeFocused();
 
 	// 変えていれば確かめる。「編集を続ける」なら入力が残り、「破棄する」なら閉じて元のまま
 	await editButton.click();
@@ -2342,6 +2345,7 @@ test('タイトル・本文はタイトルの横の「編集」で編集し、�
 	await discard.getByRole('button', { name: '破棄する' }).click();
 	await expect(region).toBeHidden();
 	await expect(heading).toHaveText('属性と一緒に保存');
+	await expect(editButton).toBeFocused();
 
 	// 後のテストのために元に戻す
 	await editButton.click();
@@ -2381,6 +2385,7 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 	await banner.getByRole('button', { name: '復元する' }).click();
 	await expect(banner).toBeHidden();
 	await expect(titleBox).toHaveValue('復元するタイトル');
+	await expect(titleBox).toBeFocused();
 	await expect(body).toContainText('復元する本文');
 	// 保存すると消え、再読み込みしても出ない
 	await region.getByRole('button', { name: '保存', exact: true }).click();
@@ -2389,12 +2394,23 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 	await expect(heading).toHaveText('復元するタイトル');
 	await expect(banner).toBeHidden();
 
-	// 帯の「破棄する」で消える
+	// 帯を選ばずに「編集」で打って元に戻しても、前の入力は消さない（キャンセルすると帯が戻る）
 	await editButton.click();
 	await titleBox.fill('破棄するタイトル');
 	await reload();
+	await expect(banner).toBeVisible();
+	await editButton.click();
+	await titleBox.fill('打って');
+	await titleBox.fill('復元するタイトル');
+	await region.getByRole('button', { name: 'キャンセル' }).click();
+	await expect(banner).toBeVisible();
+	await reload();
+	await expect(banner).toBeVisible();
+
+	// 帯の「破棄する」で消える
 	await banner.getByRole('button', { name: '破棄する' }).click();
 	await expect(banner).toBeHidden();
+	await expect(editButton).toBeFocused();
 	await reload();
 	await expect(banner).toBeHidden();
 
@@ -2482,6 +2498,7 @@ test('書きかけのコメントは、次に開いたときに復元できる',
 	await banner.getByRole('button', { name: '復元する' }).click();
 	await expect(banner).toBeHidden();
 	await expect(box).toHaveText('書きかけのコメント');
+	await expect(box).toBeFocused();
 	// 送ると消え、再読み込みしても出ない
 	await form.getByRole('button', { name: 'コメントする' }).click();
 	await expect(
@@ -2494,8 +2511,16 @@ test('書きかけのコメントは、次に開いたときに復元できる',
 	await expect(box).toHaveAttribute('contenteditable', 'true');
 	await box.fill('捨てるコメント');
 	await reload();
+	await expect(banner).toBeVisible();
+	// 帯を選ばずに打って消しても、前の入力は消さない
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.fill('別のコメント');
+	await box.fill('');
+	await reload();
+	await expect(banner).toBeVisible();
 	await banner.getByRole('button', { name: '破棄する' }).click();
 	await expect(banner).toBeHidden();
+	await expect(box).toBeFocused();
 	await reload();
 	await expect(banner).toBeHidden();
 });
@@ -2523,11 +2548,17 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 	await open('/projects/ACME/issues/new?parent=1');
 	await expect(banner).toBeHidden();
 
+	// 帯を選ばずに属性や種別を変えても、前の入力は消さない
 	await open('/projects/ACME/issues/new');
+	await page.getByLabel('優先度').selectOption('high');
+	await page.getByLabel('種別').selectOption({ label: 'バグ' });
+	await open('/projects/ACME/issues/new');
+	await expect(banner).toBeVisible();
 	await banner.getByRole('button', { name: '復元する' }).click();
 	await expect(banner).toBeHidden();
 	await expect(title).toHaveValue('書きかけの課題');
 	await expect(body).toContainText('書きかけの本文');
+	await expect(title).toBeFocused();
 	// 起票すると消え、もう一度開いても出ない
 	await page.getByRole('button', { name: '起票する' }).first().click();
 	await expect(page.getByRole('heading', { name: '書きかけの課題' })).toBeVisible();
@@ -2541,6 +2572,30 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 	await expect(page).toHaveURL(/\/login/);
 	await login(page, 'admin@example.com');
 	await open('/projects/ACME/issues/new');
+	await expect(banner).toBeVisible();
+	await banner.getByRole('button', { name: '破棄する' }).click();
+	await expect(title).toBeFocused();
+
+	// 子課題の追加から（同じ画面のまま）新規課題へ移っても、入力を持ち越さない。
+	// 子課題の追加の入力はそちらのバックアップに残る。今は直接移るリンクがないので、アプリの中に置いて押す
+	await open('/projects/ACME/issues/new?parent=1');
+	await title.fill('子課題の下書き');
+	await page.getByLabel('優先度').selectOption('high');
+	await page
+		.locator('form')
+		.first()
+		.evaluate((form) => {
+			const a = Object.assign(document.createElement('a'), { href: '/projects/ACME/issues/new' });
+			form.before(a);
+			a.click();
+		});
+	await expect(page).toHaveURL(/\/issues\/new$/);
+	await expect(page.getByRole('heading', { name: '新規課題' })).toBeVisible();
+	await expect(title).toHaveValue('');
+	await expect(page.getByLabel('優先度')).toHaveValue('medium');
+	await expect(banner).toBeHidden();
+	await page.goBack();
+	await expect(page.getByRole('heading', { name: /子課題を追加/ })).toBeVisible();
 	await expect(banner).toBeVisible();
 	await banner.getByRole('button', { name: '破棄する' }).click();
 });

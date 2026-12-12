@@ -57,20 +57,28 @@ export function readDraft(
 	return draft;
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
 function isDraft(v: unknown): v is Draft {
-	if (typeof v !== 'object' || v === null) return false;
-	const d = v as Record<string, unknown>;
+	if (!isRecord(v)) return false;
 	return (
-		typeof d.body === 'string' &&
-		typeof d.savedAt === 'number' &&
-		(d.title === undefined || typeof d.title === 'string')
+		typeof v.body === 'string' &&
+		typeof v.savedAt === 'number' &&
+		(v.title === undefined || typeof v.title === 'string') &&
+		(v.base === undefined ||
+			(isRecord(v.base) && typeof v.base.title === 'string' && typeof v.base.body === 'string'))
 	);
 }
 
-const same = (a: DraftValues, b: DraftValues) =>
-	(a.title ?? '').trim() === (b.title ?? '').trim() && a.body.trim() === b.body.trim();
+/** 残す入力があるか。開いたときの値（initial）のまま（前後の空白を除く）か、タイトルも本文も空なら無い */
+function hasInput(values: DraftValues, initial: DraftValues): boolean {
+	const title = (values.title ?? '').trim();
+	const body = values.body.trim();
+	if (title === '' && body === '') return false;
+	return title !== (initial.title ?? '').trim() || body !== initial.body.trim();
+}
 
-/** 開いたときの値（initial）と同じなら書かずに消す */
+/** 残す入力が無ければ（hasInput）書かずに消す */
 export function writeDraft(
 	t: DraftTarget,
 	values: DraftValues,
@@ -80,7 +88,7 @@ export function writeDraft(
 	const key = draftKey(t);
 	try {
 		storage ??= defaultStorage();
-		if (same(values, initial)) {
+		if (!hasInput(values, initial)) {
 			storage.removeItem(key);
 			return;
 		}
@@ -125,20 +133,26 @@ export function draftWriter(
 	{ delayMs = WRITE_DELAY_MS, storage }: { delayMs?: number; storage?: Storage } = {}
 ) {
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let pending: [DraftValues, DraftValues, DraftBase | undefined] | undefined;
+	let pending: [DraftValues, DraftValues, ScheduleOptions] | undefined;
 
 	function flush() {
 		clearTimeout(timer);
 		timer = undefined;
 		if (!pending) return;
-		const [values, initial, base] = pending;
+		const [values, initial, { base, keep }] = pending;
 		pending = undefined;
-		writeDraft(t, values, initial, { base, storage });
+		if (keep && !hasInput(values, initial)) {
+			try {
+				(storage ?? defaultStorage()).setItem(draftKey(t), JSON.stringify(keep));
+			} catch {
+				// 書けなければバックアップを取らないだけ
+			}
+		} else writeDraft(t, values, initial, { base, storage });
 	}
 
 	return {
-		schedule(values: DraftValues, initial: DraftValues, base?: DraftBase) {
-			pending = [values, initial, base];
+		schedule(values: DraftValues, initial: DraftValues, options: ScheduleOptions = {}) {
+			pending = [values, initial, options];
 			clearTimeout(timer);
 			timer = setTimeout(flush, delayMs);
 		},
@@ -151,4 +165,12 @@ export function draftWriter(
 	};
 }
 
-export type DraftWriter = ReturnType<typeof draftWriter>;
+type ScheduleOptions = {
+	/** 編集を始めたときの保存済みの値（isStale で使う） */
+	base?: DraftBase;
+	/**
+	 * 帯に出していて、まだ復元も破棄もしていないバックアップ。入力が無くなったら（属性だけ変えた・
+	 * 打って消した）消さずにこれを書き戻す。帯の選択より先に前の入力が消えないように
+	 */
+	keep?: Draft;
+};
