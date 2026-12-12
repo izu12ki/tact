@@ -1686,12 +1686,14 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await viewerPage.goto('/projects/ACME');
 	await expect(viewerPage.getByRole('row', { name: /ログインできない/ })).toBeVisible();
 	await expect(viewerPage.getByRole('link', { name: '新規課題' })).toHaveCount(0);
+	await expect(viewerPage.getByRole('link', { name: '課題を追加', exact: true })).toHaveCount(0);
 	await expect(viewerPage.getByRole('button', { name: 'CSV 出力' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('button', { name: 'まとめて操作' })).toHaveCount(0);
 	await viewerPage.goto('/projects/ACME/issues/1');
 	await expect(viewerPage.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
 	await expect(viewerPage.getByRole('textbox', { name: 'コメントを追加' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('link', { name: '子課題を追加' })).toHaveCount(0);
+	await expect(viewerPage.getByRole('link', { name: '課題を追加', exact: true })).toHaveCount(0);
 	await expect(viewerPage.getByLabel('ステータス')).toBeDisabled();
 	await expect(viewerPage.getByRole('button', { name: 'ウォッチする' })).toBeDisabled();
 	// URL を直接開いても起票画面は出ない。直接開いた応答はいつも静的な枠（200）なので、描いた画面で確かめる
@@ -2576,19 +2578,12 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 	await banner.getByRole('button', { name: '破棄する' }).click();
 	await expect(title).toBeFocused();
 
-	// 子課題の追加から（同じ画面のまま）新規課題へ移っても、入力を持ち越さない。
-	// 子課題の追加の入力はそちらのバックアップに残る。今は直接移るリンクがないので、アプリの中に置いて押す
+	// 子課題の追加から（同じ画面のまま）上のバーの「課題を追加」で新規課題へ移っても、入力を持ち越さない。
+	// 子課題の追加の入力はそちらのバックアップに残る
 	await open('/projects/ACME/issues/new?parent=1');
 	await title.fill('子課題の下書き');
 	await page.getByLabel('優先度').selectOption('high');
-	await page
-		.locator('form')
-		.first()
-		.evaluate((form) => {
-			const a = Object.assign(document.createElement('a'), { href: '/projects/ACME/issues/new' });
-			form.before(a);
-			a.click();
-		});
+	await page.getByRole('banner').getByRole('link', { name: '課題を追加' }).click();
 	await expect(page).toHaveURL(/\/issues\/new$/);
 	await expect(page.getByRole('heading', { name: '新規課題' })).toBeVisible();
 	await expect(title).toHaveValue('');
@@ -2675,4 +2670,53 @@ test('チームでプロジェクトに参加させ、チームから外すと�
 
 	await memberContext.close();
 	await adminContext.close();
+});
+
+// 上のバーの「課題を追加」。main-flow が作ったプロジェクト（ACME・DEMO など）と管理者を使う
+test('上のバーの「課題を追加」は、プロジェクトの中ではその起票画面へ、外では参加プロジェクトを選んで開く', async ({
+	page
+}) => {
+	await login(page, 'admin@example.com');
+	const topbar = page.getByRole('banner');
+	const addLink = topbar.getByRole('link', { name: '課題を追加' });
+	const addMenuButton = topbar.getByRole('button', { name: '課題を追加' });
+	const menu = topbar.getByRole('navigation', { name: '課題を追加するプロジェクト' });
+
+	// 課題の詳細から、そのプロジェクトの起票画面へ。起票画面では出さない
+	await page.goto('/projects/ACME/issues/1');
+	await addLink.click();
+	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/new$/);
+	await expect(page.getByRole('heading', { name: '新規課題' })).toBeVisible();
+	await expect(addLink).toHaveCount(0);
+
+	// アーカイブ済みのプロジェクトの中では出さず、外で選ぶときにも出さない
+	await page.goto('/admin/projects/new');
+	await page.getByLabel('キー').fill('ARCHIVED');
+	await page.getByLabel('プロジェクト名').fill('アーカイブ済みの案件');
+	await page.getByRole('button', { name: '作成' }).click();
+	await expect(page).toHaveURL(/\/projects\/ARCHIVED$/);
+	await expect(addLink).toBeVisible();
+	await page.goto('/projects/ARCHIVED/settings');
+	await page.getByRole('button', { name: 'アーカイブする' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'アーカイブする' }).click();
+	await expect(page.getByRole('button', { name: 'アーカイブを解除' })).toBeVisible();
+	await page.goto('/projects/ARCHIVED');
+	await expect(page.getByText('このプロジェクトはアーカイブ済みです（閲覧のみ）。')).toBeVisible();
+	await expect(addLink).toHaveCount(0);
+	await expect(addMenuButton).toHaveCount(0);
+
+	// プロジェクトの外では、参加プロジェクトを選ぶ。Escape で閉じる
+	await page.goto('/issues');
+	await addMenuButton.click();
+	await expect(addMenuButton).toHaveAttribute('aria-expanded', 'true');
+	await expect(menu.getByRole('link', { name: /ACME サイト改修/ })).toBeVisible();
+	await expect(menu.getByRole('link', { name: /アーカイブ済みの案件/ })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(menu).toHaveCount(0);
+	await expect(addMenuButton).toBeFocused();
+	await addMenuButton.click();
+	await menu.getByRole('link', { name: /デモ/ }).click();
+	await expect(page).toHaveURL(/\/projects\/DEMO\/issues\/new$/);
+	await expect(page.getByRole('heading', { name: '新規課題' })).toBeVisible();
+	await expect(menu).toHaveCount(0);
 });
