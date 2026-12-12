@@ -136,6 +136,9 @@ export const project = sqliteTable(
 	(t) => [uniqueIndex('project_key_uq').on(t.key)]
 );
 
+/**
+ * プロジェクトの参加者。消すと project_member_unassign が、そのプロジェクトの課題の担当から外す（管理者の行を除く）
+ */
 export const projectMember = sqliteTable(
 	'project_member',
 	{
@@ -145,11 +148,59 @@ export const projectMember = sqliteTable(
 		userId: text('user_id')
 			.notNull()
 			.references(() => user.id),
+		/**
+		 * 真 = 個人として追加。偽 = チーム経由でだけ参加。行がある ⇔ direct か、このプロジェクトに入っているチームのどれかにいる
+		 * （services/teams.ts が保つ）
+		 */
+		direct: integer('direct', { mode: 'boolean' }).notNull().default(true),
 		createdAt: createdAt()
 	},
 	(t) => [
 		primaryKey({ columns: [t.projectId, t.userId] }),
 		index('project_member_user_idx').on(t.userId)
+	]
+);
+
+export const team = sqliteTable(
+	'team',
+	{
+		id: text().primaryKey(),
+		name: text().notNull(),
+		createdAt: createdAt(),
+		updatedAt: updatedAt()
+	},
+	(t) => [uniqueIndex('team_name_uq').on(t.name)]
+);
+
+export const teamMember = sqliteTable(
+	'team_member',
+	{
+		teamId: text('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id),
+		createdAt: createdAt()
+	},
+	(t) => [primaryKey({ columns: [t.teamId, t.userId] }), index('team_member_user_idx').on(t.userId)]
+);
+
+/** チームが入っているプロジェクト。チームのメンバーは project_member に direct = 偽で入る */
+export const projectTeam = sqliteTable(
+	'project_team',
+	{
+		projectId: text('project_id')
+			.notNull()
+			.references(() => project.id, { onDelete: 'cascade' }),
+		teamId: text('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' }),
+		createdAt: createdAt()
+	},
+	(t) => [
+		primaryKey({ columns: [t.projectId, t.teamId] }),
+		index('project_team_team_idx').on(t.teamId)
 	]
 );
 
@@ -189,6 +240,23 @@ export const invitationProject = sqliteTable(
 	(t) => [
 		primaryKey({ columns: [t.invitationId, t.projectId] }),
 		index('invitation_project_project_idx').on(t.projectId)
+	]
+);
+
+/** 招待を受け入れたときに入るチーム */
+export const invitationTeam = sqliteTable(
+	'invitation_team',
+	{
+		invitationId: text('invitation_id')
+			.notNull()
+			.references(() => invitation.id, { onDelete: 'cascade' }),
+		teamId: text('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' })
+	},
+	(t) => [
+		primaryKey({ columns: [t.invitationId, t.teamId] }),
+		index('invitation_team_team_idx').on(t.teamId)
 	]
 );
 
@@ -358,8 +426,14 @@ export const issue = sqliteTable(
 	(t) => [
 		uniqueIndex('issue_project_number_uq').on(t.projectId, t.number),
 		// カンバン: 列の先頭 N 件を、並び順（position, number）に索引だけで読んで止める。削除した課題も索引で飛ばす
-		// （services/issues.ts の boardCardsQuery）。一覧の「完了以外」・列の末尾の位置（max(position)）も先頭の 2 列で使う
+		// （services/issues.ts の boardCardsQuery）。列の末尾の位置（max(position)）も先頭の 2 列で使う
 		index('issue_board_idx').on(t.projectId, t.status, t.position, t.number, t.deletedAt),
+		// 課題一覧の既定（完了以外・番号順）の 1 ページを、完了の課題を飛ばしながら読まずに 25 件だけ読む
+		// （services/issues.ts の listFilterConds）。完了以外の課題だけの索引なので、完了の課題が多くても読む行は増えない。
+		// 'done' は DONE_STATUS と同じ値。文の側も同じ字面（status <> 'done'）で書かないと SQLite はこの索引を使わない
+		index('issue_open_idx')
+			.on(t.projectId, t.number)
+			.where(sql`${t.status} <> 'done' and ${t.deletedAt} is null`),
 		// タイムライン: 表示の開始日以降に終わる課題だけを、ステータスごとに読む（services/issues.ts の timelineQueries）
 		index('issue_timeline_idx').on(
 			t.projectId,

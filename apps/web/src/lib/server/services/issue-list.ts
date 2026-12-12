@@ -24,9 +24,9 @@ import {
 	parentByNumberQuery,
 	parentCandidatesQuery,
 	readsByPerson,
-	sortOrder,
-	toIssueListViewItems
+	sortOrder
 } from './issues';
+import { issueNamer, issueTypesRead } from './issue-names';
 import {
 	cachedByKey,
 	checkProjectAccess,
@@ -59,8 +59,9 @@ export function pageIdsCond(db: DB, where: SQL | undefined, order: SQL[], page: 
 
 /**
  * 一覧の 1 ページ。番号の順は索引（プロジェクト・番号）の順に読み、1 ページ分で止まるので、そのまま引く。
- * ほかの並び順と、人の索引から読む絞り込み（readsByPerson）では、SQLite は条件に合うすべての課題で画面に出す列
- * （担当者・カテゴリーの名前など）を作ってから並べるので、1 ページ分の ID を先に選んでから列を引く（D1 の読み取りが減る）
+ * ほかの並び順と、人の索引から読む絞り込み（readsByPerson）では、1 ページ分の ID を先に選んでから列を引く。
+ * SQLite が条件に合う課題をすべて並べてから 1 ページを取るときは、並べる前にすべての課題で親課題の番号を引くため。
+ * ID を先に選ぶと 1 ページで約 75 行多く読むので、条件に合う課題のうち親課題のあるものが少ないと、かえって増える
  */
 function listPageQuery(
 	db: DB,
@@ -154,7 +155,7 @@ export async function getIssueListRows(
 	const offset = (page - 1) * ISSUE_PAGE_SIZE;
 	const filtered = !isDefaultListFilters(filters);
 	const where = filtered ? listFilterConds(key, ofProject(db, key), filters) : undefined;
-	const [access, issues, [{ total }], assignees, categories, milestones, deletedIssues] =
+	const [access, issues, [{ total }], assignees, categories, milestones, deletedIssues, types] =
 		await ctx.readBatch([
 			projectAccessRead(ctx, key),
 			filtered
@@ -168,16 +169,21 @@ export async function getIssueListRows(
 			assignableUsersRead(db, key),
 			categoriesOf(db, key),
 			milestonesOf(db, key),
-			deletedIssuesOf(db, key)
+			deletedIssuesOf(db, key),
+			issueTypesRead(db, key)
 		]);
+	const project = checkProjectAccess(ctx, access);
+	const assignable = toAssignable(assignees);
+	// 名前は同じ batch で読んだプロジェクトの一覧から付ける（課題ごとに名前の表を引かない。issues.ts の issueListViewQuery）
+	const names = await issueNamer(db, issues, { types, categories, milestones, users: assignable });
 	return {
-		project: checkProjectAccess(ctx, access),
-		issues: toIssueListViewItems(issues).map(({ categoriesJson, ...i }) => ({
+		project,
+		issues: issues.map(({ typeId, milestoneId, assigneeIds, categoryIds, ...i }) => ({
 			...i,
-			categoryNames: JSON.parse(categoriesJson) as string[]
+			...names({ typeId, milestoneId, assigneeIds, categoryIds })
 		})),
 		total,
-		assignees: toAssignable(assignees),
+		assignees: assignable,
 		categories,
 		milestones,
 		deletedIssues
