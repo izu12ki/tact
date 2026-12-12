@@ -1692,6 +1692,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(viewerPage.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
 	await expect(viewerPage.getByRole('textbox', { name: 'コメントを追加' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('link', { name: '子課題を追加' })).toHaveCount(0);
+	await expect(viewerPage.getByRole('link', { name: '新規課題' })).toHaveCount(0);
 	await expect(viewerPage.getByLabel('ステータス')).toBeDisabled();
 	await expect(viewerPage.getByRole('button', { name: 'ウォッチする' })).toBeDisabled();
 	// URL を直接開いても起票画面は出ない。直接開いた応答はいつも静的な枠（200）なので、描いた画面で確かめる
@@ -2675,4 +2676,50 @@ test('チームでプロジェクトに参加させ、チームから外すと�
 
 	await memberContext.close();
 	await adminContext.close();
+});
+
+// 課題の詳細の「新規課題」。main-flow が作ったプロジェクト（ACME）と管理者を使う
+test('課題の詳細の「新規課題」から、一覧へ戻らずにそのプロジェクトの起票画面を開く', async ({
+	page
+}) => {
+	await login(page, 'admin@example.com');
+	const main = page.getByRole('main');
+	const newIssue = main.getByRole('link', { name: '新規課題' });
+	const inSide = main.getByRole('complementary').getByRole('link', { name: '新規課題' });
+
+	// 2 列の画面では属性の列の上（一覧の見出しのボタンと同じ、ページの右上）
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/projects/ACME/issues/1');
+	await expect(inSide).toBeVisible();
+	await expect(newIssue).toHaveCount(1);
+	await newIssue.click();
+	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/new$/);
+	await expect(page.getByRole('heading', { name: '新規課題' })).toBeVisible();
+
+	// 1 列の画面では属性の列が下へ回るので、課題キーの行の右端に 1 つだけ出す
+	await page.setViewportSize({ width: 1000, height: 800 });
+	await page.goto('/projects/ACME/issues/1');
+	await expect(newIssue).toBeVisible();
+	await expect(newIssue).toHaveCount(1);
+	await expect(inSide).toHaveCount(0);
+
+	// アーカイブ済みのプロジェクトの課題では出さない
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/admin/projects/new');
+	await page.getByLabel('キー').fill('ARCHIVED');
+	await page.getByLabel('プロジェクト名').fill('アーカイブ済みの案件');
+	await page.getByRole('button', { name: '作成' }).click();
+	await expect(page).toHaveURL(/\/projects\/ARCHIVED$/);
+	await newIssue.click();
+	await page.getByLabel('タイトル').fill('アーカイブ前の課題');
+	await page.getByRole('button', { name: '起票する' }).first().click();
+	await expect(page.getByRole('heading', { name: 'アーカイブ前の課題' })).toBeVisible();
+	await expect(inSide).toBeVisible();
+	await page.goto('/projects/ARCHIVED/settings');
+	await page.getByRole('button', { name: 'アーカイブする' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'アーカイブする' }).click();
+	await expect(page.getByRole('button', { name: 'アーカイブを解除' })).toBeVisible();
+	await page.goto('/projects/ARCHIVED/issues/1');
+	await expect(page.getByRole('heading', { name: 'アーカイブ前の課題' })).toBeVisible();
+	await expect(newIssue).toHaveCount(0);
 });

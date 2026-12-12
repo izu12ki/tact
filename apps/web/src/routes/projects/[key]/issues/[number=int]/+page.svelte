@@ -2,7 +2,13 @@
 	import IssueView from './IssueView.svelte';
 	import type { PageProps } from './$types';
 
-	let { params }: PageProps = $props();
+	let { data, params }: PageProps = $props();
+	// 一覧の「新規課題」と同じ条件（起票できる人で、アーカイブ済みでないプロジェクト）
+	const newIssueHref = $derived(
+		data.canCreateIssue && !data.project.archivedAt
+			? `/projects/${params.key}/issues/new`
+			: undefined
+	);
 </script>
 
-<IssueView projectKey={params.key} number={params.number} />
+<IssueView projectKey={params.key} number={params.number} {newIssueHref} />
