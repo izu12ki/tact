@@ -683,11 +683,12 @@ export const notification = sqliteTable(
 		index('notification_project_idx')
 			.on(t.projectId, t.createdAt)
 			.where(sql`${t.projectId} is not null`),
-		// 課題を開いたときに、その課題の自分宛ての未読だけを引く（markIssueRead・課題の詳細）。
-		// 統計のない DB（本番の D1）では、user_id = ? と書くと主キーの範囲（その人の通知すべて）を選ぶので、
-		// 引く文は `+user_id = ?` と書いて主キーを使えなくする
-		index('notification_issue_unread_idx')
-			.on(t.issueId, t.userId)
+		// 人の未読だけを引く（課題を開いたときの既読・課題の詳細・すべて既読・プロジェクトや管理者から外したときの
+		// トリガー）。統計のない DB（本番の D1）は、この索引があっても主キーの範囲（その人の通知すべて）を選ぶので、
+		// 引く文は INDEXED BY でこの索引を指定する（services/notifications.ts の unreadNotifications、
+		// drizzle/*_unread_index/migration.sql のトリガー）
+		index('notification_unread_idx')
+			.on(t.userId, t.issueId)
 			.where(sql`${t.readAt} is null`)
 	]
 );

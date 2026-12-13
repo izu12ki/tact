@@ -1,5 +1,5 @@
 import type { Client, InArgs } from '@libsql/client';
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { UUID, uuidv7 } from 'uuidv7';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mentionToken } from '#lib/mentions.ts';
@@ -24,7 +24,7 @@ import {
 	markAllRead,
 	markIssueRead,
 	markRead,
-	ownUnread,
+	ownUnreadRows,
 	unreadCounts,
 	unreadCountsRead
 } from './notifications';
@@ -142,14 +142,15 @@ describe('notifications service', () => {
 		]);
 	});
 
-	it('課題を開いて既読にする UPDATE は、その課題の自分宛ての未読だけを部分索引で引く', async () => {
+	it('課題を開いて既読にする UPDATE は、その課題の自分宛ての未読だけを部分索引で引き、主キーで更新する', async () => {
 		const plan = await planOf(
 			db
 				.update(notification)
 				.set({ readAt: new Date() })
-				.where(and(ownUnread(guest.id), eq(notification.issueId, 'x')))
+				.where(ownUnreadRows(db, guest.id, eq(notification.issueId, 'x')))
 		);
-		expect(plan.join('\n')).toContain('notification_issue_unread_idx');
+		expect(plan.join('\n')).toContain('notification_unread_idx (user_id=? AND issue_id=?)');
+		expect(plan.join('\n')).toContain('PRIMARY KEY (user_id=? AND id=?)');
 	});
 
 	it('一覧は課題ごとの通知とまとめ通知を、作った時刻の新しい順に並べる', async () => {
@@ -263,6 +264,8 @@ describe('notifications service', () => {
 			const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: args as InArgs });
 			const plan = r.rows.map((row) => String(row.detail)).join('\n');
 			expect(plan, text).not.toMatch(/SCAN notification\b/);
+			// 未読を引く文は未読の部分索引を通す（主キーの範囲 = その人の通知すべてを読まない）
+			if (/"read_at" is null/.test(text)) expect(plan, text).toContain('notification_unread_idx');
 		}
 	});
 

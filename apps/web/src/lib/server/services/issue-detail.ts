@@ -33,7 +33,7 @@ import {
 	projectAccessRead,
 	type ProjectCond
 } from './project-access';
-import { ownUnread, toUnreadCounts, unreadCountsRead } from './notifications';
+import { ownUnread, toUnreadCounts, unreadCountsRead, unreadNotifications } from './notifications';
 import { assignableUsersRead, toAssignable } from './assignable-cache';
 
 const parent = alias(issue, 'parent');
@@ -137,7 +137,7 @@ function watchingQuery(
 		);
 }
 
-/** この課題に自分宛ての未読の通知があるか（あれば 1 行）。部分索引 notification_issue_unread_idx で引く（ownUnread） */
+/** この課題に自分宛ての未読の通知があるか（あれば 1 行）。部分索引 notification_unread_idx で引く（unreadNotifications） */
 function unreadNotificationQuery(
 	db: DB,
 	of: ProjectCond,
@@ -146,7 +146,7 @@ function unreadNotificationQuery(
 ) {
 	return db
 		.select({ unread: sql<number>`1`.as('unread_notification') })
-		.from(notification)
+		.from(unreadNotifications)
 		.where(
 			and(
 				ownUnread(actorId),

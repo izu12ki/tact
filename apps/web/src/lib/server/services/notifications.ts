@@ -116,12 +116,28 @@ function hrefOf(
 const projectJoin = eq(project.id, sql`coalesce(${notification.projectId}, ${issue.projectId})`);
 
 /**
- * 自分宛ての未読。部分索引 notification_issue_unread_idx (issue_id, user_id) で引くよう、user_id を `+user_id` と書く。
- * 通知の表は主キー (user_id, id) なので、統計のない DB（本番の D1）は `user_id = ?` と書くと主キーの範囲
- * （その人の通知すべて）を読む。課題の条件（issue_id）と一緒に使う
+ * 人の未読を引く FROM。部分索引 notification_unread_idx (user_id, issue_id) WHERE read_at IS NULL を INDEXED BY で使う。
+ * 通知の表は主キー (user_id, id) なので、統計のない DB（本番の D1）は索引があっても主キーの範囲（その人の通知すべて）
+ * を選ぶ。条件には ownUnread（read_at is null を含む）を使う。含まないと索引を使えず、文の準備でエラーになる
  */
+export const unreadNotifications = sql`${notification} indexed by ${sql.identifier('notification_unread_idx')}`;
+
+/** 自分宛ての未読（unreadNotifications と一緒に使う） */
 export function ownUnread(userId: string | Placeholder): SQL {
-	return and(eq(sql`+${notification.userId}`, userId), isNull(notification.readAt))!;
+	return and(eq(notification.userId, userId), isNull(notification.readAt))!;
+}
+
+/**
+ * 自分宛ての未読（cond で絞れる）を更新する UPDATE・DELETE の条件。未読の部分索引で (user_id, id) を引き、
+ * 主キーで更新する（UPDATE の対象には INDEXED BY を書けない文もあるので、トリガーと同じ形にそろえる）
+ */
+export function ownUnreadRows(db: DB, userId: string, cond?: SQL): SQL {
+	// FROM が SQL なので、列は sql で選ぶ（drizzle は FROM にない表の列を選ぶとエラーにする）
+	const rows = db
+		.select({ userId: sql`${notification.userId}`, id: sql`${notification.id}` })
+		.from(unreadNotifications)
+		.where(and(ownUnread(userId), cond));
+	return sql`(${notification.userId}, ${notification.id}) in ${rows}`;
 }
 
 /**
@@ -244,7 +260,7 @@ export async function markAllRead(ctx: AppContext): Promise<void> {
 	await ctx.db
 		.update(notification)
 		.set({ readAt: new Date() })
-		.where(and(eq(notification.userId, ctx.actor.id), isNull(notification.readAt)));
+		.where(ownUnreadRows(ctx.db, ctx.actor.id));
 }
 
 /** 課題詳細を開いたときに呼ぶ。課題に参加していなければ not_found（getIssue と同じ） */
@@ -256,7 +272,7 @@ export async function markIssueRead(ctx: AppContext, key: string, number: number
 		ctx.db
 			.update(notification)
 			.set({ readAt: new Date() })
-			.where(and(ownUnread(ctx.actor.id), eq(notification.issueId, cur.id))),
+			.where(ownUnreadRows(ctx.db, ctx.actor.id, eq(notification.issueId, cur.id))),
 		clearOwnWatchUnread(ctx, [cur.id])
 	]);
 }

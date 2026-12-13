@@ -17,8 +17,8 @@ describe('通知の索引', () => {
 			)
 		);
 		expect(rows.map((r) => r.name)).toEqual([
-			'notification_issue_unread_idx',
-			'notification_project_idx'
+			'notification_project_idx',
+			'notification_unread_idx'
 		]);
 		const [table] = await db.all<{ sql: string }>(
 			sql.raw("select sql from sqlite_master where type = 'table' and name = 'notification'")
@@ -26,23 +26,44 @@ describe('通知の索引', () => {
 		expect(table.sql).toContain('WITHOUT ROWID');
 	});
 
-	it('課題の未読は +user_id で引き、未読の部分索引を使う（統計のない DB でも主キーを選ばない）', async () => {
-		const queries = [
-			"update notification set read_at = 1 where +user_id = 'u' and issue_id = 'i' and read_at is null",
-			"select 1 from notification where +user_id = 'u' and issue_id in (select 'i') and read_at is null limit 1"
-		];
-		for (const q of queries) {
-			expect(await plan(q)).toContain('notification_issue_unread_idx');
-		}
+	it('未読の部分索引は (user_id, issue_id) で、read_at が null の行だけを持つ', async () => {
+		const db = await createTestDb();
+		const cols = await db.all<{ name: string }>(
+			sql.raw("select name from pragma_index_info('notification_unread_idx') order by seqno")
+		);
+		expect(cols.map((c) => c.name)).toEqual(['user_id', 'issue_id']);
+		const [idx] = await db.all<{ sql: string }>(
+			sql.raw("select sql from sqlite_master where name = 'notification_unread_idx'")
+		);
+		expect(idx.sql).toMatch(/where "notification"\."read_at" is null$/i);
 	});
 
-	it('人の未読をまとめて既読にする文は、その人の主キーの範囲を読む', async () => {
-		const queries = [
-			"update notification set read_at = 1 where user_id = 'u' and read_at is null",
-			"update notification set read_at = 1 where user_id = 'u' and read_at is null and (project_id = 'p' or (select project_id from issue where id = notification.issue_id) = 'p')"
-		];
-		for (const q of queries) {
-			expect(await plan(q)).toContain('PRIMARY KEY (user_id=?)');
+	it('人の未読は INDEXED BY で未読の部分索引から引き、その人の通知すべては読まない', async () => {
+		const from = 'notification indexed by notification_unread_idx';
+		expect(
+			await plan(
+				`select 1 from ${from} where user_id = 'u' and read_at is null and issue_id in (select 'i') limit 1`
+			)
+		).toContain('notification_unread_idx (user_id=? AND issue_id=?)');
+		const p = await plan(
+			`update notification set read_at = 1 where (user_id, id) in (select user_id, id from ${from} where user_id = 'u' and read_at is null)`
+		);
+		expect(p).toContain('notification_unread_idx (user_id=?)');
+		expect(p).toContain('PRIMARY KEY (user_id=? AND id=?)');
+	});
+
+	it('プロジェクトから外す・管理者から外すトリガーも、未読の部分索引から引く', async () => {
+		const db = await createTestDb();
+		const triggers = await db.all<{ name: string; sql: string }>(
+			sql.raw(
+				"select name, sql from sqlite_master where type = 'trigger' and name in ('unread_member_removed', 'unread_admin_demoted') order by name"
+			)
+		);
+		expect(triggers.map((t) => t.name)).toEqual(['unread_admin_demoted', 'unread_member_removed']);
+		for (const t of triggers) {
+			expect(t.sql, t.name).toContain('INDEXED BY `notification_unread_idx`');
+			// 通知の UPDATE は、未読の部分索引で引いた (user_id, id) の行だけを主キーで更新する
+			expect(t.sql, t.name).not.toMatch(/UPDATE `notification`[^;]*\n\tWHERE `user_id` =/);
 		}
 	});
 
