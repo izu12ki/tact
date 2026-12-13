@@ -21,6 +21,7 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
+	import { submitOnShortcut, submitShortcut } from '#lib/submit-shortcut.ts';
 	import { PRIORITIES, PRIORITY_LABEL, milestoneLabel } from '#lib/labels.ts';
 	import type { PageProps } from './$types';
 
@@ -101,7 +102,13 @@
 {#snippet actions()}
 	<div class="flex justify-end gap-2">
 		<a href={cancelHref} class="btn btn-secondary">キャンセル</a>
-		<button type="submit" class="btn btn-primary min-w-24 font-bold">起票する</button>
+		<button
+			type="submit"
+			class="btn btn-primary min-w-24 font-bold"
+			{...submitShortcut('起票する')}
+		>
+			起票する
+		</button>
 	</div>
 {/snippet}
 
@@ -118,6 +125,7 @@
 		}}
 	class="grid gap-3"
 	oninput={scheduleBackup}
+	{@attach submitOnShortcut()}
 >
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h1 class="m-0 text-lg leading-snug font-bold">
