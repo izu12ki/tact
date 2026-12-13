@@ -20,6 +20,12 @@ jobs:
       - run: pnpm check
       - run: pnpm test:unit
       - run: pnpm docs:build
+      # E2E は手元用のモード（e2e）でビルドするので、本番の設定（production）で cf deploy が Worker を組み立てられるかも確かめる。
+      # --dry-run はビルドして検証するだけで、アップロードせず、認証も要らない。
+      # E2E のジョブ（長いほう）の後ろではなく、こちらで並行して流す
+      - run: pnpm --filter web exec cf deploy --dry-run
+        env:
+          CF_SEND_TELEMETRY: 'false'
 
   e2e:
     runs-on: ubuntu-latest
@@ -31,11 +37,6 @@ jobs:
       # 依存ライブラリはランナーイメージに揃っているので --with-deps（apt）も省く
       - run: pnpm --filter web exec playwright install --only-shell chromium
       - run: pnpm test:e2e
-        env:
-          CF_SEND_TELEMETRY: 'false'
-      # E2E は手元用のモード（e2e）でビルドするので、本番の設定（production）で cf deploy が Worker を組み立てられるかも確かめる。
-      # --dry-run はビルドして検証するだけで、アップロードせず、認証も要らない
-      - run: pnpm --filter web exec cf deploy --dry-run
         env:
           CF_SEND_TELEMETRY: 'false'
       - uses: actions/upload-artifact@v7
