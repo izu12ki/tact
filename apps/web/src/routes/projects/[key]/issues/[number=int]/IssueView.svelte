@@ -113,6 +113,8 @@
 		/** プロジェクトのステータスと課題種別。プロジェクトのレイアウトが読み込んだもの（課題の詳細では取り直さない） */
 		statuses: StatusDef[];
 		issueTypes: { id: string; name: string; color: string | null }[];
+		/** 予定時間・実績時間の欄を出すか（プロジェクトの設定） */
+		hoursEnabled: boolean;
 		/** 'sheet' はタイムラインなどの横に出す 1 列表示。削除は詳細ページでだけ行う */
 		variant?: 'page' | 'sheet';
 		/** 属性の保存に成功したとき（呼び出し側の一覧を取り直すため） */
@@ -128,6 +130,7 @@
 		number,
 		statuses,
 		issueTypes,
+		hoursEnabled,
 		variant = 'page',
 		onsaved,
 		newIssueHref
@@ -867,43 +870,45 @@
 					disabled={!perms.edit}
 				/>
 			</div>
-			<!-- step="any": 矢印キーは 1 時間ずつ、小数（0.25 など）も入力できる。step="1" だと小数の値で属性フォーム全体を送れなくなる -->
-			<div class="prop-row">
-				<label for="issue-estimated-hours">
-					<Hourglass style="--c: var(--c-violet)" />予定時間
-				</label>
-				<div class="hours-field">
-					<input
-						class="input"
-						id="issue-estimated-hours"
-						{...save.fields.estimatedHours.as('text', shown.estimatedHours)}
-						type="number"
-						inputmode="decimal"
-						min="0"
-						max="9999.99"
-						step="any"
-						disabled={!perms.edit}
-					/>
-					<span>時間</span>
+			{#if hoursEnabled}
+				<!-- step="any": 矢印キーは 1 時間ずつ、小数（0.25 など）も入力できる。step="1" だと小数の値で属性フォーム全体を送れなくなる -->
+				<div class="prop-row">
+					<label for="issue-estimated-hours">
+						<Hourglass style="--c: var(--c-violet)" />予定時間
+					</label>
+					<div class="hours-field">
+						<input
+							class="input"
+							id="issue-estimated-hours"
+							{...save.fields.estimatedHours.as('text', shown.estimatedHours)}
+							type="number"
+							inputmode="decimal"
+							min="0"
+							max="9999.99"
+							step="any"
+							disabled={!perms.edit}
+						/>
+						<span>時間</span>
+					</div>
 				</div>
-			</div>
-			<div class="prop-row">
-				<label for="issue-actual-hours"><Timer style="--c: var(--c-blue)" />実績時間</label>
-				<div class="hours-field">
-					<input
-						class="input"
-						id="issue-actual-hours"
-						{...save.fields.actualHours.as('text', shown.actualHours)}
-						type="number"
-						inputmode="decimal"
-						min="0"
-						max="9999.99"
-						step="any"
-						disabled={!perms.edit}
-					/>
-					<span>時間</span>
+				<div class="prop-row">
+					<label for="issue-actual-hours"><Timer style="--c: var(--c-blue)" />実績時間</label>
+					<div class="hours-field">
+						<input
+							class="input"
+							id="issue-actual-hours"
+							{...save.fields.actualHours.as('text', shown.actualHours)}
+							type="number"
+							inputmode="decimal"
+							min="0"
+							max="9999.99"
+							step="any"
+							disabled={!perms.edit}
+						/>
+						<span>時間</span>
+					</div>
 				</div>
-			</div>
+			{/if}
 			<!-- 保存のたびに作り直す（チェックなどの入力の状態を、保存した値に合わせる） -->
 			{#key `${issueKey}-${saves}`}
 				<div class="contents" {@attach isolateEvents}>

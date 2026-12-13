@@ -812,11 +812,15 @@ export async function importIssues(
 	for (const part of insertChunks(comment, commentValues)) {
 		stmts.push(ctx.db.insert(comment).values(part));
 	}
+	// 時間の入った課題を取り込んだら、予定時間・実績時間の欄を出す（出さないままだと取り込んだ値が見えない）
+	const hoursEnabled =
+		!p.hoursEnabled && issueValues.some((x) => x.estimatedHours !== null || x.actualHours !== null);
 	stmts.push(
 		ctx.db
 			.update(project)
 			.set({
-				nextIssueNumber: sql`max(${project.nextIssueNumber}, ${renumberFrom}) + ${renumberedCount}`
+				nextIssueNumber: sql`max(${project.nextIssueNumber}, ${renumberFrom}) + ${renumberedCount}`,
+				...(hoursEnabled && { hoursEnabled: true })
 			})
 			.where(eq(project.id, p.id))
 	);
@@ -834,7 +838,7 @@ export async function importIssues(
 		if (message) throw new AppError('conflict', message);
 		throw e;
 	}
-	forgetProject(ctx, key); // nextIssueNumber が変わった
+	forgetProject(ctx, key); // nextIssueNumber（と hoursEnabled）が変わった
 	const [{ first, last }] = results[results.length - 1] as { first: number; last: number }[];
 	return {
 		issues: issues.length,
@@ -847,6 +851,7 @@ export async function importIssues(
 			types: built.newTypes.length,
 			categories: built.newCategories.length,
 			milestones: built.newMilestones.length
-		}
+		},
+		hoursEnabled
 	};
 }

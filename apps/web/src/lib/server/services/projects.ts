@@ -200,6 +200,18 @@ export async function setProjectArchived(
 	forgetProject(ctx, key);
 }
 
+/** 課題の予定時間・実績時間を画面に出すか */
+export async function setProjectHoursEnabled(
+	ctx: AppContext,
+	key: string,
+	enabled: boolean
+): Promise<void> {
+	authorize(ctx.actor, 'project:manage');
+	const p = await requireProject(ctx, key);
+	await ctx.db.update(project).set({ hoursEnabled: enabled }).where(eq(project.id, p.id));
+	forgetProject(ctx, key);
+}
+
 /** プロジェクトの参加者（名前順）。batch にも入れられる */
 export function membersQuery(db: DB, of: ProjectCond) {
 	return db

@@ -258,6 +258,8 @@ export interface IssueImportResult {
 	/** 行のエラーで取り込まなかった行の数 */
 	skipped: number;
 	created: { statuses: number; types: number; categories: number; milestones: number };
+	/** 予定時間・実績時間の入った課題があったので、それらの欄を出すように切り替えたか（もともと出していたら偽） */
+	hoursEnabled: boolean;
 }
 
 const CREATED_LABEL: [keyof IssueImportResult['created'], string][] = [
@@ -276,7 +278,9 @@ export function formatIssueImportResult(r: IssueImportResult): string {
 	return [
 		`課題 ${r.issues} 件（${range}）とコメント ${r.comments} 件を取り込みました`,
 		r.skipped > 0 && `取り込まなかった行 ${r.skipped} 件`,
-		created && `作成したもの: ${created}`
+		created && `作成したもの: ${created}`,
+		r.hoursEnabled &&
+			'予定時間・実績時間の入った課題があったため、課題にそれらの欄を出すように切り替えました'
 	]
 		.filter(Boolean)
 		.join('。');

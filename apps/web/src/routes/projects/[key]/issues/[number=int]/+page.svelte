@@ -16,5 +16,6 @@
 	number={params.number}
 	statuses={data.statuses}
 	issueTypes={data.issueTypes}
+	hoursEnabled={data.project.hoursEnabled}
 	{newIssueHref}
 />

@@ -17,6 +17,7 @@ import {
 	removeMember,
 	requireProject,
 	setProjectArchived,
+	setProjectHoursEnabled,
 	updateProject,
 	visibleProjectKeys
 } from './projects';
@@ -105,6 +106,16 @@ describe('projects', () => {
 		expect(() => assertWritable(p)).toThrow(); // 取得済みの行は古いまま
 		const fresh = await requireProject(ctxOf(base, admin), 'ACME');
 		expect(() => assertWritable(fresh)).not.toThrow();
+	});
+
+	it('予定時間・実績時間の欄は最初は出さず、管理者だけが切り替えられる', async () => {
+		await seedProject(db, { key: 'ACME', members: [member] });
+		expect((await requireProject(ctxOf(base, admin), 'ACME')).hoursEnabled).toBe(false);
+		await expect(setProjectHoursEnabled(ctxOf(base, member), 'ACME', true)).rejects.toThrow();
+		await setProjectHoursEnabled(ctxOf(base, admin), 'ACME', true);
+		expect((await requireProject(ctxOf(base, member), 'ACME')).hoursEnabled).toBe(true);
+		await setProjectHoursEnabled(ctxOf(base, admin), 'ACME', false);
+		expect((await requireProject(ctxOf(base, member), 'ACME')).hoursEnabled).toBe(false);
 	});
 
 	it('memo があればリクエスト内で共有し、更新後は取り直す', async () => {

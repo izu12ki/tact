@@ -283,10 +283,11 @@ describe('formatIssueImportResult', () => {
 				firstNumber: 1,
 				lastNumber: 6,
 				skipped: 1,
-				created: { statuses: 1, types: 1, categories: 3, milestones: 1 }
+				created: { statuses: 1, types: 1, categories: 3, milestones: 1 },
+				hoursEnabled: true
 			})
 		).toBe(
-			'課題 6 件（#1〜#6）とコメント 5 件を取り込みました。取り込まなかった行 1 件。作成したもの: ステータス 1、種別 1、カテゴリー 3、マイルストーン 1'
+			'課題 6 件（#1〜#6）とコメント 5 件を取り込みました。取り込まなかった行 1 件。作成したもの: ステータス 1、種別 1、カテゴリー 3、マイルストーン 1。予定時間・実績時間の入った課題があったため、課題にそれらの欄を出すように切り替えました'
 		);
 		expect(
 			formatIssueImportResult({
@@ -295,7 +296,8 @@ describe('formatIssueImportResult', () => {
 				firstNumber: 7,
 				lastNumber: 7,
 				skipped: 0,
-				created: { statuses: 0, types: 0, categories: 2, milestones: 0 }
+				created: { statuses: 0, types: 0, categories: 2, milestones: 0 },
+				hoursEnabled: false
 			})
 		).toBe('課題 1 件（#7）とコメント 0 件を取り込みました。作成したもの: カテゴリー 2');
 		expect(
@@ -305,7 +307,8 @@ describe('formatIssueImportResult', () => {
 				firstNumber: 7,
 				lastNumber: 7,
 				skipped: 0,
-				created: { statuses: 0, types: 0, categories: 0, milestones: 0 }
+				created: { statuses: 0, types: 0, categories: 0, milestones: 0 },
+				hoursEnabled: false
 			})
 		).toBe('課題 1 件（#7）とコメント 0 件を取り込みました');
 	});

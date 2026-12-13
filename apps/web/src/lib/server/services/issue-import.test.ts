@@ -334,6 +334,8 @@ describe('issue-import: run', () => {
 		const rows = await db.select().from(issue).where(eq(issue.projectId, projectId));
 		return new Map(rows.map((r) => [r.backlogKey ?? r.title, r]));
 	}
+	const hoursEnabled = async () =>
+		(await db.select().from(project).where(eq(project.id, projectId)))[0].hoursEnabled;
 	const count = async (table: typeof category | typeof issueStatus | typeof issue) =>
 		(await db.select().from(table)).length;
 
@@ -345,7 +347,8 @@ describe('issue-import: run', () => {
 			firstNumber: 1,
 			lastNumber: 6,
 			skipped: 1,
-			created: { statuses: 1, types: 1, categories: 3, milestones: 1 }
+			created: { statuses: 1, types: 1, categories: 3, milestones: 1 },
+			hoursEnabled: true
 		});
 		const byKey = await issuesByKey();
 		const get = (k: string) => byKey.get(k)!;
@@ -442,11 +445,24 @@ describe('issue-import: run', () => {
 	});
 
 	it('読めない時間は本文の移行情報に残す', async () => {
-		await run([row({ estimatedHours: '3h', actualHours: '1.234' })]);
+		const result = await run([row({ estimatedHours: '3h', actualHours: '1.234' })]);
 		const [d] = await db.select().from(issue).where(eq(issue.projectId, projectId));
 		expect(d).toMatchObject({ estimatedHours: null, actualHours: null });
 		expect(d.description).toContain('- 予定時間: 3h');
 		expect(d.description).toContain('- 実績時間: 1.234');
+		// 時間の入った課題が無いので、予定時間・実績時間の欄は出さないまま
+		expect(result.hoursEnabled).toBe(false);
+		expect(await hoursEnabled()).toBe(false);
+	});
+
+	it('時間の入った課題を取り込むと予定時間・実績時間の欄を出す。もともと出していれば切り替えたことにしない', async () => {
+		expect(await hoursEnabled()).toBe(false);
+		const first = await run([row({ actualHours: '1.5' })]);
+		expect(first.hoursEnabled).toBe(true);
+		expect(await hoursEnabled()).toBe(true);
+		const second = await run([row({ estimatedHours: '2' })]);
+		expect(second.hoursEnabled).toBe(false);
+		expect(await hoursEnabled()).toBe(true);
 	});
 
 	it('Backlog の番号のまま取り込み、後から起票した課題は最大の番号の続きになる', async () => {
