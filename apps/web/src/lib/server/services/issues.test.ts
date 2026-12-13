@@ -870,7 +870,7 @@ describe('issues', () => {
 		});
 	});
 
-	it('本文の差分は、履歴の作成日時を渡すと主キーで引き、日時が違えば not_found', async () => {
+	it('本文の差分は、履歴の作成日時を渡すと索引で 1 行だけ引き、日時が違えば not_found', async () => {
 		await createIssue(as(member), 'ACME', { title: 'A' });
 		await updateIssue(as(member), 'ACME', 1, { description: '本文' });
 		const [c] = await listIssueChanges(as(member), 'ACME', 1);
@@ -885,7 +885,7 @@ describe('issues', () => {
 		const client = (db as unknown as { $client: Client }).$client;
 		const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: args as InArgs });
 		expect(r.rows.map((row) => String(row.detail)).join('\n')).toContain(
-			'PRIMARY KEY (issue_id=? AND created_at=? AND id=?)'
+			'issue_change_issue_created_idx (issue_id=? AND created_at=? AND id=?)'
 		);
 		await expect(readDescriptionDiff(as(member), 'ACME', 1, c.id, at + 1)).rejects.toMatchObject({
 			code: 'not_found'

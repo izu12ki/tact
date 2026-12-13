@@ -61,7 +61,9 @@ describe('通知の索引', () => {
 	});
 
 	it('通知の一覧は主キー (user_id, id) の順に読み、並べ替えない', async () => {
-		const p = await plan("select id from notification where user_id = 'u' order by id desc limit 50");
+		const p = await plan(
+			"select id from notification where user_id = 'u' order by id desc limit 50"
+		);
 		expect(p).toContain('PRIMARY KEY (user_id=?)');
 		expect(p).not.toContain('TEMP B-TREE');
 	});

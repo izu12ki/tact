@@ -189,9 +189,13 @@ describe('migrations', () => {
 				created_at: at
 			}
 		]);
-		const unread = await client.execute("SELECT notifications FROM user_unread WHERE user_id = 'u2'");
+		const unread = await client.execute(
+			"SELECT notifications FROM user_unread WHERE user_id = 'u2'"
+		);
 		expect(unread.rows[0].notifications).toBe(1);
-		const changes = await client.execute('SELECT id, issue_id, created_at FROM issue_change ORDER BY id');
+		const changes = await client.execute(
+			'SELECT id, issue_id, created_at FROM issue_change ORDER BY id'
+		);
 		expect(changes.rows.map((r) => ({ ...r }))).toEqual([
 			{ id: 'c1', issue_id: 'i1', created_at: 5 },
 			{ id: 'c2', issue_id: 'i1', created_at: 6 }

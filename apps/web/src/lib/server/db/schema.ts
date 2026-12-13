@@ -582,10 +582,10 @@ export const customEmoji = sqliteTable(
 
 /**
  * 課題の編集履歴。1 回の保存で 1 行。
- * 主キー (issue_id, created_at, id) の順に並んだ表（WITHOUT ROWID）で、索引を持たない。挿入で書くのは表の 1 行だけ
- * （D1 は索引の行も書き込みに数える）。課題の詳細は新しいものから決まった件数だけ、この順に読んで止まる。
- * WITHOUT ROWID は Drizzle で書けないので、マイグレーションの SQL（*_append_tables_layout）で付けている。
- * この表を作り直すマイグレーションでは WITHOUT ROWID を付け直すこと（db/issue-change-layout.test.ts が確かめる）
+ * id を主キーにしない（id の自動索引をなくし、挿入で書くのを表と (issue_id, created_at, id) の索引の 2 行にする。
+ * D1 は索引の行も書き込みに数える）。1 件は課題・作成日時・id で引く（readDescriptionDiff）。
+ * 表の順で並べる WITHOUT ROWID にはしない: 本文の差分（description_diff、1〜2KB）の行がはみ出しページを使い、
+ * 1 行の容量が 2 倍ほど（本文 1,000 字で約 2.2KB → 4.7KB）になるため
  */
 export const issueChange = sqliteTable(
 	'issue_change',
@@ -604,7 +604,8 @@ export const issueChange = sqliteTable(
 		descriptionDiff: blob('description_diff', { mode: 'buffer' }),
 		createdAt: createdAt()
 	},
-	(t) => [primaryKey({ columns: [t.issueId, t.createdAt, t.id] })]
+	// コメントと同じく、課題の詳細は新しいものから決まった件数だけ読む
+	(t) => [index('issue_change_issue_created_idx').on(t.issueId, t.createdAt, t.id)]
 );
 
 // issueId が null の行は「仮置き」（起票・コメント投稿前にアップロードしたもの）

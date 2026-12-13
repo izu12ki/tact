@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "6bf98499-4226-42f8-8a6d-a912d06b2895",
+  "id": "665de259-771b-4d04-ab6e-4eb109af1f34",
   "prevIds": [
     "62a73229-b96f-4c3d-a2d4-b51f72acc3b6"
   ],
@@ -2827,6 +2827,28 @@
       "entityType": "indexes"
     },
     {
+      "table": "issue_change",
+      "name": "issue_change_issue_created_idx",
+      "columns": [
+        {
+          "value": "issue_id",
+          "isExpression": false
+        },
+        {
+          "value": "created_at",
+          "isExpression": false
+        },
+        {
+          "value": "id",
+          "isExpression": false
+        }
+      ],
+      "isUnique": false,
+      "where": null,
+      "origin": "manual",
+      "entityType": "indexes"
+    },
+    {
       "table": "issue_type",
       "name": "issue_type_project_name_uq",
       "columns": [
@@ -3912,17 +3934,6 @@
         "user_id",
         "done",
         "issue_id"
-      ],
-      "nameExplicit": false,
-      "entityType": "pks"
-    },
-    {
-      "table": "issue_change",
-      "name": "issue_change_pk",
-      "columns": [
-        "issue_id",
-        "created_at",
-        "id"
       ],
       "nameExplicit": false,
       "entityType": "pks"

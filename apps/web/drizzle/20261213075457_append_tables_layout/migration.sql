@@ -1,6 +1,8 @@
--- 通知と変更履歴を、引く順に並んだ表（WITHOUT ROWID）に作り直す。D1 は索引の行も書き込みに数えるので、
--- id の自動索引と、主キーと同じ順の索引をなくす（通知の挿入 5 → 3 行、変更履歴の挿入 3 → 1 行）。
+-- 通知を、人ごとに引く順に並んだ表（WITHOUT ROWID、主キー (user_id, id)）に作り直す。D1 は索引の行も書き込みに
+-- 数えるので、id の自動索引と (user_id, created_at) の索引をなくす（通知の挿入 5 → 3 行）。
 -- Drizzle は WITHOUT ROWID を書けないので、生成した SQL に手で足している。
+-- 変更履歴は id を主キーにしない普通の表に作り直し、id の自動索引をなくす（挿入 3 → 2 行）。本文の差分の行が
+-- 大きい（1〜2KB）ので WITHOUT ROWID にはしない（はみ出しページで容量が 2 倍ほどになる）。
 -- 画面のまとめて操作の通知の ID（f で始まり時刻順でない）は、作成日時を先頭にした uuidv7 の形に書き換える
 -- （一覧を id の順に並べ、保持期間の削除が id の範囲で引くため。notifications/index.ts の bulkNotificationId と同じ形）。
 -- notification を参照するトリガーは、表を消すと一緒に消える（他の表のものは表の作り直しで壊れる）ので、外して作り直す
@@ -12,10 +14,9 @@ CREATE TABLE `__new_issue_change` (
 	`changes` text NOT NULL,
 	`description_diff` blob,
 	`created_at` integer DEFAULT (cast(unixepoch('subsecond') * 1000 as integer)) NOT NULL,
-	CONSTRAINT `issue_change_pk` PRIMARY KEY(`issue_id`, `created_at`, `id`),
 	CONSTRAINT `fk_issue_change_issue_id_issue_id_fk` FOREIGN KEY (`issue_id`) REFERENCES `issue`(`id`) ON DELETE CASCADE,
 	CONSTRAINT `fk_issue_change_actor_id_user_id_fk` FOREIGN KEY (`actor_id`) REFERENCES `user`(`id`)
-) WITHOUT ROWID;
+);
 --> statement-breakpoint
 INSERT INTO `__new_issue_change`(`id`, `issue_id`, `actor_id`, `changes`, `description_diff`, `created_at`) SELECT `id`, `issue_id`, `actor_id`, `changes`, `description_diff`, `created_at` FROM `issue_change`;--> statement-breakpoint
 DROP TABLE `issue_change`;--> statement-breakpoint
@@ -49,6 +50,7 @@ INSERT INTO `__new_notification`(`id`, `user_id`, `actor_id`, `issue_id`, `proje
 DROP TABLE `notification`;--> statement-breakpoint
 ALTER TABLE `__new_notification` RENAME TO `notification`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint
+CREATE INDEX `issue_change_issue_created_idx` ON `issue_change` (`issue_id`,`created_at`,`id`);--> statement-breakpoint
 CREATE INDEX `notification_project_idx` ON `notification` (`project_id`,`created_at`) WHERE "notification"."project_id" is not null;--> statement-breakpoint
 CREATE INDEX `notification_issue_unread_idx` ON `notification` (`issue_id`,`user_id`) WHERE "notification"."read_at" is null;--> statement-breakpoint
 CREATE TRIGGER `unread_admin_demoted` AFTER UPDATE OF `role` ON `user`
