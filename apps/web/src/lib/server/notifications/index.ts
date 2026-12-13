@@ -447,7 +447,7 @@ async function upsertOperationRows(
 			.insert(notification)
 			.values(part)
 			.onConflictDoUpdate({
-				target: notification.id,
+				target: [notification.userId, notification.id],
 				set: {
 					type: sql`case when ${stronger} then excluded.type else ${notification.type} end`,
 					count: sql`case when ${stronger} then excluded.count when ${same} then ${notification.count} + excluded.count else ${notification.count} end`,

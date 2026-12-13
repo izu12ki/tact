@@ -580,11 +580,17 @@ export const customEmoji = sqliteTable(
 	(t) => [uniqueIndex('custom_emoji_name_uq').on(t.name)]
 );
 
-/** 課題の編集履歴。1 回の保存で 1 行 */
+/**
+ * 課題の編集履歴。1 回の保存で 1 行。
+ * 主キー (issue_id, created_at, id) の順に並んだ表（WITHOUT ROWID）で、索引を持たない。挿入で書くのは表の 1 行だけ
+ * （D1 は索引の行も書き込みに数える）。課題の詳細は新しいものから決まった件数だけ、この順に読んで止まる。
+ * WITHOUT ROWID は Drizzle で書けないので、マイグレーションの SQL（*_append_tables_layout）で付けている。
+ * この表を作り直すマイグレーションでは WITHOUT ROWID を付け直すこと（db/issue-change-layout.test.ts が確かめる）
+ */
 export const issueChange = sqliteTable(
 	'issue_change',
 	{
-		id: text().primaryKey(),
+		id: text().notNull(),
 		issueId: text('issue_id')
 			.notNull()
 			.references(() => issue.id, { onDelete: 'cascade' }),
@@ -598,8 +604,7 @@ export const issueChange = sqliteTable(
 		descriptionDiff: blob('description_diff', { mode: 'buffer' }),
 		createdAt: createdAt()
 	},
-	// コメントと同じく、課題の詳細は新しいものから決まった件数だけ読む
-	(t) => [index('issue_change_issue_created_idx').on(t.issueId, t.createdAt, t.id)]
+	(t) => [primaryKey({ columns: [t.issueId, t.createdAt, t.id] })]
 );
 
 // issueId が null の行は「仮置き」（起票・コメント投稿前にアップロードしたもの）
@@ -640,10 +645,17 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
+/**
+ * アプリ内の通知。主キー (user_id, id) の順に並んだ表（WITHOUT ROWID）。id は uuidv7（時刻順）なので、
+ * 人ごとの一覧はこの順に読んで止まり、挿入で書くのは表・未読の部分索引・未読数の 3 行（D1 は索引の行も書き込みに数える）。
+ * WITHOUT ROWID は Drizzle で書けないので、マイグレーションの SQL（*_append_tables_layout）で付けている。
+ * この表を作り直すマイグレーションでは WITHOUT ROWID とトリガーを付け直すこと（db/notification-indexes.test.ts・
+ * db/user-unread.test.ts が確かめる）
+ */
 export const notification = sqliteTable(
 	'notification',
 	{
-		id: text().primaryKey(),
+		id: text().notNull(),
 		userId: text('user_id')
 			.notNull()
 			.references(() => user.id),
@@ -664,15 +676,17 @@ export const notification = sqliteTable(
 		createdAt: createdAt()
 	},
 	(t) => [
-		index('notification_user_created_idx').on(t.userId, t.createdAt),
+		primaryKey({ columns: [t.userId, t.id] }),
 		// まとめ通知だけが project_id を持つ。保持期間より前のまとめ通知の削除（そのプロジェクトの created_at < ?）と、
 		// 外部キーの削除（project_id = ?）をこの部分索引で引く
 		index('notification_project_idx')
 			.on(t.projectId, t.createdAt)
 			.where(sql`${t.projectId} is not null`),
-		// 課題を開いたときに、その課題の自分宛ての未読だけを引く（markIssueRead・課題の詳細）
-		index('notification_user_issue_unread_idx')
-			.on(t.userId, t.issueId)
+		// 課題を開いたときに、その課題の自分宛ての未読だけを引く（markIssueRead・課題の詳細）。
+		// 統計のない DB（本番の D1）では、user_id = ? と書くと主キーの範囲（その人の通知すべて）を選ぶので、
+		// 引く文は `+user_id = ?` と書いて主キーを使えなくする
+		index('notification_issue_unread_idx')
+			.on(t.issueId, t.userId)
 			.where(sql`${t.readAt} is null`)
 	]
 );
