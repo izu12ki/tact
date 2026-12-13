@@ -152,7 +152,7 @@ describe('listMyIssues', () => {
 	async function pagePlan(a: Actor, filters: Parameters<typeof listMyIssues>[1]) {
 		const log = recordStatements(db);
 		await listMyIssues(as(a), filters);
-		const page = log.find((s) => /"issue"\."number"/.test(sqlOf(s)));
+		const page = log.find((s) => /"page"\."number"/.test(sqlOf(s)));
 		if (!page || typeof page === 'string') throw new Error('page statement not found');
 		const client = (db as unknown as { $client: Client }).$client;
 		const r = await client.execute({
@@ -168,12 +168,34 @@ describe('listMyIssues', () => {
 		expect(assigned.sql).not.toContain('json_each');
 		expect(assigned.sql).not.toContain('"user"');
 		expect(assigned.sql).not.toContain('"project"."key"');
-		expect(assigned.details[0]).toBe(
+		expect(assigned.details).toContain(
 			'SEARCH issue_assignee USING COVERING INDEX sqlite_autoindex_issue_assignee_1 (user_id=? AND done=?)'
 		);
 		const reported = await pagePlan(me, { role: 'reporter' });
 		expect(reported.sql).not.toContain('json_each');
-		expect(reported.details[0]).toContain('issue_reporter_idx');
+		expect(reported.details.some((d) => d.includes('issue_reporter_idx'))).toBe(true);
+	});
+
+	it('1 ページ分の課題を選んでから、ステータス・種別・マイルストーン・親を引く（条件に合う課題すべてでは引かない）', async () => {
+		await createIssue(as(other), 'ACME', { title: 'A1', assigneeIds: [me.id] });
+		for (const filters of [
+			{},
+			{ status: 'done' },
+			{ status: 'all' },
+			{ role: 'reporter' }
+		] as const) {
+			const { details, sql } = await pagePlan(me, filters);
+			// LIMIT のある副問い合わせ（1 ページ分）を先に作り、その行にだけ join する
+			const page = details.findIndex((d) => /^(CO-ROUTINE|MATERIALIZE) page$/.test(d));
+			expect(page, JSON.stringify(details)).toBeGreaterThanOrEqual(0);
+			const joins = details.filter((d) =>
+				/SEARCH (parent|issue_type|milestone|issue_status) /.test(d)
+			);
+			expect(joins).toHaveLength(4);
+			for (const j of joins) expect(details.indexOf(j)).toBeGreaterThan(page);
+			// ID だけを選んで課題を引き直さない（課題の表を 1 ページ分の ID で読み直さない）
+			expect(sql).not.toMatch(/"issue"\."id" in \(select/);
+		}
 	});
 
 	it('25 件ちょうどのときは件数を数えて 25 を返す（2 往復）', async () => {

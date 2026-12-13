@@ -1,14 +1,13 @@
 // 自分の課題（プロジェクトをまたいだ一覧）。Backlog のホームの「自分の課題」にあたる
 import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { SQLiteSelect } from 'drizzle-orm/sqlite-core';
-import type { ColorName } from '#lib/labels.ts';
 import { ISSUE_PAGE_SIZE } from '#lib/pagination.ts';
 import type { AppContext } from '../context';
 import { inList } from '../db/limits';
-import { issue, issueAssignee, issueStatus, project, projectMember } from '../db/schema';
+import { issue, issueAssignee, project, projectMember } from '../db/schema';
 import { assignableOfProjects, mergeAssignable } from './assignable-cache';
 import { issueNamer } from './issue-names';
-import { selectMyIssueView, statusCond } from './issues';
+import { myIssuePageFields, myIssuePageView, statusCond } from './issues';
 import { listProjects } from './projects';
 
 /**
@@ -30,9 +29,9 @@ export interface MyIssueFilters {
  * 担当者とプロジェクトの名前は課題ごとに引かず、同じ batch で読む一覧（見られるプロジェクトの担当者候補と、
  * サイドバーと同じプロジェクトの一覧）から付ける。ステータス・種別・マイルストーン・親の番号は join で引く（1 件 1 行）。
  *
- * 完了以外（画面の既定）は、条件に合う課題をたどって並べ、そのまま 1 ページ分の行を返す。完了・すべては、
- * 1 ページ分の ID を先に選んでから行を引く。完了の課題は増え続けるので、選びながら引くと、条件に合う全件で
- * ステータスなどを引くことになるため。
+ * 条件に合う課題をたどって並べ、1 ページ分を LIMIT した副問い合わせで選んでから、その行にだけステータスなどを
+ * join する。選びながら join すると、条件に合う課題すべてで引く（担当している課題の多い人ほど増える）。
+ * ID だけを選んで課題を引き直す形より、引き直す分だけ少ない。
  *
  * 件数は、1 ページ目が埋まらなければ返した行の数。埋まったときだけ 2 回目の往復で数える（自分の課題が
  * 1 ページに収まる人は、件数のために課題を読み直さない）。2 ページ目以降は、最初の往復で一緒に数える
@@ -72,32 +71,18 @@ export async function listMyIssues(ctx: AppContext, filters: MyIssueFilters, pag
 		desc(issue.updatedAt),
 		asc(issue.id)
 	];
-	const offset = (page - 1) * ISSUE_PAGE_SIZE;
-	const view = () =>
-		selectMyIssueView(db, {
-			statusName: sql<string | null>`${issueStatus.name}`.as('status_name'),
-			statusColor: sql<ColorName | null>`${issueStatus.color}`.as('status_color')
-		}).leftJoin(
-			issueStatus,
-			and(eq(issueStatus.projectId, issue.projectId), eq(issueStatus.key, issue.status))
-		);
-	const pageQuery =
-		status === 'open'
-			? mine(view())
-					.orderBy(...order)
-					.limit(ISSUE_PAGE_SIZE)
-					.offset(offset)
-			: view()
-					.where(
-						inList(
-							issue.id,
-							mine(db.select({ id: issue.id }).from(issue).$dynamic())
-								.orderBy(...order)
-								.limit(ISSUE_PAGE_SIZE)
-								.offset(offset)
-						)
-					)
-					.orderBy(...order);
+	// 1 ページ分の課題を LIMIT した副問い合わせで選び、その行にだけ名前を join する（myIssuePageView）
+	const shown = mine(db.select(myIssuePageFields).from(issue).$dynamic())
+		.orderBy(...order)
+		.limit(ISSUE_PAGE_SIZE)
+		.offset((page - 1) * ISSUE_PAGE_SIZE)
+		.as('page');
+	const pageQuery = myIssuePageView(db, shown).orderBy(
+		sql`${shown.dueDate} is null`,
+		asc(shown.dueDate),
+		desc(shown.updatedAt),
+		asc(shown.id)
+	);
 	const countQuery = () =>
 		mine(
 			db
