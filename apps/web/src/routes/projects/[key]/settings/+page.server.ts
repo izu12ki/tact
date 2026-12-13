@@ -34,7 +34,6 @@ import {
 	removeMember,
 	requireProject,
 	setProjectArchived,
-	setProjectHoursEnabled,
 	updateProject
 } from '#lib/server/services/projects.ts';
 import { removeProjectIconImage, setProjectIconImage } from '#lib/server/services/project-icons.ts';
@@ -147,13 +146,6 @@ export const actions: Actions = {
 	removeIconImage: async ({ locals, params }) => {
 		return handleAction(async () => {
 			await removeProjectIconImage(appContext(locals), params.key);
-			return { saved: true };
-		});
-	},
-	setHoursEnabled: async ({ request, locals, params }) => {
-		const enabled = (await request.formData()).get('hoursEnabled') === 'true';
-		return handleAction(async () => {
-			await setProjectHoursEnabled(appContext(locals), params.key, enabled);
 			return { saved: true };
 		});
 	},

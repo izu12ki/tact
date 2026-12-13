@@ -128,11 +128,6 @@ export const project = sqliteTable(
 		iconImageType: text('icon_image_type'),
 		/** null はキーから自動で選ぶ */
 		color: text({ enum: COLORS }),
-		/**
-		 * 課題の予定時間・実績時間を画面に出すか（プロジェクトの設定で切り替える）。出さなくても値は消さず、
-		 * API・CSV 出力・Webhook には含める。Backlog の CSV から時間の入った課題を取り込むと真にする
-		 */
-		hoursEnabled: integer('hours_enabled', { mode: 'boolean' }).notNull().default(false),
 		nextIssueNumber: integer('next_issue_number').notNull().default(1),
 		archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
 		createdAt: createdAt(),

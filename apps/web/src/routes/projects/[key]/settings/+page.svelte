@@ -814,29 +814,6 @@
 		{/if}
 	</div>
 
-	<form
-		method="POST"
-		action="?/setHoursEnabled"
-		class="card"
-		use:enhance={() =>
-			async ({ update }) =>
-				update({ reset: false })}
-	>
-		<div class="card-head">
-			<h2 class="card-title">予定時間・実績時間</h2>
-			<p class="card-desc">
-				課題の詳細と作成画面に「予定時間」「実績時間」の欄を出します。出さないようにしても入っている値は消えず、API・CSV
-				出力・Webhook には含めます。Backlog の CSV
-				から時間の入った課題を取り込むと、出すように切り替わります
-			</p>
-		</div>
-		<label class="check">
-			<input type="checkbox" name="hoursEnabled" value="true" checked={data.project.hoursEnabled} />
-			課題に予定時間・実績時間の欄を出す
-		</label>
-		<div><button type="submit" class="btn btn-primary">保存</button></div>
-	</form>
-
 	<CustomFieldSettings customFields={data.customFields} issueTypes={data.issueTypes} {writable} />
 
 	<WebhookSettings
@@ -880,12 +857,6 @@
 </section>
 
 <style>
-	.check {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 0.875rem;
-	}
 	.list {
 		margin: 0;
 		padding: 0;

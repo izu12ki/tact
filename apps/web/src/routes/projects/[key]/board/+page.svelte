@@ -351,7 +351,6 @@
 			number={opened}
 			statuses={data.statuses}
 			issueTypes={data.issueTypes}
-			hoursEnabled={data.project.hoursEnabled}
 			onclose={() => (opened = null)}
 			onsaved={() =>
 				getBoard(ref)

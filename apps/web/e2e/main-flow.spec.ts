@@ -351,18 +351,6 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 
 	// 4. ゲスト招待（プロジェクト設定から）
 	await page.goto('/projects/ACME/settings');
-	// 予定時間・実績時間の欄は最初は出さない。出すように切り替える（6. でメンバーが入れる）
-	const hoursToggle = page.getByRole('checkbox', { name: '課題に予定時間・実績時間の欄を出す' });
-	await expect(hoursToggle).not.toBeChecked();
-	await hoursToggle.check();
-	await page
-		.locator('form')
-		.filter({ has: hoursToggle })
-		.getByRole('button', { name: '保存' })
-		.click();
-	await expect(page.getByText('保存しました')).toBeVisible();
-	await page.reload();
-	await expect(hoursToggle).toBeChecked();
 	// アイコン画像を設定すると、サイドバーで文字の代わりに出る。外すと文字に戻る
 	const sidebarProject = page.locator('aside').getByRole('link', { name: /ACME サイト改修/ });
 	await expect(sidebarProject).toContainText('ACME');
@@ -2026,13 +2014,6 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(imported).toContainText(
 		'課題 6 件（#1〜#6）とコメント 5 件を取り込みました。取り込まなかった行 1 件'
 	);
-	// 時間の入った課題があったので、予定時間・実績時間の欄を出すように切り替わる
-	await expect(imported).toContainText(
-		'予定時間・実績時間の入った課題があったため、課題にそれらの欄を出すように切り替えました'
-	);
-	await expect(
-		page.getByRole('checkbox', { name: '課題に予定時間・実績時間の欄を出す' })
-	).toBeChecked();
 	// 同じ画面のステータス・カテゴリーの一覧にも、作ったものがすぐ出る
 	const settingsCard = (title: string) =>
 		page.locator('.card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
@@ -2923,49 +2904,4 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 	await expect(page.locator('section.detail h1')).toHaveText('ショートカットで起票');
 	const [created] = d1Local("select description from issue where title = 'ショートカットで起票'");
 	expect(created.description).toBe('ショートカットで起票した本文');
-});
-
-test('予定時間・実績時間の欄は、プロジェクトの設定で出すようにしたときだけ出る（出さなくても値は消えない）', async ({
-	page
-}) => {
-	await login(page, 'admin@example.com');
-	const hoursToggle = page.getByRole('checkbox', { name: '課題に予定時間・実績時間の欄を出す' });
-	const setHours = async (on: boolean) => {
-		await page.goto('/projects/ACME/settings');
-		await hoursToggle.setChecked(on);
-		await page
-			.locator('form')
-			.filter({ has: hoursToggle })
-			.getByRole('button', { name: '保存' })
-			.click();
-		await expect(page.getByText('保存しました')).toBeVisible();
-	};
-	const [{ number }] = d1Local(
-		"select i.number from issue i join project p on p.id = i.project_id where p.key = 'ACME' and i.actual_hours = 3.5"
-	);
-
-	await setHours(false);
-	await page.goto(`/projects/ACME/issues/${number}`);
-	await expect(page.locator('#issue-priority')).toBeVisible();
-	await expect(page.getByLabel('予定時間')).toHaveCount(0);
-	await expect(page.getByLabel('実績時間')).toHaveCount(0);
-	// 出さないまま属性を保存しても、入っている時間は消えない
-	const priority = page.locator('#issue-priority');
-	const before = await priority.inputValue();
-	await priority.selectOption(before === 'high' ? 'low' : 'high');
-	await page.getByRole('button', { name: '保存', exact: true }).click();
-	await expect(page.getByText('保存しました')).toBeVisible();
-	await page.goto('/projects/ACME/issues/new');
-	await expect(page.locator('#issue-priority')).toBeVisible();
-	await expect(page.getByLabel('予定時間')).toHaveCount(0);
-	await expect(page.getByLabel('実績時間')).toHaveCount(0);
-
-	await setHours(true);
-	await page.goto(`/projects/ACME/issues/${number}`);
-	await expect(page.getByLabel('実績時間')).toHaveValue('3.5');
-	await page.locator('#issue-priority').selectOption(before);
-	await page.getByRole('button', { name: '保存', exact: true }).click();
-	await expect(page.getByText('保存しました')).toBeVisible();
-	await page.goto('/projects/ACME/issues/new');
-	await expect(page.getByLabel('予定時間')).toBeVisible();
 });
