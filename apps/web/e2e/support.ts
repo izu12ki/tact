@@ -258,6 +258,9 @@ export async function dragTo(page: Page, source: Locator, target: Locator) {
 	await page.mouse.down();
 	await page.mouse.move(s.x + s.width / 2 + 10, s.y + s.height / 2 + 10, { steps: 5 });
 	await page.mouse.move(t.x + t.width / 2, t.y + 30, { steps: 20 });
+	// svelte-dnd-action はポインターの下の列を一定の間隔（200ms）で調べ、移動先の列に影（shadow）の項目を置く。
+	// 影が移る前に離すと元の列に落ちる（CPU が混んだ CI で、着いて 6ms 後に離して起きた）ので、影が移ってから離す
+	await expect(target.locator('[data-is-dnd-shadow-item-internal="true"]')).toBeAttached();
 	await page.mouse.up();
 }
 
