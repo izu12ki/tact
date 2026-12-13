@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { ExternalLink, LoaderCircle, X } from '@lucide/svelte';
+	import type { ComponentProps } from 'svelte';
 	import IssueView from './issues/[number=int]/IssueView.svelte';
 
+	type ViewProps = ComponentProps<typeof IssueView>;
 	interface Props {
 		projectKey: string;
 		number: number;
+		/** プロジェクトのステータスと課題種別（ページのレイアウトのデータ） */
+		statuses: ViewProps['statuses'];
+		issueTypes: ViewProps['issueTypes'];
 		onclose: () => void;
 		onsaved?: () => void;
 	}
-	let { projectKey, number, onclose, onsaved }: Props = $props();
+	let { projectKey, number, statuses, issueTypes, onclose, onsaved }: Props = $props();
 	const titleId = $props.id();
 	const href = $derived(`/projects/${projectKey}/issues/${number}`);
 
@@ -44,7 +49,7 @@
 	<div class="scroll">
 		<svelte:boundary>
 			{#key number}
-				<IssueView {projectKey} {number} variant="sheet" {onsaved} />
+				<IssueView {projectKey} {number} {statuses} {issueTypes} variant="sheet" {onsaved} />
 			{/key}
 			{#snippet pending()}
 				<div class="state"><LoaderCircle class="spin" /> 読み込み中…</div>

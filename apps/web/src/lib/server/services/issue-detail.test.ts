@@ -13,19 +13,15 @@ import {
 	seedUser
 } from '../test-utils';
 import { getIssueDetailRows } from './issue-detail';
-import {
-	createCategory,
-	createMilestone,
-	listCategories,
-	listIssueTypes,
-	listMilestones,
-	listStatuses
-} from './issue-fields';
+import { listAttachments } from './attachments';
+import { addComment, listComments, toggleReaction } from './comments';
+import { createCategory, createMilestone, listCategories, listMilestones } from './issue-fields';
 import {
 	createIssue,
 	deleteIssue,
 	getIssue,
 	listBoard,
+	listIssueChanges,
 	listParentCandidates,
 	updateIssue
 } from './issues';
@@ -84,14 +80,36 @@ describe('getIssueDetailRows', () => {
 			}),
 			expect.objectContaining({ number: 4, title: '子 C', assignees: [] })
 		]);
-		expect(got.statuses).toEqual(await listStatuses(ctx, 'ACME'));
-		expect(got.issueTypes).toEqual(await listIssueTypes(ctx, 'ACME'));
+		// ステータスと課題種別は引かない（画面はプロジェクトのレイアウトが読み込んだものを使う）
+		expect(got).not.toHaveProperty('statuses');
+		expect(got).not.toHaveProperty('issueTypes');
 		expect(got.categories).toEqual(await listCategories(ctx, 'ACME'));
 		expect(got.categories.map((c) => c.name)).toEqual(['ACME カテゴリー']);
 		expect(got.milestones).toEqual(await listMilestones(ctx, 'ACME'));
 		expect(got.assignees).toEqual(
 			(await listAssignableUsers(db, acmeId)).map(({ id, name }) => ({ id, name, disabled: false }))
 		);
+	});
+
+	it('コメント（リアクション付き）・変更履歴・添付を、個別の取得と同じ内容で返す', async () => {
+		await createIssue(as(member), 'ACME', { title: 'A' });
+		await updateIssue(as(member), 'ACME', 1, { title: 'A2' });
+		const { id: commentId } = await addComment(as(member), 'ACME', 1, { body: 'コメント' });
+		await addComment(as(guest), 'ACME', 1, { body: '2 件目' });
+		await toggleReaction(as(guest), 'ACME', 1, commentId, { emoji: '👍' });
+		// 別のプロジェクトの同じ番号の課題のコメントは混ざらない
+		await addComment(as(outsider), 'OTHER', 1, { body: '別プロジェクト' });
+
+		const ctx = as(member);
+		const got = await getIssueDetailRows(ctx, 'ACME', 1);
+		expect(got.comments).toEqual(await listComments(ctx, 'ACME', 1));
+		expect(got.comments.map((c) => c.body)).toEqual(['コメント', '2 件目']);
+		expect(got.comments[0].reactions).toEqual([
+			{ emoji: '👍', users: [{ id: guest.id, name: 'Guest' }] }
+		]);
+		expect(got.changes).toEqual(await listIssueChanges(ctx, 'ACME', 1));
+		expect(got.changes).toHaveLength(1);
+		expect(got.attachments).toEqual(await listAttachments(ctx, 'ACME', 1));
 	});
 
 	it('子課題の親は番号で引くので、別プロジェクトの同じ番号の課題の子は混ざらない', async () => {
@@ -267,10 +285,10 @@ describe('レイアウトの後の remote query', () => {
 			visibleProjectKeys(ctx)
 		]);
 		// 課題・子課題・担当者の候補・カテゴリー・マイルストーン・担当者の名前・自分のウォッチ・カスタム属性・
-		// この課題の自分宛ての未読の通知・サイドバーの未読数（画面ではルートのレイアウトが先に引くので送らない）
-		expect(sent).toEqual([10]);
+		// この課題の自分宛ての未読の通知・サイドバーの未読数（画面ではルートのレイアウトが先に引くので送らない）・
+		// コメント・リアクション・変更履歴・添付
+		expect(sent).toEqual([14]);
 		expect(rows.issue.title).toBe('課題');
-		expect(rows.statuses.length).toBeGreaterThan(0);
 		expect([...keys]).toEqual(['ACME']);
 	});
 

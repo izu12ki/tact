@@ -1,4 +1,6 @@
 import { and, asc, eq, isNull, lt, type SQL } from 'drizzle-orm';
+import { cachedRead } from '../db/cached-read';
+import type { DB } from '../db';
 import { inList } from '../db/limits';
 import { uuidv7 } from 'uuidv7';
 import {
@@ -96,8 +98,8 @@ export async function purgeStaleUploads(ctx: AppContext): Promise<void> {
 }
 
 /** 課題（issueId の条件で絞る）に紐付いた添付を古い順に。batch にも入れられる */
-function attachmentsQuery(ctx: AppContext, ofIssue: SQL) {
-	return ctx.db
+function attachmentsQuery(db: DB, ofIssue: SQL) {
+	return db
 		.select({
 			id: attachment.id,
 			filename: attachment.filename,
@@ -116,8 +118,23 @@ function attachmentsQuery(ctx: AppContext, ofIssue: SQL) {
 /** 課題に紐付いた添付（説明・コメントの両方）を古い順に返す */
 export async function listAttachments(ctx: AppContext, key: string, number: number) {
 	const { issue } = await getIssue(ctx, key, number);
-	return attachmentsQuery(ctx, eq(attachment.issueId, issue.id));
+	return attachmentsQuery(ctx.db, eq(attachment.issueId, issue.id));
 }
+
+/** 課題（プロジェクトキーと番号）に紐付いた添付を古い順に。ctx.readBatch 用（db/cached-read.ts）。課題の詳細の batch でも引く */
+export const issueAttachmentsRead = cachedRead(['key', 'number'], (db, p) => {
+	const of = ofProject(db, p.key);
+	return attachmentsQuery(
+		db,
+		inList(
+			attachment.issueId,
+			db
+				.select({ id: issueTable.id })
+				.from(issueTable)
+				.where(and(of(issueTable.projectId), eq(issueTable.number, p.number)))
+		)
+	);
+});
 
 /**
  * 課題の詳細画面の添付欄に要るもの（プロジェクト・課題の削除日時・添付）。1 回の batch（D1 への 1 往復）で引く。
@@ -128,16 +145,7 @@ export async function getAttachmentRows(ctx: AppContext, key: string, number: nu
 	const [access, issues, attachments] = await ctx.readBatch([
 		projectAccessRead(ctx, key),
 		issueStateQuery(ctx.db, of, number),
-		attachmentsQuery(
-			ctx,
-			inList(
-				attachment.issueId,
-				ctx.db
-					.select({ id: issueTable.id })
-					.from(issueTable)
-					.where(and(of(issueTable.projectId), eq(issueTable.number, number)))
-			)
-		)
+		issueAttachmentsRead(ctx.db, { key, number })
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [issue] = issues;

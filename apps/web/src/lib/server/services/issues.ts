@@ -1210,29 +1210,31 @@ export function issueStateQuery(db: DB, of: ProjectCond, number: number) {
 		.where(and(of(issue.projectId), eq(issue.number, number)));
 }
 
+/** 課題の変更履歴（古い順）。ctx.readBatch 用（組み立てを使い回す。db/cached-read.ts）。課題の詳細の batch でも引く */
+export const issueChangesRead = cachedRead(['key', 'number'], (db, p) => {
+	const of = ofProject(db, p.key);
+	return db
+		.select({
+			id: issueChange.id,
+			actorId: issueChange.actorId,
+			actorName: user.name,
+			changes: issueChange.changes,
+			// 圧縮した本文の差分は読まない（開いたときに readDescriptionDiff で 1 件だけ読む）
+			hasDescriptionDiff: sql<boolean>`${issueChange.descriptionDiff} is not null`.mapWith(Boolean),
+			createdAt: issueChange.createdAt
+		})
+		.from(issueChange)
+		.innerJoin(user, eq(user.id, issueChange.actorId))
+		.innerJoin(issue, eq(issue.id, issueChange.issueId))
+		.where(and(of(issue.projectId), eq(issue.number, p.number)))
+		.orderBy(asc(issueChange.createdAt), asc(issueChange.id));
+});
+
 /** 課題の変更履歴（古い順）。アクセス権の確認と合わせて 1 往復 */
 export async function listIssueChanges(ctx: AppContext, key: string, number: number) {
-	const { db } = ctx;
-	const of = ofProject(db, key);
 	const [access, rows] = await ctx.readBatch([
 		projectAccessRead(ctx, key),
-		db
-			.select({
-				id: issueChange.id,
-				actorId: issueChange.actorId,
-				actorName: user.name,
-				changes: issueChange.changes,
-				// 圧縮した本文の差分は読まない（開いたときに readDescriptionDiff で 1 件だけ読む）
-				hasDescriptionDiff: sql<boolean>`${issueChange.descriptionDiff} is not null`.mapWith(
-					Boolean
-				),
-				createdAt: issueChange.createdAt
-			})
-			.from(issueChange)
-			.innerJoin(user, eq(user.id, issueChange.actorId))
-			.innerJoin(issue, eq(issue.id, issueChange.issueId))
-			.where(and(of(issue.projectId), eq(issue.number, number)))
-			.orderBy(asc(issueChange.createdAt), asc(issueChange.id))
+		issueChangesRead(ctx.db, { key, number })
 	]);
 	checkProjectAccess(ctx, access);
 	return rows;

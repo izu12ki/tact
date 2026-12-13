@@ -8,8 +8,10 @@ import { can } from '../authz';
 import { issue, notification, user, watch } from '../db/schema';
 import { AppError } from '../errors';
 import { customFieldsQuery, toCustomFieldDef } from './custom-fields';
-import { categoriesQuery, issueTypesQuery, milestonesQuery, statusesQuery } from './issue-fields';
-import type { AssigneeRef } from './issues';
+import { categoriesQuery, milestonesQuery } from './issue-fields';
+import { issueChangesRead, type AssigneeRef } from './issues';
+import { commentRowsRead, reactionRowsRead, withReactions } from './comments';
+import { issueAttachmentsRead } from './attachments';
 import {
 	cachedByKey,
 	checkProjectAccess,
@@ -162,8 +164,6 @@ const watchingRead = cachedRead(['key', 'number', 'actorId'], (db, p) =>
 const unreadNotificationRead = cachedRead(['key', 'number', 'actorId'], (db, p) =>
 	unreadNotificationQuery(db, ofProject(db, p.key), p.number, p.actorId)
 );
-const statusesOf = cachedByKey(statusesQuery);
-const issueTypesOf = cachedByKey(issueTypesQuery);
 const categoriesOf = cachedByKey(categoriesQuery);
 const milestonesOf = cachedByKey(milestonesQuery);
 const customFieldsOf = cachedByKey(customFieldsQuery);
@@ -173,6 +173,9 @@ const customFieldsOf = cachedByKey(customFieldsQuery);
  * DB（D1）への 1 往復ごとに待ち時間と CPU 時間がかかるので、プロジェクトの ID を待たずに引けるよう
  * プロジェクトキーの副問い合わせで絞り、1 回の batch（1 往復）で送る。担当者名も、課題と子課題の
  * assignee_ids を副問い合わせで開いて同じ batch で引く。
+ * コメント・変更履歴・添付も同じ batch で引く。別のリクエストにすると、Workers のリクエスト数（無料プランは
+ * 1 日 10 万）とアクセス権の確認の読み取りがリクエストごとにかかる。
+ * ステータスと課題種別は引かない。画面はプロジェクトのレイアウトが読み込んだものを使う
  */
 export async function getIssueDetailRows(ctx: AppContext, key: string, number: number) {
 	const { db } = ctx;
@@ -181,29 +184,33 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 		issueRows,
 		children,
 		assignableRows,
-		statuses,
-		issueTypes,
 		categories,
 		milestones,
 		people,
 		watching,
 		customFields,
 		unreadNotification,
-		[counts]
+		[counts],
+		commentRows,
+		reactionRows,
+		changes,
+		attachments
 	] = await ctx.readBatch([
 		projectAccessRead(ctx, key),
 		issueRowRead(db, key, number),
 		childrenOf(db, key, number),
 		assignableUsersRead(db, key),
-		statusesOf(db, key),
-		issueTypesOf(db, key),
 		categoriesOf(db, key),
 		milestonesOf(db, key),
 		peopleOf(db, key, number),
 		watchingRead(db, { key, number, actorId: ctx.actor.id }),
 		customFieldsOf(db, key),
 		unreadNotificationRead(db, { key, number, actorId: ctx.actor.id }),
-		unreadCountsRead(db, { actorId: ctx.actor.id })
+		unreadCountsRead(db, { actorId: ctx.actor.id }),
+		commentRowsRead(db, { key, number }),
+		reactionRowsRead(db, { key, number }),
+		issueChangesRead(db, { key, number }),
+		issueAttachmentsRead(db, { key, number })
 	]);
 
 	const project = checkProjectAccess(ctx, access);
@@ -240,8 +247,6 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 		},
 		children: children.map((c) => ({ ...c, assignees: named(c.assigneeIds) })),
 		assignees,
-		statuses,
-		issueTypes,
 		categories,
 		milestones,
 		customFields: customFields.map(toCustomFieldDef),
@@ -255,6 +260,12 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 			can(ctx.actor, 'notification:read') &&
 			(unreadNotification.length > 0 || watching.some((w) => w.unread)),
 		/** サイドバーの未読数。既読にするものがないときは、画面はこれでサイドバーを更新する（取り直さない） */
-		unreadCounts: toUnreadCounts(counts)
+		unreadCounts: toUnreadCounts(counts),
+		/** コメント（古い順、リアクション付き） */
+		comments: withReactions(commentRows, reactionRows),
+		/** 変更履歴（古い順） */
+		changes,
+		/** 紐付いた添付（古い順） */
+		attachments
 	};
 }

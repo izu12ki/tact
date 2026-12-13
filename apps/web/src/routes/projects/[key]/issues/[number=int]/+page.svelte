@@ -11,4 +11,10 @@
 	);
 </script>
 
-<IssueView projectKey={params.key} number={params.number} {newIssueHref} />
+<IssueView
+	projectKey={params.key}
+	number={params.number}
+	statuses={data.statuses}
+	issueTypes={data.issueTypes}
+	{newIssueHref}
+/>

@@ -72,7 +72,8 @@
 		RESOLUTION_LABEL,
 		colorFor,
 		formatDateTime,
-		milestoneLabel
+		milestoneLabel,
+		type StatusDef
 	} from '#lib/labels.ts';
 	import {
 		changedCustomFields,
@@ -84,7 +85,6 @@
 	import { downloadUrl } from '#lib/download.ts';
 	import {
 		getAttachments,
-		getChanges,
 		getComments,
 		getDescriptionDiff,
 		getIssueDetail,
@@ -104,6 +104,9 @@
 	interface Props {
 		projectKey: string;
 		number: number;
+		/** プロジェクトのステータスと課題種別。プロジェクトのレイアウトが読み込んだもの（課題の詳細では取り直さない） */
+		statuses: StatusDef[];
+		issueTypes: { id: string; name: string; color: string | null }[];
 		/** 'sheet' はタイムラインなどの横に出す 1 列表示。削除は詳細ページでだけ行う */
 		variant?: 'page' | 'sheet';
 		/** 属性の保存に成功したとき（呼び出し側の一覧を取り直すため） */
@@ -114,7 +117,15 @@
 		 */
 		newIssueHref?: string;
 	}
-	let { projectKey, number, variant = 'page', onsaved, newIssueHref }: Props = $props();
+	let {
+		projectKey,
+		number,
+		statuses,
+		issueTypes,
+		variant = 'page',
+		onsaved,
+		newIssueHref
+	}: Props = $props();
 	const newIssue = $derived(variant === 'page' ? newIssueHref : undefined);
 	const ref = $derived({ key: projectKey, number });
 	const me = $derived(page.data.user);
@@ -124,17 +135,11 @@
 	let saves = $state(0);
 	const save = $derived(saveIssue.for(`${projectKey}-${number}-${saves}`));
 	const post = $derived(postComment.for(`${projectKey}-${number}`));
-	// query は分けておき、コメントの更新では課題側を取り直さない
 	const detailQuery = $derived(getIssueDetail(ref));
-	// コメント・編集履歴・添付は課題側とは別のリクエストで取る。待たずに current で読み、課題側が届けば先に出す
-	// （コメントなどは届くまで読み込み中を出す）
-	const commentsQuery = $derived(getComments(ref));
-	const changesQuery = $derived(getChanges(ref));
-	const attachmentsQuery = $derived(getAttachments(ref));
 	// 開いた課題に自分宛ての未読（通知・ウォッチ）があれば既読にする（サイドバーの未読数はコマンドが取り直す）。
 	// なければリクエストを送らず、詳細と一緒に届いた未読数でサイドバーを更新する。課題ごとに 1 回だけ決める。
 	// kit は使わなくなった query の値を少しの間持つので、同じ課題を開き直すと前に表示した値がそのまま出る。
-	// その値なら、詳細・コメント・変更履歴・添付を取り直し、取り直した値で決める（古い表示と古い未読で判断しない）
+	// その値なら詳細を取り直し、取り直した値で決める（古い表示と古い未読で判断しない）
 	let readChecked: object | undefined;
 	$effect(() => {
 		const q = detailQuery;
@@ -142,12 +147,7 @@
 		if (!loaded) return;
 		if (readChecked !== q) {
 			if (shownDetails.has(loaded)) {
-				untrack(() => {
-					void q.refresh();
-					void commentsQuery.refresh();
-					void changesQuery.refresh();
-					void attachmentsQuery.refresh();
-				});
+				untrack(() => void q.refresh());
 				return;
 			}
 			readChecked = q;
@@ -159,20 +159,29 @@
 		}
 		shownDetails.add(loaded);
 	});
-	/**
-	 * query の取得を始めてから first を返す（query は current などを読んだときに取りにいく）。
-	 * 課題側を待った後で読むと、課題側が届くまで取得が始まらず、往復の長い環境では待ちが倍になる
-	 */
-	function startingAlso<T>(first: T, ...others: { loading: boolean }[]): T {
-		untrack(() => others.forEach((q) => q.loading));
-		return first;
-	}
-	const detail = $derived(
-		await startingAlso(detailQuery, commentsQuery, changesQuery, attachmentsQuery)
+	const detail = $derived(await detailQuery);
+	// コメント・変更履歴・添付は詳細と同じリクエストで届く。コメントの投稿・リアクションや添付の削除のあとは
+	// getComments・getAttachments だけを取り直す（課題側を取り直さない）ので、届いた値をそれらの query に入れて使う。
+	// 値を入れる前に query の値を読むと取りにいく（リクエストが増える）ので、入れた詳細（seeded）が今の詳細のときだけ読む。
+	// query は詳細を取った引数で作る（表示中の詳細と別の課題の query を読まない）
+	const commentsQuery = $derived(getComments(detail.ref));
+	const attachmentsQuery = $derived(getAttachments(detail.ref));
+	// 詳細の値と同じものかを比べるので、proxy にしない（$state だと proxy が入り、詳細の値と一致しない）
+	let seeded = $state.raw<object>();
+	$effect.pre(() => {
+		const d = detail;
+		untrack(() => {
+			commentsQuery.set(d.comments);
+			attachmentsQuery.set(d.attachments);
+		});
+		seeded = d;
+	});
+	const fromQueries = $derived(seeded === detail);
+	const comments = $derived((fromQueries ? commentsQuery.current : undefined) ?? detail.comments);
+	const changes = $derived(detail.changes);
+	const attachments = $derived(
+		(fromQueries ? attachmentsQuery.current : undefined) ?? detail.attachments
 	);
-	const comments = $derived(commentsQuery.current);
-	const changes = $derived(changesQuery.current);
-	const attachments = $derived(attachmentsQuery.current);
 	// コメントの Markdown はサーバーの CPU 時間を使わないよう、ブラウザで HTML にする
 	let renderMarkdown = $state<RenderMarkdown>();
 	let rendererFailed = $state(false);
@@ -180,10 +189,8 @@
 		(render) => (renderMarkdown = render),
 		() => (rendererFailed = true)
 	);
-	const activityLoaded = $derived(
-		comments !== undefined && changes !== undefined && renderMarkdown !== undefined
-	);
-	const activityFailed = $derived(!!(commentsQuery.error || changesQuery.error) || rendererFailed);
+	const activityLoaded = $derived(renderMarkdown !== undefined);
+	const activityFailed = $derived(rendererFailed);
 	/**
 	 * コメントの本文の HTML。リアクションや投稿のたびにコメントを取り直すので、同じ本文は変換し直さない。
 	 * 課題キーをリンクにするプロジェクト（見られるもの）が変わったら作り直す
@@ -204,8 +211,8 @@
 	// コメントと編集履歴を時刻順に並べる
 	const activity = $derived(
 		[
-			...(comments ?? []).map((c) => ({ kind: 'comment' as const, id: c.id, at: c.createdAt, c })),
-			...(changes ?? []).map((h) => ({ kind: 'change' as const, id: h.id, at: h.createdAt, h }))
+			...comments.map((c) => ({ kind: 'comment' as const, id: c.id, at: c.createdAt, c })),
+			...changes.map((h) => ({ kind: 'change' as const, id: h.id, at: h.createdAt, h }))
 		].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id))
 	);
 	// 「コメントのみ表示」にすると編集履歴を隠す。選んだ表示はブラウザごとに覚える
@@ -290,7 +297,7 @@
 	});
 	const perms = $derived(detail.perms);
 	/** 保存済みの種別（見出しのタグに出す） */
-	const savedType = $derived(detail.issueTypes.find((t) => t.id === issue.typeId));
+	const savedType = $derived(issueTypes.find((t) => t.id === issue.typeId));
 	// 種別の select で選んだ（まだ保存していない）種別。選んだ種別に出す属性を決める。保存したら課題の値に戻す
 	let pickedType = $state<{ issue: string; id: string }>();
 	const selectedTypeId = $derived(
@@ -640,7 +647,7 @@
 		<input {...save.fields.customFields.as('hidden', '')} />
 		<h2 class="card-title">属性</h2>
 		<div class="prop-list">
-			{#if detail.issueTypes.length > 0 || issue.typeId}
+			{#if issueTypes.length > 0 || issue.typeId}
 				<!-- 他の属性と同じく「保存」で保存する。選んだ時点で、下のカスタム属性の欄が選んだ種別のものに替わる -->
 				<div class="prop-row">
 					<label for={`issue-type-${variant}`}><Shapes style="--c: var(--c-teal)" />種別</label>
@@ -652,7 +659,7 @@
 						onchange={(e) => (pickedType = { issue: issueKey, id: e.currentTarget.value })}
 					>
 						{#if !issue.typeId}<option value="">未設定</option>{/if}
-						{#each detail.issueTypes as t (t.id)}
+						{#each issueTypes as t (t.id)}
 							<option value={t.id}>{t.name}</option>
 						{/each}
 					</select>
@@ -666,7 +673,7 @@
 					{...save.fields.status.as('select', shown.status)}
 					disabled={!perms.changeStatus}
 				>
-					{#each detail.statuses as s (s.key)}
+					{#each statuses as s (s.key)}
 						<option value={s.key}>{s.name}</option>
 					{/each}
 				</select>
@@ -874,7 +881,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<span class="mono text-[0.8125rem] text-muted-foreground">{projectKey}-{issue.number}</span>
 				{#if savedType}<IssueTypeTag name={savedType.name} color={savedType.color} />{/if}
-				<StatusPill status={issue.status} statuses={detail.statuses} />
+				<StatusPill status={issue.status} {statuses} />
 				<PriorityPill priority={issue.priority} />
 				{#if newIssue}
 					<!-- 1 列の画面では属性の列が下へ回るので、ここに出す（2 列では属性の列の上） -->
@@ -1036,7 +1043,7 @@
 											{c.assignees.map((u) => u.name).join('、')}
 										</span>
 									{/if}
-									<StatusPill status={c.status} statuses={detail.statuses} />
+									<StatusPill status={c.status} {statuses} />
 								</span>
 							</li>
 						{/each}
@@ -1045,7 +1052,7 @@
 			</section>
 		{/if}
 
-		{#if attachments && attachments.length > 0}
+		{#if attachments.length > 0}
 			<section class="card attachments" aria-label="添付ファイル">
 				<h2 class="card-title flex items-center gap-1.5">
 					<Paperclip class="size-4" /> 添付ファイル数: {attachments.length}
