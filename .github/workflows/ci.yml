@@ -27,8 +27,15 @@ jobs:
         env:
           CF_SEND_TELEMETRY: 'false'
 
-  e2e:
+  # E2E は 2 つのファイルを別々のランナーで流す（どちらも初期セットアップから始める）。
+  # 1 台のランナーでは worker を増やしても CPU が埋まり、ほとんど速くならないため
+  e2e-spec:
+    name: e2e (${{ matrix.spec }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        spec: [issues, admin]
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -36,11 +43,19 @@ jobs:
       # ヘッドレス実行だけなのでフル版 Chromium は入れない。
       # 依存ライブラリはランナーイメージに揃っているので --with-deps（apt）も省く
       - run: pnpm --filter web exec playwright install --only-shell chromium
-      - run: pnpm test:e2e
+      - run: pnpm test:e2e e2e/${{ matrix.spec }}.spec.ts
         env:
           CF_SEND_TELEMETRY: 'false'
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.spec }}
           path: apps/web/test-results
+
+  # main のルールセットが必須にしているチェック（e2e）。2 つの E2E がどちらも通ったときだけ通す
+  e2e:
+    needs: e2e-spec
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.e2e-spec.result }}" = success
