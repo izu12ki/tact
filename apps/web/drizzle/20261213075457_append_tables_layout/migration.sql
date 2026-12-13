@@ -3,7 +3,8 @@
 -- Drizzle は WITHOUT ROWID を書けないので、生成した SQL に手で足している。
 -- 変更履歴は id を主キーにしない普通の表に作り直し、id の自動索引をなくす（挿入 3 → 2 行）。本文の差分の行が
 -- 大きい（1〜2KB）ので WITHOUT ROWID にはしない（はみ出しページで容量が 2 倍ほどになる）。
--- 画面のまとめて操作の通知の ID（f で始まり時刻順でない）は、作成日時を先頭にした uuidv7 の形に書き換える
+-- uuidv7 でない ID（画面のまとめて操作の通知。先頭が操作と人の SHA-256 で時刻順でない）は、作成日時を先頭にした
+-- uuidv7 の形に書き換える
 -- （一覧を id の順に並べ、保持期間の削除が id の範囲で引くため。notifications/index.ts の bulkNotificationId と同じ形）。
 -- notification を参照するトリガーは、表を消すと一緒に消える（他の表のものは表の作り直しで壊れる）ので、外して作り直す
 PRAGMA foreign_keys=OFF;--> statement-breakpoint
@@ -46,7 +47,7 @@ CREATE TABLE `__new_notification` (
 	CONSTRAINT `fk_notification_comment_id_comment_id_fk` FOREIGN KEY (`comment_id`) REFERENCES `comment`(`id`) ON DELETE CASCADE
 ) WITHOUT ROWID;
 --> statement-breakpoint
-INSERT INTO `__new_notification`(`id`, `user_id`, `actor_id`, `issue_id`, `project_id`, `type`, `count`, `comment_id`, `from_status`, `to_status`, `read_at`, `created_at`) SELECT CASE WHEN `id` LIKE 'f%' THEN substr(printf('%012x', `created_at`), 1, 8) || '-' || substr(printf('%012x', `created_at`), 9, 4) || '-7' || substr(`id`, 16) ELSE `id` END, `user_id`, `actor_id`, `issue_id`, `project_id`, `type`, `count`, `comment_id`, `from_status`, `to_status`, `read_at`, `created_at` FROM `notification`;--> statement-breakpoint
+INSERT INTO `__new_notification`(`id`, `user_id`, `actor_id`, `issue_id`, `project_id`, `type`, `count`, `comment_id`, `from_status`, `to_status`, `read_at`, `created_at`) SELECT CASE WHEN substr(`id`, 15, 1) <> '7' THEN substr(printf('%012x', `created_at`), 1, 8) || '-' || substr(printf('%012x', `created_at`), 9, 4) || '-7' || substr(`id`, 16) ELSE `id` END, `user_id`, `actor_id`, `issue_id`, `project_id`, `type`, `count`, `comment_id`, `from_status`, `to_status`, `read_at`, `created_at` FROM `notification`;--> statement-breakpoint
 DROP TABLE `notification`;--> statement-breakpoint
 ALTER TABLE `__new_notification` RENAME TO `notification`;--> statement-breakpoint
 PRAGMA foreign_keys=ON;--> statement-breakpoint

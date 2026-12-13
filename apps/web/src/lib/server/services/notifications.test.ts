@@ -209,6 +209,29 @@ describe('notifications service', () => {
 		expect(await unreadN(guest)).toBe(before - 1);
 	});
 
+	it('通知の画面を開くと、しばらく開かなかった人の古い通知をまとめて消し、一覧に出さない', async () => {
+		const [i] = await db.select({ id: issue.id }).from(issue);
+		const olds = Array.from({ length: 20 }, (_, n) => {
+			const ms = Date.now() - 31 * 86_400_000 - n * 1000;
+			return {
+				id: UUID.fromFieldsV7(ms, 0, 0, 0).toString(),
+				userId: guest.id,
+				actorId: admin.id,
+				issueId: i.id,
+				type: 'assigned' as const,
+				createdAt: new Date(ms)
+			};
+		});
+		for (let n = 0; n < olds.length; n += 10)
+			await db.insert(notification).values(olds.slice(n, n + 10));
+		const list = await listNotifications(as(guest));
+		expect(list.map((n) => n.id)).not.toEqual(expect.arrayContaining([olds[0].id]));
+		expect(list).toHaveLength(2);
+		const left = await db.select({ id: notification.id }).from(notification);
+		expect(left.map((r) => r.id).filter((id) => olds.some((o) => o.id === id))).toEqual([]);
+		expect(await unreadN(guest)).toBe(2);
+	});
+
 	it('通知の表を引く文は、表を全部読まない（主キーか索引で引く）', async () => {
 		const [i] = await db.select({ id: issue.id, projectId: issue.projectId }).from(issue);
 		const log = recordStatements(db);

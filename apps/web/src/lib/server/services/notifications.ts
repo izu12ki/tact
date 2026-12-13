@@ -20,7 +20,7 @@ import {
 import { AppError } from '../errors';
 import { bulkPath } from '../notifications/channels';
 import { excerpt } from '../notifications/format';
-import { pruneUserNotifications } from '../notifications/retention';
+import { PRUNE_ON_OPEN, pruneUserNotifications } from '../notifications/retention';
 import { getIssue } from './issues';
 import { clearOwnWatchUnread } from './watch-unread';
 
@@ -164,8 +164,11 @@ export async function listNotifications(ctx: AppContext, limit = 50): Promise<No
 		.where(mine(ctx))
 		.orderBy(desc(notification.id))
 		.limit(limit);
-	const prunes = pruneUserNotifications(ctx.db, [ctx.actor.id], ctx.notificationRetentionDays);
-	const [rows] = await ctx.db.batch([list, ...prunes]);
+	// 一覧より先に、保持期間より前の通知を消す（しばらく開かなかった人の一覧と未読数に出さない）
+	const prune = pruneUserNotifications(ctx.db, [ctx.actor.id], ctx.notificationRetentionDays, {
+		limit: PRUNE_ON_OPEN
+	});
+	const rows = prune ? (await ctx.db.batch([prune, list]))[1] : await list;
 	return rows.map((r) => ({
 		id: r.id,
 		type: r.type,

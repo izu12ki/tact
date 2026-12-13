@@ -13,15 +13,19 @@ import { notification } from '../db/schema';
  *   主キーの先頭から読んで消す。ID は uuidv7（時刻順。画面のまとめて操作の ID も時刻を先頭に持つ。index.ts の
  *   bulkNotificationId）なので、範囲の中は古い行だけで、消す行のほかはほとんど読まない。
  *   通知が届かず通知の画面も開かない人の古い通知は、次に届くか開くまで残る（その人の最後の保持期間分まで）。
- * - 1 回に消すのは 1 人 PRUNE_PER_WRITE 件まで。1 回の batch で 1 人に作る通知は 1 件までなので、作るより多く消し、
- *   古い通知が溜まり続けない。すでに溜まっている古い通知（保持期間を縮めた直後など）は、届くたびに 4 件ほど減る
- *   （消す 1 件につき 1 行。未読なら未読数の行も書くので 2 行）。
+ * - 受け取る人の分は、人数によらず 1 つの文で消す（まとめて操作で受け取る人が多くても文を増やさない）。
+ *   1 回に消すのは合わせて PRUNE_PER_WRITE × 人数件まで。1 回の batch で 1 人に作る通知は 1 件までなので、作るより多く消し、
+ *   古い通知が溜まり続けない（消す 1 件につき 1 行。未読なら未読数の行も書くので 2 行）。
+ * - 通知の画面を開いたときは、一覧を引く前にその人の分を PRUNE_ON_OPEN 件まで消す。しばらく開かなかった人にも、
+ *   保持期間より前の通知を一覧や未読数に出さない。
  * - まとめ通知（project_id あり）は、書き込むプロジェクトの分も部分索引 notification_project_idx (project_id, created_at)
  *   の範囲 `project_id = ? and created_at < ?` で消す。範囲の中は消す行だけなので、読むのはほぼ消す行数。
  *   課題ごとの通知を作るときも、その課題のプロジェクトの分をこの範囲で消す（最大 PRUNE_PER_WRITE 件）。
  *   まとめて操作をしなくなったプロジェクトでも、課題ごとの通知があれば消えていく。
  */
 export const PRUNE_PER_WRITE = 5;
+/** 通知の画面を開いたときに、その人の古い通知を消す件数の上限 */
+export const PRUNE_ON_OPEN = 500;
 
 const DAY_MS = 86_400_000;
 
@@ -32,40 +36,32 @@ export function uuidv7Floor(ms: number): string {
 }
 
 /**
- * userIds の人それぞれの、days 日より前の通知（課題ごと・まとめ）を ID の順に最大 PRUNE_PER_WRITE 件消す文。
- * days が 0 なら消さない（空）。ID が時刻順でない古い形のまとめ通知（範囲に入っても新しいもの）は created_at で残す
+ * userIds の人たちの、days 日より前の通知（課題ごと・まとめ）を、合わせて最大 limit 件（既定は PRUNE_PER_WRITE × 人数）
+ * 消す 1 つの文。人ごとに主キーの範囲 `user_id = ? and id < ?` を古い順に読む。
+ * days が 0 か人がいなければ消さない（null）。ID が時刻順でない形のまとめ通知（範囲に入っても新しいもの）は created_at で残す
  */
 export function pruneUserNotifications(
 	db: DB,
 	userIds: readonly string[],
 	days: number,
-	now = Date.now()
-): BatchItem<'sqlite'>[] {
-	if (days === 0) return [];
-	const cutoff = now - days * DAY_MS;
-	const floor = uuidv7Floor(cutoff);
-	return [...new Set(userIds)].map((userId) =>
-		db.delete(notification).where(
+	opts: { limit?: number; now?: number } = {}
+): BatchItem<'sqlite'> | null {
+	const users = [...new Set(userIds)];
+	if (days === 0 || users.length === 0) return null;
+	const cutoff = (opts.now ?? Date.now()) - days * DAY_MS;
+	// 消す行は主キー (user_id, id) の組で引く（id だけでは、主キーの先頭が user_id なので表を全部読む）
+	const old = db
+		.select({ userId: notification.userId, id: notification.id })
+		.from(notification)
+		.where(
 			and(
-				eq(notification.userId, userId),
-				inList(
-					notification.id,
-					db
-						.select({ id: notification.id })
-						.from(notification)
-						.where(
-							and(
-								eq(notification.userId, userId),
-								lt(notification.id, floor),
-								or(isNull(notification.projectId), lt(notification.createdAt, new Date(cutoff)))
-							)
-						)
-						.orderBy(asc(notification.id))
-						.limit(PRUNE_PER_WRITE)
-				)
+				inList(notification.userId, users),
+				lt(notification.id, uuidv7Floor(cutoff)),
+				or(isNull(notification.projectId), lt(notification.createdAt, new Date(cutoff)))
 			)
 		)
-	);
+		.limit(opts.limit ?? PRUNE_PER_WRITE * users.length);
+	return db.delete(notification).where(sql`(${notification.userId}, ${notification.id}) in ${old}`);
 }
 
 /**

@@ -280,7 +280,7 @@ export async function notify(
 			// まとめ通知は作らないが、このプロジェクトの古いまとめ通知も消す。まとめて操作をしなくなった
 			// プロジェクトに、最後の保持期間分のまとめ通知が残らないように（retention.ts）
 			const prunes = [
-				...pruneUserNotifications(
+				pruneUserNotifications(
 					ctx.db,
 					planned.map((n) => n.userId),
 					ctx.notificationRetentionDays
@@ -363,22 +363,15 @@ export async function notifyBulk(ctx: AppContext, input: BulkNotifyInput): Promi
 					...r
 				}))
 			).map((part) => ctx.db.insert(notification).values(part));
-			const prune = pruneBulkNotifications(
-				ctx.db,
-				input.project.id,
-				ctx.notificationRetentionDays,
-				rows.length
-			);
-			await ctx.db.batch([
-				first,
-				...rest,
-				...pruneUserNotifications(
+			const prunes = [
+				pruneUserNotifications(
 					ctx.db,
 					rows.map((r) => r.userId),
 					ctx.notificationRetentionDays
 				),
-				...(prune ? [prune] : [])
-			]);
+				pruneBulkNotifications(ctx.db, input.project.id, ctx.notificationRetentionDays, rows.length)
+			].filter((q) => q !== null);
+			await ctx.db.batch([first, ...rest, ...prunes]);
 			await sendBulkExternal(ctx, input.project, rows);
 			return;
 		}
@@ -424,14 +417,17 @@ async function loadBulkParticipants(
 const rankSql = (col: SQL | typeof notification.type) =>
 	sql`(case ${col} when 'bulk_assigned' then 3 when 'bulk_mentioned' then 2 else 1 end)`;
 
-/** opId の時刻として認める、今からの隔たり（これより離れた時刻の opId は今の時刻を使う） */
-const OP_TIME_WINDOW_MS = 86_400_000;
+/** opId の時刻として認める範囲: 今より 1 日前から、1 分先まで（画面と Worker の時計のずれ）。外れたら今の時刻の 1 時間の区切り */
+const OP_PAST_MS = 86_400_000;
+const OP_FUTURE_MS = 60_000;
+const OP_FALLBACK_BUCKET_MS = 3_600_000;
 
 /**
  * 画面のまとめて操作（opId あり）の通知の ID。操作と受け取る人から決める（送り直しても同じ行）。
  * 通知の一覧と保持期間の削除は ID の順（時刻順）に読むので、uuidv7 の形にする: 先頭 48 ビットは操作の時刻、
- * 残りは操作と人の SHA-256。操作の時刻は、画面が操作の始めに作る opId（uuidv7）の時刻。opId が uuidv7 でないか、
- * 時刻が今から 1 日より離れていれば今の時刻（この場合は送り直しで行が分かれる。デプロイ前に開いた画面など）
+ * 残りは操作と人の SHA-256。操作の時刻は、画面が操作の始めに作る opId（uuidv7）の時刻。opId が uuidv7 でないか
+ * （デプロイ前に開いた画面など）、時刻が範囲（1 日前〜1 分先）を外れていれば、今の時刻を 1 時間で切り捨てた時刻
+ * （1 つの操作の送り直しは同じ 1 時間に収まるので、行もメール・Slack も 1 つ。時をまたいだときだけ 2 つ）
  */
 export async function bulkNotificationId(
 	opId: string,
@@ -439,7 +435,10 @@ export async function bulkNotificationId(
 	now = Date.now()
 ): Promise<string> {
 	const opMs = opId[14] === '7' ? parseInt(opId.slice(0, 8) + opId.slice(9, 13), 16) : NaN;
-	const ms = Math.abs(opMs - now) <= OP_TIME_WINDOW_MS ? opMs : now;
+	const ms =
+		opMs >= now - OP_PAST_MS && opMs <= now + OP_FUTURE_MS
+			? opMs
+			: now - (now % OP_FALLBACK_BUCKET_MS);
 	const h = ms.toString(16).padStart(12, '0');
 	const hash = await derivedId('bulk-notification', opId, userId);
 	return `${h.slice(0, 8)}-${h.slice(8)}-7${hash.slice(15)}`;
@@ -481,22 +480,15 @@ async function upsertOperationRows(
 			})
 			.returning({ id: notification.id, type: notification.type, count: notification.count })
 	);
-	const prune = pruneBulkNotifications(
-		ctx.db,
-		project.id,
-		ctx.notificationRetentionDays,
-		rows.length
-	);
-	const results = await ctx.db.batch([
-		first,
-		...rest,
-		...pruneUserNotifications(
+	const prunes = [
+		pruneUserNotifications(
 			ctx.db,
 			rows.map((r) => r.userId),
 			ctx.notificationRetentionDays
 		),
-		...(prune ? [prune] : [])
-	]);
+		pruneBulkNotifications(ctx.db, project.id, ctx.notificationRetentionDays, rows.length)
+	].filter((q) => q !== null);
+	const results = await ctx.db.batch([first, ...rest, ...prunes]);
 	// 結果の先頭 rest.length + 1 個が upsert（returning あり）。後ろの DELETE の結果は使わない。
 	// batch の結果は要素の型が緩いので、upsert の文の型で受け、returning の列を変えたらここで型エラーにする
 	const upserted: Awaited<typeof first>[] = results.slice(0, rest.length + 1);
