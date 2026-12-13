@@ -4,6 +4,7 @@ import {
 	addMilestone,
 	ADMIN,
 	answerUnreadCountLate,
+	collectGarbage,
 	createIssue,
 	createProject,
 	d1Local,
@@ -14,6 +15,7 @@ import {
 	invite,
 	issueIdSql,
 	jstDay,
+	holdRequests,
 	login,
 	logout,
 	ORIGIN,
@@ -1393,4 +1395,54 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 	await details.locator('summary').click();
 	await expect(details.locator('.row.add', { hasText: '差分の確認' })).toBeVisible();
 	expect(diffRequests).toBe(1);
+});
+
+// カスタム絵文字の一覧（getCustomEmojis）は、ピッカーを開いたときと、カスタム絵文字のリアクションを出すときに取る。
+// SvelteKit の query は、呼んだ戻り値（proxy）が GC で消えるとキャッシュから外し、取得中なら届いた値を画面に出さない。
+// 取得中に GC を走らせても、ピッカーとリアクションに出る
+test('カスタム絵文字の一覧は、取得中にガベージコレクションが走ってもピッカーとリアクションに出る', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await page.goto('/emoji');
+	await page
+		.getByLabel('画像', { exact: true })
+		.setInputFiles({ name: 'gc_check.png', mimeType: 'image/png', buffer: PNG });
+	await page.getByRole('button', { name: '追加する' }).click();
+	await expect(
+		page.getByRole('list', { name: 'カスタム絵文字一覧' }).getByRole('img', { name: ':gc_check:' })
+	).toBeVisible();
+	await createProject(page, 'GCEMOJI', '楓システム');
+	await createIssue(page, 'GCEMOJI', 'リアクションする課題');
+	const box = page.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.fill('確認しました');
+	await page.getByRole('button', { name: 'コメントする' }).click();
+	const comment = page.locator('article.comment:not(.pending)', { hasText: '確認しました' });
+	await expect(comment).toBeVisible();
+
+	// ピッカー: 開くと一覧を取りにいく。届く前に GC を走らせる
+	const forPicker = await holdRequests(page, /\/getCustomEmojis/);
+	await comment.getByLabel('リアクションを追加').click();
+	await forPicker.requested;
+	await collectGarbage(page);
+	await forPicker.release();
+	const option = comment
+		.getByRole('group', { name: 'リアクション' })
+		.getByRole('button', { name: ':gc_check:' });
+	await expect(option).toBeVisible();
+	const reacted = page.waitForResponse((r) => r.url().includes('/reactToComment'));
+	await option.click();
+	await reacted;
+
+	// リアクション: 開き直すと、画像を出すために一覧を取りにいく。届く前に GC を走らせる
+	const forGlyph = await holdRequests(page, /\/getCustomEmojis/);
+	await page.reload();
+	await forGlyph.requested;
+	await collectGarbage(page);
+	await forGlyph.release();
+	await expect(comment.locator('button.reaction[aria-label^=":gc_check:"] img')).toHaveAttribute(
+		'src',
+		/^\/emoji\/[0-9a-f-]{36}$/
+	);
 });

@@ -6,10 +6,10 @@
 	let { emoji, size = '1.25em' }: { emoji: string; size?: string } = $props();
 
 	const name = $derived(customEmojiName(emoji));
-	// 一覧はカスタム絵文字を出すときだけ取る（標準の絵文字だけなら取らない。リクエストを増やさないため）
-	const url = $derived(
-		name ? getCustomEmojis().current?.find((e) => e.name === name)?.url : undefined
-	);
+	// 一覧はカスタム絵文字を出すときだけ取る（標準の絵文字だけなら取らない。リクエストを増やさないため）。
+	// query の戻り値は $derived に持っておく（ReactionPicker.svelte と同じ。手放すと GC で取得中の一覧が出なくなる）
+	const emojiQuery = $derived(name ? getCustomEmojis() : undefined);
+	const url = $derived(emojiQuery?.current?.find((e) => e.name === name)?.url);
 </script>
 
 {#if url}

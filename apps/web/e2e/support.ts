@@ -73,6 +73,38 @@ export function latestResetToken(email: string): string {
 }
 
 /**
+ * ブラウザのガベージコレクションを走らせ、FinalizationRegistry の後始末（SvelteKit の query のキャッシュから
+ * 外す処理。次の tick に行う）まで待つ。GC の時刻で変わる不具合を、毎回同じ順で起こすのに使う（Chromium だけ）
+ */
+export async function collectGarbage(page: Page) {
+	const cdp = await page.context().newCDPSession(page);
+	for (let i = 0; i < 2; i++) {
+		await cdp.send('HeapProfiler.collectGarbage');
+		await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+	}
+	await cdp.detach();
+}
+
+/**
+ * url に一致する最初の通信を、release を呼ぶまで止めておく。requested は通信が出たときに解決する。
+ * release は止めた通信を通し終えてから外す（途中で外すと Playwright が先に通し、continue が失敗する）
+ */
+export async function holdRequests(page: Page, url: RegExp) {
+	let release!: () => void;
+	const released = new Promise<void>((r) => (release = r));
+	let passed: Promise<void> | undefined;
+	const requested = page.waitForRequest(url);
+	await page.route(url, (route) => (passed = released.then(() => route.continue())), { times: 1 });
+	return {
+		requested,
+		release: async () => {
+			release();
+			await passed;
+		}
+	};
+}
+
+/**
  * 遠い回線を真似て、一致した通信を ms だけ遅らせる。戻り値で元に戻す。
  * 待たせている途中で外すと、その通信は Playwright が先に通してしまい、後の continue が
  * 「Route is already handled!」で落ちる。なので戻すときは、新しい通信は遅らせずに通し、
