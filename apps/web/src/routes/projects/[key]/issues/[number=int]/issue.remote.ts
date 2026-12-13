@@ -195,9 +195,12 @@ export const getAllActivity = query(IssueRef, ({ key, number }) => {
 	});
 });
 
-/** 画面が getAllActivity を開いていて取り直しを求めたら（.updates）、同じ課題のものだけ同じ応答で返す */
-function refreshRequestedActivity(key: string, number: number) {
-	for (const { arg, query } of requested(getAllActivity, 1)) {
+/**
+ * 画面が getAllActivity を開いていて取り直しを求めたら（.updates）、同じ課題のものだけ同じ応答で返す。
+ * 引数の検証（valibot）が非同期なので for await で回す
+ */
+async function refreshRequestedActivity(key: string, number: number) {
+	for await (const { arg, query } of requested(getAllActivity, 1)) {
 		if (arg.key === key && arg.number === number) void query.refresh();
 	}
 }
@@ -259,7 +262,7 @@ export const postComment = form(
 			await addComment(remoteContext(), key, number, { body });
 			void getComments({ key, number }).refresh();
 			void getAttachments({ key, number }).refresh();
-			refreshRequestedActivity(key, number);
+			await refreshRequestedActivity(key, number);
 		})
 );
 
@@ -270,7 +273,7 @@ export const updateComment = form(
 			await editComment(remoteContext(), key, number, commentId, { body });
 			void getComments({ key, number }).refresh();
 			void getAttachments({ key, number }).refresh();
-			refreshRequestedActivity(key, number);
+			await refreshRequestedActivity(key, number);
 		})
 );
 
@@ -280,7 +283,7 @@ export const removeComment = command(
 		runCommand(async () => {
 			await deleteComment(remoteContext(), key, number, commentId);
 			void getComments({ key, number }).refresh();
-			refreshRequestedActivity(key, number);
+			await refreshRequestedActivity(key, number);
 		})
 );
 
@@ -290,7 +293,7 @@ export const reactToComment = command(
 		runCommand(async () => {
 			await toggleReaction(remoteContext(), key, number, commentId, { emoji });
 			void getComments({ key, number }).refresh();
-			refreshRequestedActivity(key, number);
+			await refreshRequestedActivity(key, number);
 		})
 );
 

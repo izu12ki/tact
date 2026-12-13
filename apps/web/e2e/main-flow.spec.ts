@@ -2768,7 +2768,11 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 		).join(',')}`
 	);
 
-	const reloaded = await page.reload();
+	// 再読み込みでは HTML は静的な枠で、課題の詳細は getIssueDetail の 1 回で届く
+	const detailResponse = page.waitForResponse((r) =>
+		new URL(r.url()).pathname.endsWith('/getIssueDetail')
+	);
+	await page.reload();
 	const activity = page.locator('.activity');
 	await expect(activity.getByText('古いコメント 30')).toBeVisible();
 	// 件数はすべての数。出すのは新しい 20 件（コメント 30〜18 と変更履歴 25〜19）
@@ -2777,12 +2781,12 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 	await expect(activity.getByText('古いコメント 18')).toBeVisible();
 	await expect(activity.getByText('古いコメント 17')).toHaveCount(0);
 	await expect(activity.getByRole('button', { name: '以前の 35 件を表示' })).toBeVisible();
-	// ページに載せたのは新しい 21 件ずつだけ
-	const html = await reloaded!.text();
-	expect(html).toContain('e2e-old-10');
-	expect(html).not.toContain('e2e-old-09');
-	expect(html).toContain('e2e-change-05');
-	expect(html).not.toContain('e2e-change-04');
+	// 課題の詳細で届いたのは新しい 21 件ずつだけ
+	const detailBody = await (await detailResponse).text();
+	expect(detailBody).toContain('e2e-old-10');
+	expect(detailBody).not.toContain('e2e-old-09');
+	expect(detailBody).toContain('e2e-change-05');
+	expect(detailBody).not.toContain('e2e-change-04');
 	await page.getByRole('button', { name: 'コメントのみ表示' }).click();
 	await expect(activity.getByRole('button', { name: '以前の 10 件を表示' })).toBeVisible();
 	await page.getByRole('button', { name: 'すべて表示' }).click();
@@ -2803,6 +2807,21 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 	await expect(activity.locator('.markdown').getByText('開いたまま投稿')).toBeVisible();
 	await expect(activity.locator('.activity-count')).toHaveText('(31)');
 	await expect(activity.locator('.entry')).toHaveCount(56);
+	expect(allRequests).toEqual(['GET']);
+
+	// 以前のコメントへのリアクションも、応答で取り直した後まで残る
+	const oldComment = page.locator('#comment-e2e-old-01');
+	await oldComment.getByLabel('リアクションを追加').first().click();
+	const reacted = page.waitForResponse((r) => r.url().includes('/reactToComment'));
+	await oldComment
+		.getByRole('group', { name: 'リアクション' })
+		.getByRole('button', { name: '🎉' })
+		.click();
+	await reacted;
+	const party = oldComment.locator('button.reaction', { hasText: '🎉' });
+	await expect(party).toHaveAttribute('aria-pressed', 'true');
+	await page.waitForTimeout(300);
+	await expect(party).toHaveAttribute('aria-pressed', 'true');
 	expect(allRequests).toEqual(['GET']);
 
 	// 通知などのリンク先が以前のものなら、すべてを取ってからそこへスクロールする
