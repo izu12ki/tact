@@ -35,7 +35,7 @@ pnpm dev                         # http://localhost:5173
 
 - 業務ロジックと権限チェックは `apps/web/src/lib/server/services/` に書き、ここに単体テストを足します。
 - 画面（`apps/web/src/routes/`）は services を呼ぶだけにします。
-- 画面をまたぐ主要な操作は、E2E テスト（`apps/web/e2e/`）で確かめます。
+- 画面をまたぐ主要な操作は、E2E テスト（`apps/web/e2e/`）で確かめます。テストは並行して流れるので、使うプロジェクトと利用者はテストごとに作ります（`apps/web/e2e/support.ts` の冒頭）。
 
 ### DB スキーマを変えるとき
 

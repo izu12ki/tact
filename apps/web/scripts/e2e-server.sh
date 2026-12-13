@@ -4,13 +4,15 @@
 # D1 などの状態は専用のディレクトリ（vite.config.ts の localState: .cloudflare/e2e-state）に置く
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# ポートは playwright.config.ts と同じ E2E_PORT（既定 4173）。別の worktree の E2E と同時に流すときに変える
+PORT=${E2E_PORT:-4173}
 
 ENV_FILE=.dev.vars.e2e
 STATE=.cloudflare/e2e-state
 rm -rf "$STATE"
 cat >"$ENV_FILE" <<VARS
 BETTER_AUTH_SECRET=e2e-secret-e2e-secret-e2e-secret-0123
-BETTER_AUTH_URL=http://localhost:4173
+BETTER_AUTH_URL=http://localhost:$PORT
 MAIL_PROVIDER=console
 VARS
 trap 'rm -f "$ENV_FILE"' EXIT
@@ -24,7 +26,7 @@ pnpm exec vite build --mode e2e
 # 失敗していれば set -e でここで止まる
 wait $MIGRATE_PID
 # .dev.vars.e2e は preview の起動時に読まれる。終わるまで消さない
-pnpm exec vite preview --mode e2e --port 4173 --strictPort &
+pnpm exec vite preview --mode e2e --port "$PORT" --strictPort &
 PREVIEW_PID=$!
 trap 'kill $PREVIEW_PID 2>/dev/null || true; rm -f "$ENV_FILE"' EXIT
 wait $PREVIEW_PID

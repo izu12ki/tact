@@ -1,610 +1,58 @@
-import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { createServer, type Server } from 'node:http';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
+	acceptInvite,
+	addCategories,
+	addIn,
+	addMilestone,
+	ADMIN,
+	answerUnreadCountLate,
+	createIssue,
+	createProject,
+	d1Local,
+	dragBy,
+	dragTo,
 	expect,
-	test,
-	type BrowserContext,
-	type Locator,
-	type Page,
-	type Request,
-	type Route
-} from '@playwright/test';
-import { inlineScriptHashes } from '#lib/csp-hash.ts';
+	expectIssueQueries,
+	expectProgressWhileIssueLoads,
+	HOME,
+	invite,
+	issueIdSql,
+	jstDay,
+	latestResetToken,
+	login,
+	logout,
+	ORIGIN,
+	PNG,
+	PW,
+	savedResponse,
+	slowDown,
+	SPEC_PDF,
+	test
+} from './support';
 
-// 1x1 の透明 PNG
-/** E2E でアップロードする PDF。ダウンロードしたファイルの中身がこのバイト列と同じか確かめる */
-const SPEC_PDF = Buffer.from('%PDF-1.4\n%%EOF\n');
-const PNG = Buffer.from(
-	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
-	'base64'
-);
+// どのテストも初期セットアップ（admin.setup.ts）の管理者から始め、使うプロジェクトと利用者を自分で作る（support.ts の冒頭）。
+// テストは並行して流れるので、時間のかかるものを先に置く（空いた worker が上から順に取る）
 
-const PW = 'password-1234';
-// 接続先。既定は scripts/e2e-server.sh が起動する手元の vite preview。
-// E2E_BASE_URL で別の環境（scripts/free-plan-check.sh の検証用 Worker）に向けられる
-const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:4173';
-const ORIGIN = new URL(BASE_URL).origin;
-const HOME = new RegExp(`^${ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/$`);
-
-async function logout(page: Page) {
-	await page.getByTestId('user-menu-trigger').click();
-	await page.getByRole('button', { name: 'ログアウト' }).click();
-	await expect(page).toHaveURL(/\/login/);
-}
-
-async function login(page: Page, email: string, password = PW) {
-	await page.goto('/login');
-	await page.getByLabel('メールアドレス').fill(email);
-	await page.getByLabel('パスワード').fill(password);
-	await page.getByRole('button', { name: 'ログイン' }).click();
-	await expect(page).toHaveURL(HOME);
-}
-
-/**
- * E2E のサーバーが使う D1 で SQL を流し、結果の行を返す。既定は手元の D1（scripts/e2e-server.sh の .cloudflare/e2e-state）。
- * E2E_D1_ARGS で scripts/d1.ts に渡す引数を変えられる（検証用 Worker の D1 なら --remote --mode free-check）
- */
-const D1_ARGS = (process.env.E2E_D1_ARGS ?? '--local --persist-to .cloudflare/e2e-state').split(
-	' '
-);
-function d1Local(sql: string): Record<string, unknown>[] {
-	const out = execFileSync('node', ['scripts/d1.ts', 'sql', ...D1_ARGS, sql], { encoding: 'utf8' });
-	return JSON.parse(out);
-}
-
-/** いちばん新しいパスワード再設定のトークン。E2E のメールは送らずログに出すだけなので、D1 から読む */
-function latestResetToken(): string {
-	const [row] = d1Local(
-		"SELECT identifier FROM verification WHERE identifier LIKE 'reset-password:%' ORDER BY created_at DESC LIMIT 1"
-	);
-	return String(row.identifier).slice('reset-password:'.length);
-}
-
-/**
- * 遠い回線を真似て、一致した通信を ms だけ遅らせる。戻り値で元に戻す。
- * 待たせている途中で外すと、その通信は Playwright が先に通してしまい、後の continue が
- * 「Route is already handled!」で落ちる。なので戻すときは、新しい通信は遅らせずに通し、
- * 待たせている通信を通し終えてから外す
- */
-async function slowDown(page: Page, url: string | RegExp, ms: number) {
-	let delaying = true;
-	const waiting = new Set<Promise<void>>();
-	const handler = async (route: Route) => {
-		if (!delaying) return route.continue();
-		const passed = new Promise((f) => setTimeout(f, ms)).then(() => route.continue());
-		waiting.add(passed);
-		try {
-			await passed;
-		} finally {
-			waiting.delete(passed);
-		}
-	};
-	await page.route(url, handler);
-	return async () => {
-		delaying = false;
-		await Promise.allSettled([...waiting]);
-		await page.unroute(url, handler);
-	};
-}
-
-/**
- * 課題詳細で未読数を取り直す通信（GET）があれば、既読コマンドより先にサーバーで件数を読ませ、
- * 応答は既読コマンドの応答より後に返す。取り直しが送られなければ、既読コマンドは少し待ってから通す。
- * 戻り値は、遅らせた応答が画面に届くまで待ってから元に戻す
- */
-async function answerUnreadCountLate(page: Page) {
-	const sleep = (ms: number) => new Promise((f) => setTimeout(f, ms));
-	let counted!: () => void;
-	const countedFirst = new Promise<void>((f) => (counted = f));
-	let read!: () => void;
-	const readAnswered = new Promise<void>((f) => (read = f));
-	let lateCount: Promise<void> | undefined;
-	const count = async (route: Route) => {
-		const from = (await route.request().headerValue('referer')) ?? '';
-		if (!/\/projects\/[^/]+\/issues\/\d+/.test(from)) return route.continue();
-		const response = await route.fetch();
-		counted();
-		lateCount = readAnswered.then(() => sleep(200)).then(() => route.fulfill({ response }));
-		await lateCount;
-	};
-	const markRead = async (route: Route) => {
-		await Promise.race([countedFirst, sleep(500)]);
-		await route.fulfill({ response: await route.fetch() });
-		read();
-	};
-	await page.route('**/getUnreadCount', count);
-	await page.route('**/readIssueNotifications', markRead);
-	return async () => {
-		await readAnswered;
-		await lateCount;
-		// 届いた応答が画面に反映されるのを待つ
-		await sleep(300);
-		await page.unroute('**/getUnreadCount', count);
-		await page.unroute('**/readIssueNotifications', markRead);
-	};
-}
-
-/**
- * 課題の取得が遅くても、待っている間に画面が止まらず（ページ遷移のアニメーションで固めない）、
- * 読み込み中のバーが出ること。open で課題のページへ移る。
- * 一度開いた課題の query はキャッシュに残ることがある（いつ消えるかは GC 次第）ので、呼ぶ前に再読み込みしておく
- */
-async function expectProgressWhileIssueLoads(page: Page, open: () => Promise<void>) {
-	const restore = await slowDown(
-		page,
-		/\/_app\/remote\/[^/]+\/get(IssueDetail|Comments|Changes|Attachments)\b/,
-		1500
-	);
-	await open();
-	// 遷移のコードを読み込む間などはアニメーションが始まっていないので、少し待ってから確かめる
-	await page.waitForTimeout(400);
-	await expect
-		.poll(() =>
-			page.evaluate(
-				() => document.activeViewTransition === null && !!document.querySelector('.nav-progress')
-			)
-		)
-		.toBe(true);
-	await expect(page.locator('.nav-progress')).toHaveCount(0);
-	await restore();
-}
-
-async function acceptInvite(page: Page, url: string, name: string) {
-	await page.goto(url);
-	await page.getByLabel('名前').fill(name);
-	await page.getByLabel('パスワード').fill(PW);
-	await page.getByRole('button', { name: '登録する' }).click();
-	await expect(page).toHaveURL(HOME);
-	await expect(page.getByTestId('user-menu-trigger')).toContainText(name);
-}
-
-async function dragTo(page: Page, source: Locator, target: Locator) {
-	const s = await source.boundingBox();
-	const t = await target.boundingBox();
-	if (!s || !t) throw new Error('drag source or target is not visible');
-	await page.mouse.move(s.x + s.width / 2, s.y + s.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(s.x + s.width / 2 + 10, s.y + s.height / 2 + 10, { steps: 5 });
-	await page.mouse.move(t.x + t.width / 2, t.y + 30, { steps: 20 });
-	await page.mouse.up();
-}
-
-/** 今日（日本時間）から offset 日後の 'YYYY-MM-DD' */
-const jstDay = (offset: number) =>
-	new Date(Date.now() + offset * 86_400_000).toLocaleDateString('sv-SE', {
-		timeZone: 'Asia/Tokyo'
-	});
-
-/** リモート関数（command）への POST 応答。ドラッグより先に仕掛けて保存の完了を待つ */
-const savedResponse = (page: Page) =>
-	page.waitForResponse(
-		(r) => r.request().method() === 'POST' && r.url().includes('/_app/remote') && r.ok()
-	);
-
-/**
- * 確かめている操作が通っても見逃しうる問題を problems に集める（最後に空であることを確かめる）。
- * 依存の更新を CI だけで自動マージするので、画面の裏で壊れたものも落とす。
- * - CSP に止められた読み込み・実行。初期化スクリプトは CSP の対象外なので、ページの securitypolicyviolation を拾える
- * - ページで捕まえられなかった例外
- * - サーバーの 5xx 応答（ブラウザからのもの。page.request などの API 呼び出しは各手順で状態を確かめている）
- */
-async function watchProblems(context: BrowserContext, problems: string[]) {
-	await context.exposeBinding('reportCspViolation', (_source, v: string) =>
-		problems.push(`CSP: ${v}`)
-	);
-	await context.addInitScript(() => {
-		const w = window as unknown as { reportCspViolation: (v: string) => void };
-		document.addEventListener('securitypolicyviolation', (e) => {
-			w.reportCspViolation(`${e.effectiveDirective} ${e.blockedURI} (${e.documentURI})`);
-		});
-	});
-	const watchPage = (p: Page) =>
-		p.on('pageerror', (e) => problems.push(`例外: ${e.message} (${p.url()})`));
-	context.pages().forEach(watchPage);
-	context.on('page', watchPage);
-	context.on('response', (r) => {
-		if (r.status() >= 500) problems.push(`${r.status()}: ${r.request().method()} ${r.url()}`);
-	});
-}
-
-/** 要素の中央を掴んで dx だけ横に動かす */
-async function dragBy(page: Page, target: Locator, dx: number) {
-	const b = await target.boundingBox();
-	if (!b) throw new Error('drag target is not visible');
-	await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-	await page.mouse.down();
-	await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2, { steps: 8 });
-	await page.mouse.up();
-}
-
-/** 課題の詳細を開くときに取りにいきうる query */
-const ISSUE_QUERIES = ['getAttachments', 'getComments', 'getCustomEmojis', 'getIssueDetail'];
-
-/**
- * 課題の詳細を開く操作で取りにいく query が expected だけであること。コメント・変更履歴・添付は詳細と同じ応答で届き、
- * カスタム絵文字の一覧はカスタム絵文字を出すときだけ取る（Workers の無料プランはリクエスト数に上限がある）。
- * ready は詳細が描かれたら出るもの
- */
-async function expectIssueQueries(
-	page: Page,
-	open: () => Promise<void>,
-	ready: Locator,
-	expected: string[]
-) {
-	const requested: string[] = [];
-	const onRequest = (r: Request) => {
-		const q = ISSUE_QUERIES.find((q) => new URL(r.url()).pathname.endsWith(`/${q}`));
-		if (q) requested.push(q);
-	};
-	page.on('request', onRequest);
-	await open();
-	await expect(ready).toBeVisible();
-	await expect.poll(() => requested.length).toBe(expected.length);
-	// 取らないはずのものが後から出ていないかも見る
-	await page.waitForTimeout(300);
-	page.off('request', onRequest);
-	expect(requested.sort()).toEqual(expected);
-}
-
-/** Webhook の受け口。受けたものを積んで 200 を返す（vite preview の Worker から 127.0.0.1 へ届く） */
-type HookDelivery = {
-	headers: Record<string, string | string[] | undefined>;
-	body: { event: string; issue?: { key: string } };
-};
-const hookDeliveries: HookDelivery[] = [];
-let hookServer: Server;
-let hookUrl = '';
-/** 検証用 Worker（E2E_BASE_URL）からは、このマシンの受け口に届かない。そのときは届いたかを確かめない */
-const HOOK_REACHABLE = !process.env.E2E_BASE_URL;
-test.beforeAll(async () => {
-	hookServer = createServer((req, res) => {
-		let raw = '';
-		req.on('data', (c) => (raw += c));
-		req.on('end', () => {
-			hookDeliveries.push({ headers: req.headers, body: JSON.parse(raw) });
-			res.writeHead(200).end('ok');
-		});
-	});
-	await new Promise<void>((r) => hookServer.listen(0, '127.0.0.1', r));
-	hookUrl = `http://127.0.0.1:${(hookServer.address() as AddressInfo).port}/hook`;
-});
-test.afterAll(() => new Promise<void>((r) => hookServer.close(() => r())));
-
-test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 → コメント', async ({
+test('担当・ウォッチ・メンション → ゲストへの通知 → カンバン → ウォッチの未読', async ({
 	page,
-	browser,
-	playwright,
-	baseURL
+	newPage
 }) => {
-	// 添付画像・カスタム絵文字・エディタなどの読み込みが CSP で止められず、例外や 5xx も出ないこと（最後に確かめる）
-	const problems: string[] = [];
-	await watchProblems(page.context(), problems);
+	// 準備: 管理者がプロジェクト（マイルストーン v1.0）を作ってゲストとメンバーを招待し、ゲストが課題を起票する
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'NOTICE', '青葉システム');
+	await addMilestone(admin, 'NOTICE');
+	const guestUrl = await invite(admin, 'guest@example.com', 'guest', '青葉システム');
+	const memberUrl = await invite(admin, 'designer@example.com', 'member', '青葉システム');
+	const reporter = await newPage();
+	await acceptInvite(reporter, guestUrl, '顧客 太郎');
+	await createIssue(reporter, 'NOTICE', 'ログインできない');
 
-	// 1. 初期セットアップ
-	// 画面を直接開くと、Worker ではなく静的な枠が返る。枠のヘッダー（_headers）: ほかのサイトのフレームには埋め込ませず、
-	// 種類の推測をさせず、ブラウザに保存させない（ログアウトの後の「戻る」で枠を取り直させる）。
-	// CSP が frame-ancestors だけなので、Worker が描いた画面（SvelteKit の CSP が付く）ではない
-	const loginRes = await page.goto('/login');
-	expect(loginRes?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
-	expect(loginRes?.headers()['x-content-type-options']).toBe('nosniff');
-	expect(loginRes?.headers()['cache-control']).toBe('no-store');
-	// 枠の <meta> の CSP: スクリプトは自サイトと、ハッシュで許したインラインのもの（SvelteKit の起動スクリプトと
-	// app.html のテーマ・文字の大きさのスクリプト）だけ。'unsafe-inline' では許さない
-	const metaCsp = await page
-		.locator('meta[http-equiv="content-security-policy"]')
-		.getAttribute('content');
-	const scriptSrc = metaCsp?.split(';').find((d) => d.trim().startsWith('script-src '));
-	expect(scriptSrc).toContain("script-src 'self'");
-	expect(scriptSrc).toContain("'sha256-");
-	expect(scriptSrc).not.toContain("'unsafe-inline'");
-	for (const hash of inlineScriptHashes(
-		await readFile(new URL('../src/app.html', import.meta.url), 'utf8')
-	)) {
-		expect(scriptSrc).toContain(hash);
-	}
-	// 画面のアイコンは枠の HTML に最初から書いてあり、静的配信から返る。JS が描いてから足すと、ブラウザはその前に
-	// /favicon.ico を取りにいき、Worker に届く（ログインしていなければ、ログイン画面への転送と転送先の画面の 2 回）。
-	// ブラウザのアイコンの読み込みは page.on('request') に出ない（headless では読み込みもしない）ので、枠の HTML と
-	// アイコンの応答で確かめる。ログインしていなくても転送されない（Worker を通らない）こと
-	expect(await loginRes?.text()).toContain('<link rel="icon" href="/favicon.svg"');
-	const icon = await page.request.get('/favicon.svg', { maxRedirects: 0 });
-	expect(icon.status()).toBe(200);
-	expect(icon.headers()['content-type']).toContain('image/svg+xml');
-	// Worker が画面の URL に答えたとき（Sec-Fetch-Mode を送らない読み込み。page.request もそう）は、SvelteKit の
-	// CSP のヘッダーが付き、フレームへの埋め込みもそこで断る
-	expect((await page.request.get('/login')).headers()['content-security-policy']).toContain(
-		"frame-ancestors 'none'"
-	);
-	// 読み込み中の表示（app.html）は、画面を描いたら消える
-	await expect(page).toHaveURL(/\/setup/);
-	await expect(page.locator('#boot-progress')).toHaveCount(0);
-	await page.getByLabel('名前').fill('管理者');
-	await page.getByLabel('メールアドレス').fill('admin@example.com');
-	await page.getByLabel('パスワード').fill(PW);
-	await page.getByRole('button', { name: 'セットアップを完了' }).click();
-	await expect(page.getByRole('heading', { name: 'プロジェクト' })).toBeVisible();
-
-	// 2. プロジェクト作成
-	await page.getByRole('link', { name: '新規プロジェクト' }).click();
-	await page.getByLabel('キー').fill('ACME');
-	await page.getByLabel('プロジェクト名').fill('ACME サイト改修');
-	await page.getByRole('button', { name: '作成' }).click();
-	await expect(page.getByRole('heading', { name: 'ACME サイト改修' })).toBeVisible();
-
-	// 3. メンバー招待
-	await page.goto('/admin/users');
-	await expect(page.getByRole('heading', { name: 'ユーザーを招待' })).toBeVisible();
-	await page.getByLabel('メールアドレス').fill('member@example.com');
-	// ロールは権限が弱い順に並び、既定はメンバー
-	const inviteRole = page.getByLabel('ロール', { exact: true });
-	await expect(inviteRole.locator('option')).toHaveText(['閲覧者', 'ゲスト', 'メンバー', '管理者']);
-	await expect(inviteRole).toHaveValue('member');
-	await inviteRole.selectOption('member');
-	await page.locator('#invite-project').click();
-	await page.getByRole('checkbox', { name: 'ACME サイト改修' }).check();
-	await expect(page.locator('#invite-project')).toHaveText('ACME サイト改修');
-	await page.getByRole('button', { name: '招待する' }).click();
-	const memberUrl = await page.getByLabel('招待リンク').inputValue();
-	expect(memberUrl).toContain('/invite/');
-
-	// 4. ゲスト招待（プロジェクト設定から）
-	await page.goto('/projects/ACME/settings');
-	// アイコン画像を設定すると、サイドバーで文字の代わりに出る。外すと文字に戻る
-	const sidebarProject = page.locator('aside').getByRole('link', { name: /ACME サイト改修/ });
-	await expect(sidebarProject).toContainText('ACME');
-	const setIconImage = async () => {
-		await page
-			.getByLabel('画像', { exact: true })
-			.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
-		await page.getByRole('button', { name: '設定', exact: true }).click();
-		await expect(sidebarProject.getByTestId('project-icon-image')).toBeVisible();
-	};
-	await setIconImage();
-	const iconSrc = await sidebarProject.getByTestId('project-icon-image').getAttribute('src');
-	expect((await page.request.get(iconSrc!)).headers()['content-type']).toBe('image/png');
-	await page.getByRole('button', { name: '画像を外す' }).click();
-	await expect(sidebarProject.getByTestId('project-icon-image')).toBeHidden();
-	expect((await page.request.get(iconSrc!)).status()).toBe(404);
-	await setIconImage();
-	await page.getByLabel('メールアドレス', { exact: true }).fill('guest@example.com');
-	await page.getByRole('button', { name: '招待する' }).click();
-	const guestUrl = await page.getByLabel('招待リンク').inputValue();
-
-	// 4b. カテゴリー・マイルストーンを定義
-	const addIn = (label: string) =>
-		page.locator('form', { has: page.getByLabel(label) }).getByRole('button', { name: '追加' });
-	for (const name of ['フロントエンド', 'バックエンド']) {
-		await page.getByLabel('カテゴリー名').fill(name);
-		await addIn('カテゴリー名').click();
-		await expect(page.getByRole('listitem').filter({ hasText: name })).toBeVisible();
-	}
-	await page.getByLabel('マイルストーン名').fill('v1.0');
-	await page.getByLabel('リリース日').fill('2026-11-30');
-	await addIn('マイルストーン名').click();
-	await expect(page.getByRole('listitem').filter({ hasText: 'v1.0' })).toBeVisible();
-
-	// 4c. Webhook を作り、テスト送信が受け口に署名付きで届く
-	await page.getByLabel('名前', { exact: true }).fill('受け口');
-	await page.getByLabel('URL', { exact: true }).fill(hookUrl);
-	await page.locator('form[action="?/addWebhook"]').getByRole('button', { name: '追加' }).click();
-	const hookRow = page.getByRole('list', { name: 'Webhook の一覧' }).getByRole('listitem');
-	await expect(hookRow).toHaveCount(1);
-	await expect(hookRow).toContainText('送る出来事: すべて');
-	// 追加した後も、次に追加するときの「送る出来事」は既定（すべて）に戻る
-	const addHookForm = page.locator('form[action="?/addWebhook"]');
-	for (const label of ['起票', '更新', 'コメント', '削除'])
-		await expect(addHookForm.getByRole('checkbox', { name: label })).toBeChecked();
-	// https でない URL はサーバーで断り、理由を出す（ブラウザの type="url" は通る）
-	await page.getByLabel('名前', { exact: true }).fill('平文');
-	await page.getByLabel('URL', { exact: true }).fill('http://hooks.example.com/x');
-	await addHookForm.getByRole('button', { name: '追加' }).click();
-	await expect(page.getByRole('alert')).toContainText(
-		'URL は https:// で始めてください（http:// は localhost だけ）'
-	);
-	await expect(hookRow).toHaveCount(1);
-	await hookRow.getByRole('button', { name: 'テスト送信' }).click();
-	if (HOOK_REACHABLE) {
-		await expect(hookRow.getByRole('status')).toHaveText('テスト送信: 成功（HTTP 200）');
-		expect(hookDeliveries.map((d) => d.headers['x-pm-event'])).toEqual(['ping']);
-		expect(hookDeliveries[0].headers['x-pm-signature-256']).toMatch(/^sha256=[0-9a-f]{64}$/);
-	} else await expect(hookRow.getByRole('status')).toContainText('テスト送信: ');
-	await logout(page);
-	// スクリプトなしで送られた（ブラウザで作る鍵が無い）ログインは、生のパスワードが正しくても受け付けない
-	const noKey = await page.request.post('/login', {
-		headers: { Origin: ORIGIN },
-		form: { email: 'admin@example.com', password: PW }
-	});
-	expect(noKey.status()).toBe(400);
-	expect(await noKey.text()).toContain('パスワードを受け取れませんでした');
-
-	// 5. ゲストが登録して起票
-	await acceptInvite(page, guestUrl, '顧客 太郎');
-	// 参加者（ゲスト）にもアイコン画像が出る
-	const homeIcon = page
-		.getByRole('main')
-		.getByRole('link', { name: /ACME サイト改修/ })
-		.getByTestId('project-icon-image');
-	await expect(homeIcon).toBeVisible();
-	expect(await homeIcon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
-	await page
-		.getByRole('main')
-		.getByRole('link', { name: /ACME サイト改修/ })
-		.click();
-	await page.getByRole('link', { name: '新規課題' }).click();
-	await expect(page.getByLabel('種別').locator('option:checked')).toHaveText('タスク');
-	await page.getByLabel('種別').selectOption({ label: 'バグ' });
-	await page.getByLabel('タイトル').fill('ログインできない');
-	// カテゴリーは複数選べる
-	await page.locator('summary', { has: page.locator('#issue-category-value') }).click();
-	await page.getByRole('checkbox', { name: 'フロントエンド' }).check();
-	await page.getByRole('checkbox', { name: 'バックエンド' }).check();
-	await page.keyboard.press('Escape');
-	// 本文は見たまま編集。「Markdown ソースのまま編集」との往復で内容が二重にならない
-	const body = page.getByRole('textbox', { name: '本文' });
-	const bodySource = page.locator('textarea[name="description"]');
-	const sourceToggle = page.getByRole('button', { name: 'Markdown ソースのまま編集' });
-	// エディタの読み込みが終わるまでは textarea が「本文」になる
-	await expect(body).toHaveAttribute('contenteditable', 'true');
-	// タイトルから Tab で本文の編集領域に入れる
-	await page.getByLabel('タイトル').focus();
-	await page.keyboard.press('Tab');
-	await expect(body).toBeFocused();
-	await page.keyboard.type('abc');
-	await sourceToggle.click();
-	await expect(sourceToggle).toHaveAttribute('aria-pressed', 'true');
-	await expect(bodySource).toBeVisible();
-	await expect(bodySource).toHaveValue('abc');
-	await bodySource.press('End');
-	await bodySource.pressSequentially('d');
-	await sourceToggle.click();
-	await expect(sourceToggle).toHaveAttribute('aria-pressed', 'false');
-	await expect(bodySource).toBeHidden();
-	await expect(body).toHaveText('abcd');
-	// ネストした箇条書き（Tab）と太字ボタン
-	// 戻したときはエディタの末尾にキャレットがある
-	await expect(body).toBeFocused();
-	await page.keyboard.press('Enter');
-	await page.keyboard.type('- 親');
-	await page.keyboard.press('Enter');
-	await page.keyboard.press('Tab');
-	await page.keyboard.type('子');
-	await page.getByRole('button', { name: '太字' }).click();
-	await expect(page.getByRole('button', { name: '太字' })).toHaveAttribute('aria-pressed', 'true');
-	await page.keyboard.type('強調');
-	await page
-		.getByTestId('attach-input')
-		.setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: PNG });
-	await expect(bodySource).toHaveValue(
-		/!\[screen\.png\]\(\/projects\/ACME\/attachments\/[0-9a-f-]{36}\)/
-	);
-	// ソースで書いた引用と表は、見たまま編集に戻すと引用と表として表示される
-	await sourceToggle.click();
-	await bodySource.press('ControlOrMeta+End');
-	await bodySource.pressSequentially(
-		'\n\n> 引用文\n\n| 列1 | 列2 |\n| ---- | ---- |\n| データ1 | データ2 |'
-	);
-	await sourceToggle.click();
-	await expect(body.locator('blockquote')).toHaveText('引用文');
-	await expect(body.locator('table th')).toHaveText(['列1', '列2']);
-	await expect(body.locator('table td')).toHaveText(['データ1', 'データ2']);
-	await expect(page.getByRole('button', { name: '引用' })).toBeVisible();
-	await page.getByRole('button', { name: '起票する' }).first().click();
-	await expect(page.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
-	await expect(page.getByRole('main').getByText('ACME-1')).toBeVisible();
-	await expect(page.locator('.markdown p', { hasText: 'abcd' })).toHaveText('abcd');
-	await expect(page.locator('.markdown ul ul li', { hasText: '子' })).toBeVisible();
-	await expect(page.locator('.markdown ul ul li strong')).toHaveText('強調');
-	await expect(page.locator('.markdown blockquote')).toHaveText('引用文');
-	await expect(page.locator('.markdown table td')).toHaveText(['データ1', 'データ2']);
-	const shot = page.locator('.markdown img[alt="screen.png"]');
-	await expect(shot).toBeVisible();
-	expect(await shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-	await shot.click();
-	const lightbox = page.getByRole('dialog', { name: '画像の拡大表示' });
-	await expect(lightbox.locator('img[alt="screen.png"]')).toBeVisible();
-	await page.keyboard.press('Escape');
-	await expect(lightbox).toBeHidden();
-	await expect(page.getByRole('region', { name: '添付ファイル' })).toContainText(
-		'添付ファイル数: 1'
-	);
-	await expect(
-		page.getByRole('region', { name: '添付ファイル' }).getByRole('link', { name: 'screen.png' })
-	).toBeVisible();
-	// 画像は新しいタブで開き、直接開いたときの表示画面（画像と同じ URL）が出る
-	const [imageTab] = await Promise.all([
-		page.context().waitForEvent('page'),
-		page
-			.getByRole('region', { name: '添付ファイル' })
-			.getByRole('link', { name: 'screen.png' })
-			.click()
-	]);
-	await expect(imageTab).toHaveURL(/\/projects\/ACME\/attachments\/[0-9a-f-]{36}$/);
-	const imageOnTab = imageTab.locator('img[alt="screen.png"]');
-	await expect(imageOnTab).toBeVisible();
-	await expect.poll(() => imageOnTab.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
-	await imageTab.close();
-
-	// 5b. 添付 API: アップロード → 配信ヘッダ（HTML は必ずダウンロード）→ 存在しない ID は 404
-	const up = await page.request.post('/projects/ACME/attachments', {
-		headers: { Origin: ORIGIN, Accept: 'application/json' },
-		multipart: {
-			file: {
-				name: '仕様書.html',
-				mimeType: 'text/html',
-				buffer: Buffer.from('<script>alert(1)</script>')
-			}
-		}
-	});
-	expect(up.status()).toBe(201);
-	const uploaded = await up.json();
-	expect(uploaded).toMatchObject({ filename: '仕様書.html', isImage: false });
-	const dl = await page.request.get(uploaded.url);
-	expect(dl.status()).toBe(200);
-	expect(dl.headers()['content-type']).toBe('application/octet-stream');
-	expect(dl.headers()['content-disposition']).toBe(
-		`attachment; filename*=UTF-8''${encodeURIComponent('仕様書.html')}`
-	);
-	expect(dl.headers()['x-content-type-options']).toBe('nosniff');
-	expect(await dl.text()).toBe('<script>alert(1)</script>');
-	const missing = await page.request.get(
-		'/projects/ACME/attachments/00000000-0000-7000-8000-000000000000'
-	);
-	expect(missing.status()).toBe(404);
-
-	// 5c. 別のタブでログアウトした後、開いたままの画面でリンクを押すと、ログイン画面をページごと読み込み直す
-	// （ページ内の遷移のままだと、ログイン中のサイドバーが残ったり、課題の詳細が 500 になったりした）
-	async function logoutInAnotherTab() {
-		const other = await page.context().newPage();
-		await other.goto('/projects/ACME');
-		await logout(other);
-		await other.close();
-	}
-	// 画面のデータ（__data.json）を読む遷移: ボード → 一覧
-	await page.goto('/projects/ACME/board');
-	await logoutInAnotherTab();
-	await page.getByRole('link', { name: '一覧' }).click();
-	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FACME$/);
-	await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
-	await expect(page.getByTestId('user-menu-trigger')).toBeHidden();
-	// 画面の関数（remote functions）で読む遷移: 一覧 → 課題の詳細
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME');
-	await logoutInAnotherTab();
-	await page.getByRole('link', { name: 'ログインできない' }).click();
-	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FACME%2Fissues%2F1$/);
-	await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
-	await expect(page.getByTestId('user-menu-trigger')).toBeHidden();
-	// ログインしていない人がブックマークから開く: 読み込み直しを繰り返さず、ログイン画面に 1 回で着く。
-	// 戻るボタンでボードに戻って（またログイン画面へ飛ばされて）閉じ込められないよう、移動は replace にしている
-	await page.goto('/projects/ACME/board');
-	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FACME%2Fboard$/);
-	await page.goBack();
-	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FACME%2Fissues%2F1$/);
-	// ログインすると、ブックマークした画面へ戻る
-	await page.goto('/projects/ACME/board');
-	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FACME%2Fboard$/);
-	await page.getByLabel('メールアドレス').fill('admin@example.com');
-	await page.getByLabel('パスワード').fill(PW);
-	await page.getByRole('button', { name: 'ログイン' }).click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/board$/);
-	// ログインしていても、画面を直接開いたときの HTML は静的な枠で、Worker に来ない（CSP が _headers の
-	// frame-ancestors だけ。Worker が描いた画面なら SvelteKit の CSP になる）。データはブラウザが取って描く
-	for (const path of ['/projects/ACME', '/projects/ACME/issues/1', '/projects/ACME/board']) {
-		const res = await page.goto(path);
-		expect(res?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
-		await expect(page.getByTestId('user-menu-trigger')).toBeVisible();
-	}
-	await logout(page);
-
-	// 6. メンバーが登録し、ゲストを担当者にする
-	await acceptInvite(page, memberUrl, '開発 花子');
-	await page.goto('/projects/ACME/issues/1');
-	await expect(page.locator('#issue-category-page-value')).toHaveText(
-		'フロントエンド、バックエンド'
-	);
-	await expect(page.getByLabel('種別').locator('option:checked')).toHaveText('バグ');
+	// 1. メンバーが登録し、ゲストを担当者にする
+	await acceptInvite(page, memberUrl, '設計 花子');
+	await page.goto('/projects/NOTICE/issues/1');
 	const assignee = page.locator('summary', { has: page.locator('#issue-assignee-page-value') });
 	await assignee.click();
 	await page.getByRole('checkbox', { name: '顧客 太郎' }).check();
@@ -632,14 +80,14 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByLabel('予定時間')).toHaveValue('');
 	await expect(page.getByLabel('実績時間')).toHaveValue('3.5');
 
-	// 6a. メンバーが課題をウォッチする（この後の 6b・6c の自分の更新では未読にならない）
+	// 1a. メンバーが課題をウォッチする（この後の 1b の自分の更新では未読にならない）
 	await page.getByRole('button', { name: 'ウォッチする' }).click();
 	await expect(page.getByRole('button', { name: 'ウォッチ中' })).toHaveAttribute(
 		'aria-pressed',
 		'true'
 	);
 
-	// 6b. メンバーが @ 補完でゲストをメンションしてコメント
+	// 1b. メンバーが @ 補完でゲストをメンションしてコメント
 	const mentionBox = page.getByRole('textbox', { name: 'コメントを追加' });
 	const commentSource = page.locator('#new-comment');
 	const postedComments = page.locator('article.comment:not(.pending)');
@@ -662,15 +110,6 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	);
 	await page.getByRole('button', { name: 'コメントする' }).click();
 	await expect(page.locator('.markdown .mention', { hasText: '@顧客 太郎' })).toBeVisible();
-	// コメントは Webhook で届く（送るのはレスポンスの後）
-	if (HOOK_REACHABLE)
-		await expect
-			.poll(() =>
-				hookDeliveries
-					.filter((d) => d.body.event === 'issue_commented')
-					.map((d) => d.body.issue?.key)
-			)
-			.toEqual(['ACME-1']);
 	// 空で送ったときは投稿されていない（増えたのはこの 1 件だけ）
 	await expect(postedComments).toHaveCount(commentCount + 1);
 	// 投稿すると編集領域は空に戻る
@@ -746,179 +185,19 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(shipIt.locator('img')).toHaveAttribute('src', /^\/emoji\/[0-9a-f-]{36}$/);
 	await page.reload();
 	await expect(shipIt).toHaveAttribute('aria-pressed', 'true');
-
-	// 6c. メンバーがタイムラインで日付を調整する
-	await page.goto('/projects/ACME/issues/new');
-	await page.getByLabel('タイトル').fill('トップページ改修');
-	// 見たまま編集でも @ 補完でメンションできる
-	const mentionBody = page.getByRole('textbox', { name: '本文' });
-	await expect(mentionBody).toHaveAttribute('contenteditable', 'true');
-	await page.getByLabel('タイトル').focus();
-	await page.keyboard.press('Tab');
-	await expect(mentionBody).toBeFocused();
-	await page.keyboard.type('@顧客');
-	await page
-		.getByRole('listbox', { name: 'メンションする人' })
-		.getByRole('option', { name: '顧客 太郎' })
-		.click();
-	await page.keyboard.type('お願いします');
-	await expect(mentionBody.locator('.mention')).toHaveText('@顧客 太郎');
-	await expect(page.locator('textarea[name="description"]')).toHaveValue(
-		/^@\[顧客 太郎\]\(user:[0-9a-f-]{36}\) お願いします$/
-	);
-	// 通知の件数を変えないよう、確認できたら本文を消してから起票する
-	await page.keyboard.press('ControlOrMeta+a');
-	await page.keyboard.press('Backspace');
-	await expect(page.locator('textarea[name="description"]')).toHaveValue('');
-	// 見たまま編集でも、ドロップしたファイルはエディタに添付する（ブラウザがファイルを開かない）
-	const descSource = page.locator('textarea[name="description"]');
-	const dropAccepted = await mentionBody.evaluate((el, png) => {
-		const data = new DataTransfer();
-		const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
-		data.items.add(new File([bytes], 'drop.png', { type: 'image/png' }));
-		const r = el.getBoundingClientRect();
-		const init = {
-			dataTransfer: data,
-			bubbles: true,
-			cancelable: true,
-			clientX: r.left + 20,
-			clientY: r.top + 20
-		};
-		const over = new DragEvent('dragover', init);
-		el.dispatchEvent(over);
-		const drop = new DragEvent('drop', init);
-		el.dispatchEvent(drop);
-		return over.defaultPrevented && drop.defaultPrevented;
-	}, PNG.toString('base64'));
-	expect(dropAccepted).toBe(true);
-	await expect(descSource).toHaveValue(
-		/^!\[drop\.png\]\(\/projects\/ACME\/attachments\/[0-9a-f-]{36}\)$/
-	);
-	// アップロードが終わるまで送信させない。仮の要素は本文（textarea）に入らない
-	let releaseDescUpload!: () => void;
-	const descUploadHeld = new Promise<void>((r) => (releaseDescUpload = r));
-	await page.route('**/projects/ACME/attachments', async (route) => {
-		await descUploadHeld;
-		await route.continue();
-	});
-	await page.getByTestId('attach-input').setInputFiles({
-		name: 'spec.pdf',
-		mimeType: 'application/pdf',
-		buffer: SPEC_PDF
-	});
-	await expect(mentionBody.locator('.upload-placeholder')).toHaveText('アップロード中: spec.pdf');
-	await expect(page.getByRole('button', { name: 'Markdown ソースのまま編集' })).toBeDisabled();
-	await expect(descSource).not.toHaveValue(/アップロード中/);
-	await page.getByRole('button', { name: '起票する' }).first().click();
-	await expect(page.getByText('アップロードが終わってから送信してください')).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'トップページ改修' })).toBeHidden();
-	releaseDescUpload();
-	await expect(descSource).toHaveValue(
-		/!\[drop\.png\]\(\/projects\/ACME\/attachments\/[0-9a-f-]{36}\)\\?\n\[spec\.pdf\]\(\/projects\/ACME\/attachments\/[0-9a-f-]{36}\)$/
-	);
-	await expect(mentionBody.locator('.upload-placeholder')).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Markdown ソースのまま編集' })).toBeEnabled();
-	await page.unroute('**/projects/ACME/attachments');
-	await page.getByLabel('開始日').fill(jstDay(0));
-	await page.getByLabel('期限日').fill(jstDay(2));
-	// 手順 10 の「マイルストーン未設定」の絞り込みで 0 件になるよう v1.0 に入れる
-	await page.getByLabel('マイルストーン').selectOption({ label: 'v1.0（11/30 リリース）' });
-	await page.getByRole('button', { name: '起票する' }).first().click();
-	await expect(page.getByRole('heading', { name: 'トップページ改修' })).toBeVisible();
-	await expect(page.locator('.markdown img[alt="drop.png"]')).toBeVisible();
-	const attachmentsRegion = page.getByRole('region', { name: '添付ファイル' });
-	// 画像以外は、リンクではなくボタンで JS からダウンロードする（直接開く扱いだと静的な枠が保存されうる）
-	await expect(
-		attachmentsRegion.getByRole('button', { name: 'spec.pdf', exact: true })
-	).toBeVisible();
-	const [download] = await Promise.all([
-		page.waitForEvent('download'),
-		attachmentsRegion.getByRole('button', { name: 'spec.pdf', exact: true }).click()
-	]);
-	expect(download.suggestedFilename()).toBe('spec.pdf');
-	expect(await readFile((await download.path())!)).toEqual(SPEC_PDF);
-	// リンクを直接開く（新しいタブ・Slack に貼ったリンクなど）と、ファイル名とダウンロードのボタンの画面が出る
-	const pdfHref = await page.locator('.markdown a', { hasText: 'spec.pdf' }).getAttribute('href');
-	expect(pdfHref).toMatch(/^\/projects\/ACME\/attachments\/[0-9a-f-]{36}$/);
-	await page.goto(pdfHref!);
-	await expect(page.getByRole('heading', { name: 'spec.pdf' })).toBeVisible();
-	const [direct] = await Promise.all([
-		page.waitForEvent('download'),
-		page.getByRole('button', { name: 'ダウンロード' }).click()
-	]);
-	expect(direct.suggestedFilename()).toBe('spec.pdf');
-	expect(await readFile((await direct.path())!)).toEqual(SPEC_PDF);
-	await page.goBack();
-
-	// 課題詳細にはプロジェクトのタブがないので、一覧から入る
-	await page.goto('/projects/ACME');
-	await page.getByRole('link', { name: 'タイムライン' }).click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/timeline$/);
-	const bar2 = page.getByTestId('bar-2');
-	await expect(bar2).toHaveAttribute('data-start', jstDay(0));
-	// バーを右へ 2 日（1 日 = 32px）。ドラッグ後に課題詳細へ遷移しない
-	const saved2 = savedResponse(page);
-	await dragBy(page, bar2, 64);
-	await saved2;
-	await expect(bar2).toHaveAttribute('data-start', jstDay(2));
-	await expect(bar2).toHaveAttribute('data-due', jstDay(4));
-	await expect(page).toHaveURL(/\/projects\/ACME\/timeline$/);
-	// 日付のない ACME-1 はタイムラインに出さず、案内から課題一覧（日付なしの絞り込み）へ行ける
-	await expect(page.getByTestId('bar-1')).toBeHidden();
-	const unscheduledHint = page.getByText('開始日と期限日が未設定の課題があります');
-	await expect(unscheduledHint).toBeVisible();
-	// 一覧は新しいタブで開く
-	const [listTab] = await Promise.all([
-		page.context().waitForEvent('page'),
-		page.getByRole('link', { name: '未設定の課題を一覧で見る' }).click()
-	]);
-	await expect(listTab).toHaveURL(/\/projects\/ACME\?dates=none$/);
-	await expect(page).toHaveURL(/\/projects\/ACME\/timeline$/);
-	await expect(listTab.getByRole('link', { name: 'トップページ改修' })).toBeHidden();
-	// 課題を開いて日付を入れると、タイムラインに出る
-	const issue1Ready = listTab.waitForResponse((r) => r.url().includes('/getIssueDetail'));
-	await listTab.getByRole('link', { name: 'ログインできない' }).click();
-	await issue1Ready;
-	await listTab.getByLabel('開始日').fill(jstDay(1));
-	await listTab.getByLabel('期限日').fill(jstDay(1));
-	await listTab.getByRole('button', { name: '保存' }).click();
-	await expect(listTab.getByText('保存しました')).toBeVisible();
-	await listTab.close();
-	await page.reload();
-	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(1));
-	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-due', jstDay(1));
-	await expect(unscheduledHint).toBeHidden();
-	// 保存されている
-	await page.reload();
-	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(2));
-	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-due', jstDay(4));
-	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(1));
-	// グループ切替（なし）
-	await page.getByLabel('グルーピング').selectOption('none');
-	await expect(page).toHaveURL(/group=none/);
-	await expect(page.getByTestId('bar-2')).toBeVisible();
-	// 絞り込み: 未完了の ACME-1 は「完了」で消え、「すべて」で戻る
-	await page.getByLabel('ステータス').selectOption('done');
-	await expect(page.getByTestId('bar-1')).toBeHidden();
-	await page.getByLabel('ステータス').selectOption('');
-	await expect(page.getByTestId('bar-1')).toBeVisible();
-	// 開始日を選ぶと、その日から表示する
-	await page.getByLabel('開始日').fill(jstDay(1));
-	await expect(page).toHaveURL(new RegExp(`from=${jstDay(1)}`));
-	await expect(page.locator('.days [data-date]').first()).toHaveAttribute('data-date', jstDay(1));
-	// ログアウトの後に「戻る」を押しても、ログイン中の画面をブラウザのキャッシュから出さず、ログイン画面にする
-	await page.goto('/projects/ACME');
-	// 6 の自分の更新（コメント・日付の調整）では、自分のウォッチは未読にならない（サイドバーはレイアウトのデータで届いた件数）
+	// 1 の自分の更新（担当・コメント・リアクション）では、自分のウォッチは未読にならない（サイドバーはレイアウトのデータで届いた件数）
+	await page.goto('/projects/NOTICE');
 	await expect(page.getByRole('link', { name: /ウォッチ中/ })).toBeVisible();
 	await expect(page.getByTestId('watch-unread-badge')).toBeHidden();
+	// ログアウトの後に「戻る」を押しても、ログイン中の画面をブラウザのキャッシュから出さず、ログイン画面にする
 	await logout(page);
 	await page.goBack();
-	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FACME$/);
+	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FNOTICE$/);
 
-	// 7. ゲストがカンバンで進行中へ移動
+	// 2. ゲストがカンバンで進行中へ移動
 	await login(page, 'guest@example.com');
 
-	// 7a. ゲストに「担当」と「メンション」の 2 件が届いている
+	// 2a. ゲストに「担当」と「メンション」の 2 件が届いている
 	const badge = page.getByTestId('unread-badge');
 	await expect(badge).toHaveText('2');
 	await page.getByRole('link', { name: /通知/ }).click();
@@ -930,7 +209,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await page
 		.getByRole('button', { name: /メンションしました: @顧客 太郎 確認お願いします/ })
 		.click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/1#comment-[0-9a-f-]{36}$/);
+	await expect(page).toHaveURL(/\/projects\/NOTICE\/issues\/1#comment-[0-9a-f-]{36}$/);
 	// 課題を開くと、その課題の通知はすべて既読になる
 	await expect(badge).toBeHidden();
 	await restoreUnreadCount();
@@ -943,19 +222,15 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.locator('.markdown').getByText('@顧客 太郎 確認お願いします')).toBeVisible();
 	await page
 		.locator('aside')
-		.getByRole('link', { name: /ACME サイト改修/ })
+		.getByRole('link', { name: /青葉システム/ })
 		.click();
-	await expect(page).toHaveURL(/\/projects\/ACME$/);
-	const commenter = await browser.newPage({ baseURL });
-	await watchProblems(commenter.context(), problems);
-	await login(commenter, 'admin@example.com');
-	await commenter.goto('/projects/ACME/issues/1');
-	await commenter.getByRole('textbox', { name: 'コメントを追加' }).fill('開き直しの確認');
-	await commenter.getByRole('button', { name: 'コメントする' }).click();
-	await expect(commenter.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
-	await commenter.close();
+	await expect(page).toHaveURL(/\/projects\/NOTICE$/);
+	await admin.goto('/projects/NOTICE/issues/1');
+	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('開き直しの確認');
+	await admin.getByRole('button', { name: 'コメントする' }).click();
+	await expect(admin.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
 	await page.getByRole('link', { name: 'ログインできない' }).click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/1$/);
+	await expect(page).toHaveURL(/\/projects\/NOTICE\/issues\/1$/);
 	await expect(page.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
 	// 開き直した課題の通知は既読になり、サイドバーの未読数には既読にした後の件数が入る（IssueView）。
 	// 通知の画面へ移っても、バッジは出ない
@@ -965,7 +240,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 		page.getByRole('button', { name: /コメントしました: 開き直しの確認/ })
 	).toBeVisible();
 	await expect(badge).toBeHidden();
-	await page.goto('/projects/ACME/board');
+	await page.goto('/projects/NOTICE/board');
 	const movedCard = savedResponse(page);
 	await dragTo(
 		page,
@@ -977,8 +252,8 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await page.reload();
 	await expect(page.getByTestId('column-in_progress').getByTestId('card-1')).toBeVisible();
 	// カードのクリックで右側のシートに詳細を出す（ページは遷移しない）。取りにいくのは詳細と、
-	// コメントに付いたカスタム絵文字（6b の :ship_it:）を出すための一覧だけ
-	const boardSheet = page.getByRole('complementary', { name: 'ACME-1' });
+	// コメントに付いたカスタム絵文字（1b の :ship_it:）を出すための一覧だけ
+	const boardSheet = page.getByRole('complementary', { name: 'NOTICE-1' });
 	await expectIssueQueries(
 		page,
 		() => page.getByTestId('card-1').click(),
@@ -986,28 +261,79 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 		['getCustomEmojis', 'getIssueDetail']
 	);
 	await expect(boardSheet.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
-	await expect(page).toHaveURL(/\/projects\/ACME\/board$/);
+	await expect(page).toHaveURL(/\/projects\/NOTICE\/board$/);
 	await page.keyboard.press('Escape');
 	await expect(boardSheet).toBeHidden();
 
-	// 7b. 自分の課題に、担当している課題がプロジェクトのステータス名で出る
+	// 2b. 自分の課題に、担当している課題がプロジェクトのステータス名で出る
 	await page.getByRole('link', { name: '自分の課題' }).click();
 	await expect(page).toHaveURL(/\/issues$/);
-	const myRow = page.getByRole('row', { name: /ACME-1/ });
+	const myRow = page.getByRole('row', { name: /NOTICE-1/ });
 	await expect(myRow.getByRole('link', { name: 'ログインできない' })).toBeVisible();
 	await expect(myRow).toContainText('進行中');
 	await page.getByLabel('対象').selectOption({ label: '登録した課題' });
 	await expect(page).toHaveURL(/role=reporter/);
 	await expect(myRow).toBeVisible();
 
-	// 7c. ゲストは課題一覧を CSV に出力できない（メンバー以上）
-	await page.goto('/projects/ACME?status=all');
+	// 2c. ゲストは課題一覧を CSV に出力できない（メンバー以上）
+	await page.goto('/projects/NOTICE?status=all');
 	await expect(page.getByRole('row', { name: /ログインできない/ })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'CSV 出力' })).toHaveCount(0);
+	await logout(page);
+	await login(page, 'designer@example.com');
 
-	// 8. ゲストがコメント（PDF を添付）。テキストの貼り付けは横取りしない
+	// 3. 1a でウォッチした課題が、ゲスト・管理者の更新で未読になっている
+	const watchBadge = page.getByTestId('watch-unread-badge');
+	await expect(watchBadge).toHaveText('1');
+	await page.getByRole('link', { name: /ウォッチ中/ }).click();
+	await expect(page).toHaveURL(/\/watching$/);
+	await expect(
+		page.getByRole('navigation', { name: 'パンくずリスト' }).locator('[aria-current="page"]')
+	).toHaveText('ウォッチ中');
+	const watchRow = page.getByRole('row', { name: /NOTICE-1\b/ });
+	await expect(watchRow.getByRole('img', { name: '未読' })).toBeVisible();
+	await page.getByLabel('表示', { exact: true }).selectOption({ label: '未読' });
+	await expect(page).toHaveURL(/filter=unread/);
+	await expect(watchRow).toBeVisible();
+	// 自分だけのメモ
+	await watchRow.getByRole('button', { name: 'NOTICE-1 のメモを編集' }).click();
+	await watchRow.getByRole('textbox', { name: 'NOTICE-1 のメモ' }).fill('来週確認');
+	await watchRow.getByRole('button', { name: '保存' }).click();
+	await expect(watchRow).toContainText('来週確認');
+	// 課題を開くと既読になり、バッジが消える
+	await watchRow.getByRole('link', { name: 'ログインできない' }).click();
+	await expect(page).toHaveURL(/\/projects\/NOTICE\/issues\/1$/);
+	await expect(watchBadge).toBeHidden();
+	await page.goto('/watching');
+	await expect(watchRow.getByRole('img', { name: '未読' })).toHaveCount(0);
+	await expect(watchRow).toContainText('来週確認');
+	await watchRow.getByRole('button', { name: 'NOTICE-1 のウォッチをやめる' }).click();
+	await expect(page.getByText('ウォッチしている課題はありません')).toBeVisible();
+});
+
+test('ゲストがコメントし、他の人の課題をタイムラインとシートで動かす', async ({
+	page,
+	newPage
+}) => {
+	// 準備: 管理者が課題を 2 件（1 は本文に太字。どちらも日付あり）起票し、ゲストを招待する
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'SHEET', '若葉システム');
+	await createIssue(admin, 'SHEET', 'ログインできない', {
+		description: '**強調**',
+		start: jstDay(1),
+		due: jstDay(1)
+	});
+	await createIssue(admin, 'SHEET', 'トップページ改修', { start: jstDay(2), due: jstDay(4) });
+	await acceptInvite(
+		page,
+		await invite(admin, 'guest3@example.com', 'guest', '若葉システム'),
+		'顧客 三郎'
+	);
+
+	// 1. ゲストがコメント（PDF を添付）。テキストの貼り付けは横取りしない
 	// 「Markdown ソースのまま編集」（textarea）でも今までどおり添付・送信できる
-	await page.goto('/projects/ACME/issues/1');
+	await page.goto('/projects/SHEET/issues/1');
 	const newComment = page.locator('form.new-comment');
 	const commentToggle = newComment.getByRole('button', { name: 'Markdown ソースのまま編集' });
 	await expect(newComment.getByRole('textbox', { name: 'コメントを追加' })).toHaveAttribute(
@@ -1044,11 +370,11 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 		return ev.defaultPrevented;
 	});
 	expect(textPastePrevented).toBe(false);
-	await commentBox.fill('確認しました（ACME-2 と同じ件）\n');
+	await commentBox.fill('確認しました（SHEET-2 と同じ件）\n');
 	// アップロードが終わるまで送信させない（プレースホルダのまま保存されるのを防ぐ）
 	let releaseUpload!: () => void;
 	const uploadHeld = new Promise<void>((r) => (releaseUpload = r));
-	await page.route('**/projects/ACME/attachments', async (route) => {
+	await page.route('**/projects/SHEET/attachments', async (route) => {
 		await uploadHeld;
 		await route.continue();
 	});
@@ -1067,14 +393,14 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByText('アップロードが終わってから送信してください')).toBeVisible();
 	await expect(commentBox).toHaveValue(/アップロード中: spec\.pdf/);
 	releaseUpload();
-	await expect(commentBox).toHaveValue(/\[spec\.pdf\]\(\/projects\/ACME\/attachments\//);
+	await expect(commentBox).toHaveValue(/\[spec\.pdf\]\(\/projects\/SHEET\/attachments\//);
 	await expect(commentToggle).toBeEnabled();
-	await page.unroute('**/projects/ACME/attachments');
+	await page.unroute('**/projects/SHEET/attachments');
 	await page.getByRole('button', { name: 'コメントする' }).click();
 	await expect(page.locator('.markdown').getByText('確認しました')).toBeVisible();
 	// 本文の課題キーは、同じタブで開くその課題へのリンクになる
-	const issueRef = page.locator('.markdown').getByRole('link', { name: 'ACME-2', exact: true });
-	await expect(issueRef).toHaveAttribute('href', '/projects/ACME/issues/2');
+	const issueRef = page.locator('.markdown').getByRole('link', { name: 'SHEET-2', exact: true });
+	await expect(issueRef).toHaveAttribute('href', '/projects/SHEET/issues/2');
 	await expect(issueRef).not.toHaveAttribute('target');
 	// モードは localStorage に残るので、後の手順のために見たまま編集へ戻す
 	await commentToggle.click();
@@ -1082,15 +408,15 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	const attachmentList = page.getByRole('region', { name: '添付ファイル' });
 	await expect(attachmentList.getByRole('button', { name: 'spec.pdf', exact: true })).toBeVisible();
 
-	// 8b. 自分の添付を削除できる
+	// 1b. 自分の添付を削除できる
 	await attachmentList.getByRole('button', { name: 'spec.pdf を削除' }).click();
 	const deleteDialog = page.getByRole('alertdialog', { name: '添付ファイルの削除' });
 	await expect(deleteDialog).toContainText('「spec.pdf」を削除してよろしいですか？');
 	await deleteDialog.getByRole('button', { name: '添付ファイルを削除する' }).click();
 	await expect(attachmentList.getByRole('button', { name: 'spec.pdf', exact: true })).toBeHidden();
 
-	// 8c. ゲストは他の人が起票した課題もタイムラインで動かせる
-	await page.goto('/projects/ACME/timeline');
+	// 2. ゲストは他の人が起票した課題もタイムラインで動かせる
+	await page.goto('/projects/SHEET/timeline');
 	// パンくずの末尾は画面名（課題一覧ではない）
 	await expect(
 		page.getByRole('navigation', { name: 'パンくずリスト' }).getByText('タイムライン')
@@ -1111,17 +437,17 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await endSaved;
 	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(1));
 	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-due', jstDay(3));
-	await page.goto('/projects/ACME/timeline');
+	await page.goto('/projects/SHEET/timeline');
 	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(4));
 
-	// 8d. 課題名のクリックで右側のシートに詳細を出し、そこからコメントできる
+	// 2a. 課題名のクリックで右側のシートに詳細を出し、そこからコメントできる
 	await page.getByTestId('open-1').click();
-	const sheet = page.getByRole('complementary', { name: 'ACME-1' });
+	const sheet = page.getByRole('complementary', { name: 'SHEET-1' });
 	await expect(sheet.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
-	await expect(page).toHaveURL(/\/projects\/ACME\/timeline$/);
+	await expect(page).toHaveURL(/\/projects\/SHEET\/timeline$/);
 	await expect(sheet.getByRole('link', { name: '課題詳細を新しいタブで開く' })).toHaveAttribute(
 		'href',
-		'/projects/ACME/issues/1'
+		'/projects/SHEET/issues/1'
 	);
 	const sheetComment = sheet.getByRole('textbox', { name: 'コメントを追加' });
 	await expect(sheetComment).toHaveAttribute('contenteditable', 'true');
@@ -1146,14 +472,14 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	// バーのクリックでも開く
 	await page.getByTestId('bar-1').click();
 	await expect(sheet).toBeVisible();
-	await expect(page).toHaveURL(/\/projects\/ACME\/timeline$/);
+	await expect(page).toHaveURL(/\/projects\/SHEET\/timeline$/);
 	await page.keyboard.press('Escape');
 	await expect(sheet).toBeHidden();
 
-	// 8e. シートで保存するのは変えた項目だけ。開いた後にほかで変わった項目を、表示していた古い値で戻さない
-	// 動かすバーがシートに隠れないよう、ACME-2 の開始日から表示する
-	await page.goto(`/projects/ACME/timeline?from=${jstDay(4)}`);
-	const sheet2 = page.getByRole('complementary', { name: 'ACME-2' });
+	// 2b. シートで保存するのは変えた項目だけ。開いた後にほかで変わった項目を、表示していた古い値で戻さない
+	// 動かすバーがシートに隠れないよう、SHEET-2 の開始日から表示する
+	await page.goto(`/projects/SHEET/timeline?from=${jstDay(4)}`);
+	const sheet2 = page.getByRole('complementary', { name: 'SHEET-2' });
 	// カスタム絵文字のない課題では、取りにいくのは詳細だけ（コメントのリアクションのピッカーを開くまで一覧は取らない）
 	await expectIssueQueries(
 		page,
@@ -1171,7 +497,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(sheet2.getByLabel('開始日')).toHaveValue(jstDay(4));
 	// 別のタブで優先度を変えても、シートは古い優先度のまま
 	const other = await page.context().newPage();
-	await other.goto('/projects/ACME/issues/2');
+	await other.goto('/projects/SHEET/issues/2');
 	await other.getByLabel('優先度').selectOption({ label: '緊急' });
 	await other.getByRole('button', { name: '保存' }).click();
 	await expect(other.getByText('保存しました')).toBeVisible();
@@ -1179,14 +505,14 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await sheet2.getByLabel('完了理由').selectOption({ label: '対応済み' });
 	await sheet2.getByRole('button', { name: '保存' }).click();
 	await expect(sheet2.getByLabel('優先度').locator('option:checked')).toHaveText('緊急');
-	await page.goto('/projects/ACME/issues/2');
+	await page.goto('/projects/SHEET/issues/2');
 	await expect(page.getByLabel('優先度').locator('option:checked')).toHaveText('緊急');
 	await expect(page.getByLabel('完了理由').locator('option:checked')).toHaveText('対応済み');
 	await expect(page.getByLabel('開始日')).toHaveValue(jstDay(4));
 
-	// 8f. 文字サイズ「特大」ではカレンダーを標準の 1.5 倍にし（1 日 = 48px）、ドラッグは拡大後の幅で日数に換算する
+	// 2c. 文字サイズ「特大」ではカレンダーを標準の 1.5 倍にし（1 日 = 48px）、ドラッグは拡大後の幅で日数に換算する
 	await page.evaluate(() => localStorage.setItem('font-size', 'xlarge'));
-	await page.goto(`/projects/ACME/timeline?from=${jstDay(4)}`);
+	await page.goto(`/projects/SHEET/timeline?from=${jstDay(4)}`);
 	await expect
 		.poll(async () => (await page.locator(`.days [data-date="${jstDay(4)}"]`).boundingBox())?.width)
 		.toBe(48);
@@ -1195,38 +521,577 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await movedLarge;
 	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(7));
 	await page.evaluate(() => localStorage.removeItem('font-size'));
+});
 
-	// 9. 管理者がゲストを無効化（確認ダイアログ）
-	// 無効化の前から開いていたゲストの画面（別のセッション）で、無効化の後に書き込ませない
-	const guestPage = await browser.newPage({ baseURL });
-	await watchProblems(guestPage.context(), problems);
-	await login(guestPage, 'guest@example.com');
-	await guestPage.goto('/projects/ACME/issues/1');
-	await logout(page);
-	await login(page, 'admin@example.com');
+test('起票の添付（ドロップ・アップロード中）・ダウンロードと、タイムラインで日付を調整する', async ({
+	page,
+	newPage
+}) => {
+	// 準備: 管理者がプロジェクトにゲストを招待し（メンションの相手）、日付のない課題を起票する
+	await login(page, ADMIN);
+	await createProject(page, 'TIMELINE', '紅葉システム');
+	const guestUrl = await invite(page, 'guest2@example.com', 'guest', '紅葉システム');
+	await acceptInvite(await newPage(), guestUrl, '顧客 次郎');
+	await createIssue(page, 'TIMELINE', 'ログインできない');
+
+	await page.goto('/projects/TIMELINE/issues/new');
+	await page.getByLabel('タイトル').fill('トップページ改修');
+	// 見たまま編集でも @ 補完でメンションできる
+	const mentionBody = page.getByRole('textbox', { name: '本文' });
+	await expect(mentionBody).toHaveAttribute('contenteditable', 'true');
+	await page.getByLabel('タイトル').focus();
+	await page.keyboard.press('Tab');
+	await expect(mentionBody).toBeFocused();
+	await page.keyboard.type('@顧客');
+	await page
+		.getByRole('listbox', { name: 'メンションする人' })
+		.getByRole('option', { name: '顧客 次郎' })
+		.click();
+	await page.keyboard.type('お願いします');
+	await expect(mentionBody.locator('.mention')).toHaveText('@顧客 次郎');
+	await expect(page.locator('textarea[name="description"]')).toHaveValue(
+		/^@\[顧客 次郎\]\(user:[0-9a-f-]{36}\) お願いします$/
+	);
+	// 確認できたら本文を消してから起票する
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await expect(page.locator('textarea[name="description"]')).toHaveValue('');
+	// 見たまま編集でも、ドロップしたファイルはエディタに添付する（ブラウザがファイルを開かない）
+	const descSource = page.locator('textarea[name="description"]');
+	const dropAccepted = await mentionBody.evaluate((el, png) => {
+		const data = new DataTransfer();
+		const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+		data.items.add(new File([bytes], 'drop.png', { type: 'image/png' }));
+		const r = el.getBoundingClientRect();
+		const init = {
+			dataTransfer: data,
+			bubbles: true,
+			cancelable: true,
+			clientX: r.left + 20,
+			clientY: r.top + 20
+		};
+		const over = new DragEvent('dragover', init);
+		el.dispatchEvent(over);
+		const drop = new DragEvent('drop', init);
+		el.dispatchEvent(drop);
+		return over.defaultPrevented && drop.defaultPrevented;
+	}, PNG.toString('base64'));
+	expect(dropAccepted).toBe(true);
+	await expect(descSource).toHaveValue(
+		/^!\[drop\.png\]\(\/projects\/TIMELINE\/attachments\/[0-9a-f-]{36}\)$/
+	);
+	// アップロードが終わるまで送信させない。仮の要素は本文（textarea）に入らない
+	let releaseDescUpload!: () => void;
+	const descUploadHeld = new Promise<void>((r) => (releaseDescUpload = r));
+	await page.route('**/projects/TIMELINE/attachments', async (route) => {
+		await descUploadHeld;
+		await route.continue();
+	});
+	await page.getByTestId('attach-input').setInputFiles({
+		name: 'spec.pdf',
+		mimeType: 'application/pdf',
+		buffer: SPEC_PDF
+	});
+	await expect(mentionBody.locator('.upload-placeholder')).toHaveText('アップロード中: spec.pdf');
+	await expect(page.getByRole('button', { name: 'Markdown ソースのまま編集' })).toBeDisabled();
+	await expect(descSource).not.toHaveValue(/アップロード中/);
+	await page.getByRole('button', { name: '起票する' }).first().click();
+	await expect(page.getByText('アップロードが終わってから送信してください')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'トップページ改修' })).toBeHidden();
+	releaseDescUpload();
+	await expect(descSource).toHaveValue(
+		/!\[drop\.png\]\(\/projects\/TIMELINE\/attachments\/[0-9a-f-]{36}\)\\?\n\[spec\.pdf\]\(\/projects\/TIMELINE\/attachments\/[0-9a-f-]{36}\)$/
+	);
+	await expect(mentionBody.locator('.upload-placeholder')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Markdown ソースのまま編集' })).toBeEnabled();
+	await page.unroute('**/projects/TIMELINE/attachments');
+	await page.getByLabel('開始日').fill(jstDay(0));
+	await page.getByLabel('期限日').fill(jstDay(2));
+	await page.getByRole('button', { name: '起票する' }).first().click();
+	await expect(page.getByRole('heading', { name: 'トップページ改修' })).toBeVisible();
+	await expect(page.locator('.markdown img[alt="drop.png"]')).toBeVisible();
+	const attachmentsRegion = page.getByRole('region', { name: '添付ファイル' });
+	// 画像以外は、リンクではなくボタンで JS からダウンロードする（直接開く扱いだと静的な枠が保存されうる）
+	await expect(
+		attachmentsRegion.getByRole('button', { name: 'spec.pdf', exact: true })
+	).toBeVisible();
+	const [download] = await Promise.all([
+		page.waitForEvent('download'),
+		attachmentsRegion.getByRole('button', { name: 'spec.pdf', exact: true }).click()
+	]);
+	expect(download.suggestedFilename()).toBe('spec.pdf');
+	expect(await readFile((await download.path())!)).toEqual(SPEC_PDF);
+	// リンクを直接開く（新しいタブ・Slack に貼ったリンクなど）と、ファイル名とダウンロードのボタンの画面が出る
+	const pdfHref = await page.locator('.markdown a', { hasText: 'spec.pdf' }).getAttribute('href');
+	expect(pdfHref).toMatch(/^\/projects\/TIMELINE\/attachments\/[0-9a-f-]{36}$/);
+	await page.goto(pdfHref!);
+	await expect(page.getByRole('heading', { name: 'spec.pdf' })).toBeVisible();
+	const [direct] = await Promise.all([
+		page.waitForEvent('download'),
+		page.getByRole('button', { name: 'ダウンロード' }).click()
+	]);
+	expect(direct.suggestedFilename()).toBe('spec.pdf');
+	expect(await readFile((await direct.path())!)).toEqual(SPEC_PDF);
+	await page.goBack();
+
+	// 課題詳細にはプロジェクトのタブがないので、一覧から入る
+	await page.goto('/projects/TIMELINE');
+	await page.getByRole('link', { name: 'タイムライン' }).click();
+	await expect(page).toHaveURL(/\/projects\/TIMELINE\/timeline$/);
+	const bar2 = page.getByTestId('bar-2');
+	await expect(bar2).toHaveAttribute('data-start', jstDay(0));
+	// バーを右へ 2 日（1 日 = 32px）。ドラッグ後に課題詳細へ遷移しない
+	const saved2 = savedResponse(page);
+	await dragBy(page, bar2, 64);
+	await saved2;
+	await expect(bar2).toHaveAttribute('data-start', jstDay(2));
+	await expect(bar2).toHaveAttribute('data-due', jstDay(4));
+	await expect(page).toHaveURL(/\/projects\/TIMELINE\/timeline$/);
+	// 日付のない TIMELINE-1 はタイムラインに出さず、案内から課題一覧（日付なしの絞り込み）へ行ける
+	await expect(page.getByTestId('bar-1')).toBeHidden();
+	const unscheduledHint = page.getByText('開始日と期限日が未設定の課題があります');
+	await expect(unscheduledHint).toBeVisible();
+	// 一覧は新しいタブで開く
+	const [listTab] = await Promise.all([
+		page.context().waitForEvent('page'),
+		page.getByRole('link', { name: '未設定の課題を一覧で見る' }).click()
+	]);
+	await expect(listTab).toHaveURL(/\/projects\/TIMELINE\?dates=none$/);
+	await expect(page).toHaveURL(/\/projects\/TIMELINE\/timeline$/);
+	await expect(listTab.getByRole('link', { name: 'トップページ改修' })).toBeHidden();
+	// 課題を開いて日付を入れると、タイムラインに出る
+	const issue1Ready = listTab.waitForResponse((r) => r.url().includes('/getIssueDetail'));
+	await listTab.getByRole('link', { name: 'ログインできない' }).click();
+	await issue1Ready;
+	await listTab.getByLabel('開始日').fill(jstDay(1));
+	await listTab.getByLabel('期限日').fill(jstDay(1));
+	await listTab.getByRole('button', { name: '保存' }).click();
+	await expect(listTab.getByText('保存しました')).toBeVisible();
+	await listTab.close();
+	await page.reload();
+	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(1));
+	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-due', jstDay(1));
+	await expect(unscheduledHint).toBeHidden();
+	// 保存されている
+	await page.reload();
+	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(2));
+	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-due', jstDay(4));
+	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(1));
+	// グループ切替（なし）
+	await page.getByLabel('グルーピング').selectOption('none');
+	await expect(page).toHaveURL(/group=none/);
+	await expect(page.getByTestId('bar-2')).toBeVisible();
+	// 絞り込み: 未完了の TIMELINE-1 は「完了」で消え、「すべて」で戻る
+	await page.getByLabel('ステータス').selectOption('done');
+	await expect(page.getByTestId('bar-1')).toBeHidden();
+	await page.getByLabel('ステータス').selectOption('');
+	await expect(page.getByTestId('bar-1')).toBeVisible();
+	// 開始日を選ぶと、その日から表示する
+	await page.getByLabel('開始日').fill(jstDay(1));
+	await expect(page).toHaveURL(new RegExp(`from=${jstDay(1)}`));
+	await expect(page.locator('.days [data-date]').first()).toHaveAttribute('data-date', jstDay(1));
+});
+
+test('招待 → ゲスト起票（見たまま編集・添付）', async ({ page }) => {
+	await login(page, ADMIN);
+
+	// 1. プロジェクト作成
+	await page.getByRole('link', { name: '新規プロジェクト' }).click();
+	await page.getByLabel('キー').fill('SITE');
+	await page.getByLabel('プロジェクト名').fill('サイト制作');
+	await page.getByRole('button', { name: '作成' }).click();
+	await expect(page.getByRole('heading', { name: 'サイト制作' })).toBeVisible();
+
+	// 2. メンバー招待
 	await page.goto('/admin/users');
-	const row = page.getByRole('row', { name: /顧客 太郎/ });
-	await row.getByRole('button', { name: '無効化' }).click();
-	const disableDialog = page.getByRole('alertdialog', { name: 'ユーザーの無効化' });
-	await expect(disableDialog).toBeVisible();
-	// ×で閉じられる
-	await disableDialog.getByRole('button', { name: '閉じる' }).click();
-	await expect(disableDialog).toBeHidden();
-	await row.getByRole('button', { name: '無効化' }).click();
-	await disableDialog.getByRole('button', { name: '無効化する' }).click();
-	await expect(disableDialog).toBeHidden();
-	await expect(row.getByText('無効', { exact: true })).toBeVisible();
-	await expect(row.getByRole('button', { name: '有効化' })).toBeVisible();
-	// ログイン状態のキャッシュ（Cookie）が残っていても、書き込みはログイン画面に戻される
-	await guestPage.getByRole('textbox', { name: 'コメントを追加' }).fill('無効化の後のコメント');
-	await guestPage.getByRole('button', { name: 'コメントする' }).click();
-	await expect(guestPage).toHaveURL(/\/login/);
-	await guestPage.close();
-	await page.goto('/projects/ACME/issues/1');
+	await expect(page.getByRole('heading', { name: 'ユーザーを招待' })).toBeVisible();
+	await page.getByLabel('メールアドレス').fill('site-member@example.com');
+	// ロールは権限が弱い順に並び、既定はメンバー
+	const inviteRole = page.getByLabel('ロール', { exact: true });
+	await expect(inviteRole.locator('option')).toHaveText(['閲覧者', 'ゲスト', 'メンバー', '管理者']);
+	await expect(inviteRole).toHaveValue('member');
+	await inviteRole.selectOption('member');
+	await page.locator('#invite-project').click();
+	await page.getByRole('checkbox', { name: 'サイト制作', exact: true }).check();
+	await expect(page.locator('#invite-project')).toHaveText('サイト制作');
+	await page.getByRole('button', { name: '招待する' }).click();
+	expect(await page.getByLabel('招待リンク').inputValue()).toContain('/invite/');
+
+	// 3. ゲスト招待（プロジェクト設定から）
+	await page.goto('/projects/SITE/settings');
+	// アイコン画像を設定すると、サイドバーで文字の代わりに出る。外すと文字に戻る
+	const sidebarProject = page.locator('aside').getByRole('link', { name: /サイト制作/ });
+	await expect(sidebarProject).toContainText('SITE');
+	const setIconImage = async () => {
+		await page
+			.getByLabel('画像', { exact: true })
+			.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+		await page.getByRole('button', { name: '設定', exact: true }).click();
+		await expect(sidebarProject.getByTestId('project-icon-image')).toBeVisible();
+	};
+	await setIconImage();
+	const iconSrc = await sidebarProject.getByTestId('project-icon-image').getAttribute('src');
+	expect((await page.request.get(iconSrc!)).headers()['content-type']).toBe('image/png');
+	await page.getByRole('button', { name: '画像を外す' }).click();
+	await expect(sidebarProject.getByTestId('project-icon-image')).toBeHidden();
+	expect((await page.request.get(iconSrc!)).status()).toBe(404);
+	await setIconImage();
+	await page.getByLabel('メールアドレス', { exact: true }).fill('site-guest@example.com');
+	await page.getByRole('button', { name: '招待する' }).click();
+	const guestUrl = await page.getByLabel('招待リンク').inputValue();
+
+	// 3b. カテゴリーを定義
+	for (const name of ['フロントエンド', 'バックエンド']) {
+		await page.getByLabel('カテゴリー名').fill(name);
+		await addIn(page, 'カテゴリー名').click();
+		await expect(page.getByRole('listitem').filter({ hasText: name })).toBeVisible();
+	}
+	await logout(page);
+
+	// 4. ゲストが登録して起票
+	await acceptInvite(page, guestUrl, '起票 花子');
+	// 参加者（ゲスト）にもアイコン画像が出る
+	const homeIcon = page
+		.getByRole('main')
+		.getByRole('link', { name: /サイト制作/ })
+		.getByTestId('project-icon-image');
+	await expect(homeIcon).toBeVisible();
+	expect(await homeIcon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+	await page
+		.getByRole('main')
+		.getByRole('link', { name: /サイト制作/ })
+		.click();
+	await page.getByRole('link', { name: '新規課題' }).click();
+	await expect(page.getByLabel('種別').locator('option:checked')).toHaveText('タスク');
+	await page.getByLabel('種別').selectOption({ label: 'バグ' });
+	await page.getByLabel('タイトル').fill('ログインできない');
+	// カテゴリーは複数選べる
+	await page.locator('summary', { has: page.locator('#issue-category-value') }).click();
+	await page.getByRole('checkbox', { name: 'フロントエンド' }).check();
+	await page.getByRole('checkbox', { name: 'バックエンド' }).check();
+	await page.keyboard.press('Escape');
+	// 本文は見たまま編集。「Markdown ソースのまま編集」との往復で内容が二重にならない
+	const body = page.getByRole('textbox', { name: '本文' });
+	const bodySource = page.locator('textarea[name="description"]');
+	const sourceToggle = page.getByRole('button', { name: 'Markdown ソースのまま編集' });
+	// エディタの読み込みが終わるまでは textarea が「本文」になる
+	await expect(body).toHaveAttribute('contenteditable', 'true');
+	// タイトルから Tab で本文の編集領域に入れる
+	await page.getByLabel('タイトル').focus();
+	await page.keyboard.press('Tab');
+	await expect(body).toBeFocused();
+	await page.keyboard.type('abc');
+	await sourceToggle.click();
+	await expect(sourceToggle).toHaveAttribute('aria-pressed', 'true');
+	await expect(bodySource).toBeVisible();
+	await expect(bodySource).toHaveValue('abc');
+	await bodySource.press('End');
+	await bodySource.pressSequentially('d');
+	await sourceToggle.click();
+	await expect(sourceToggle).toHaveAttribute('aria-pressed', 'false');
+	await expect(bodySource).toBeHidden();
+	await expect(body).toHaveText('abcd');
+	// ネストした箇条書き（Tab）と太字ボタン
+	// 戻したときはエディタの末尾にキャレットがある
+	await expect(body).toBeFocused();
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('- 親');
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Tab');
+	await page.keyboard.type('子');
+	await page.getByRole('button', { name: '太字' }).click();
+	await expect(page.getByRole('button', { name: '太字' })).toHaveAttribute('aria-pressed', 'true');
+	await page.keyboard.type('強調');
+	await page
+		.getByTestId('attach-input')
+		.setInputFiles({ name: 'screen.png', mimeType: 'image/png', buffer: PNG });
+	await expect(bodySource).toHaveValue(
+		/!\[screen\.png\]\(\/projects\/SITE\/attachments\/[0-9a-f-]{36}\)/
+	);
+	// ソースで書いた引用と表は、見たまま編集に戻すと引用と表として表示される
+	await sourceToggle.click();
+	await bodySource.press('ControlOrMeta+End');
+	await bodySource.pressSequentially(
+		'\n\n> 引用文\n\n| 列1 | 列2 |\n| ---- | ---- |\n| データ1 | データ2 |'
+	);
+	await sourceToggle.click();
+	await expect(body.locator('blockquote')).toHaveText('引用文');
+	await expect(body.locator('table th')).toHaveText(['列1', '列2']);
+	await expect(body.locator('table td')).toHaveText(['データ1', 'データ2']);
+	await expect(page.getByRole('button', { name: '引用' })).toBeVisible();
+	await page.getByRole('button', { name: '起票する' }).first().click();
 	await expect(page.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
-	await expect(page.getByText('無効化の後のコメント')).toHaveCount(0);
-	// 10. 管理者が一覧・ボードを絞り込む
-	await page.goto('/projects/ACME');
+	await expect(page.getByRole('main').getByText('SITE-1')).toBeVisible();
+	await expect(page.locator('#issue-category-page-value')).toHaveText(
+		'フロントエンド、バックエンド'
+	);
+	await expect(page.getByLabel('種別').locator('option:checked')).toHaveText('バグ');
+	await expect(page.locator('.markdown p', { hasText: 'abcd' })).toHaveText('abcd');
+	await expect(page.locator('.markdown ul ul li', { hasText: '子' })).toBeVisible();
+	await expect(page.locator('.markdown ul ul li strong')).toHaveText('強調');
+	await expect(page.locator('.markdown blockquote')).toHaveText('引用文');
+	await expect(page.locator('.markdown table td')).toHaveText(['データ1', 'データ2']);
+	const shot = page.locator('.markdown img[alt="screen.png"]');
+	await expect(shot).toBeVisible();
+	expect(await shot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+	await shot.click();
+	const lightbox = page.getByRole('dialog', { name: '画像の拡大表示' });
+	await expect(lightbox.locator('img[alt="screen.png"]')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(lightbox).toBeHidden();
+	await expect(page.getByRole('region', { name: '添付ファイル' })).toContainText(
+		'添付ファイル数: 1'
+	);
+	await expect(
+		page.getByRole('region', { name: '添付ファイル' }).getByRole('link', { name: 'screen.png' })
+	).toBeVisible();
+	// 画像は新しいタブで開き、直接開いたときの表示画面（画像と同じ URL）が出る
+	const [imageTab] = await Promise.all([
+		page.context().waitForEvent('page'),
+		page
+			.getByRole('region', { name: '添付ファイル' })
+			.getByRole('link', { name: 'screen.png' })
+			.click()
+	]);
+	await expect(imageTab).toHaveURL(/\/projects\/SITE\/attachments\/[0-9a-f-]{36}$/);
+	const imageOnTab = imageTab.locator('img[alt="screen.png"]');
+	await expect(imageOnTab).toBeVisible();
+	await expect.poll(() => imageOnTab.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1);
+	await imageTab.close();
+
+	// 4b. 添付 API: アップロード → 配信ヘッダ（HTML は必ずダウンロード）→ 存在しない ID は 404
+	const up = await page.request.post('/projects/SITE/attachments', {
+		headers: { Origin: ORIGIN, Accept: 'application/json' },
+		multipart: {
+			file: {
+				name: '仕様書.html',
+				mimeType: 'text/html',
+				buffer: Buffer.from('<script>alert(1)</script>')
+			}
+		}
+	});
+	expect(up.status()).toBe(201);
+	const uploaded = await up.json();
+	expect(uploaded).toMatchObject({ filename: '仕様書.html', isImage: false });
+	const dl = await page.request.get(uploaded.url);
+	expect(dl.status()).toBe(200);
+	expect(dl.headers()['content-type']).toBe('application/octet-stream');
+	expect(dl.headers()['content-disposition']).toBe(
+		`attachment; filename*=UTF-8''${encodeURIComponent('仕様書.html')}`
+	);
+	expect(dl.headers()['x-content-type-options']).toBe('nosniff');
+	expect(await dl.text()).toBe('<script>alert(1)</script>');
+	const missing = await page.request.get(
+		'/projects/SITE/attachments/00000000-0000-7000-8000-000000000000'
+	);
+	expect(missing.status()).toBe(404);
+});
+
+test('Backlog のユーザー CSV からまとめて招待し、課題 CSV を取り込む', async ({
+	page,
+	newPage
+}) => {
+	// 準備: CSV の開発 花子（Member@Example.com）は ACME と DEMO に参加している。ACME だけ先に作って参加させておく
+	// （CSV のプロジェクトのうち、無いのは取り込みの前に作る DEMO・WEB_APP・LONG_PROJECT_KEY_01 と、作らない MISSING_KEY）
+	await login(page, ADMIN);
+	await createProject(page, 'ACME', 'ACME サイト改修');
+	const memberUrl = await invite(page, 'member@example.com', 'member', 'ACME サイト改修');
+	await acceptInvite(await newPage(), memberUrl, '開発 花子');
+
+	// 1. Backlog のユーザー CSV からまとめて招待（アンダースコア入り・長いキーのプロジェクトへ）
+	for (const [key, name] of [
+		['DEMO', 'デモ'],
+		['WEB_APP', 'ウェブアプリ'],
+		['LONG_PROJECT_KEY_01', '長いキーのプロジェクト']
+	]) {
+		await page.goto('/admin/projects/new');
+		await page.getByLabel('キー').fill(key.toLowerCase());
+		await page.getByLabel('プロジェクト名').fill(name);
+		await page.getByRole('button', { name: '作成' }).click();
+		await expect(page).toHaveURL(new RegExp(`/projects/${key}$`));
+	}
+	await page.goto('/admin/users');
+	await page.getByLabel('ユーザー CSV').setInputFiles('src/lib/testdata/backlog/users.csv');
+	await expect(page.getByText('まだ存在しないプロジェクトがあります')).toBeVisible();
+	await expect(page.getByTestId('missing-keys')).toHaveText('MISSING_KEY');
+	const preview = page.getByRole('table', { name: '取り込む内容' });
+	// hasText の文字列は大文字小文字を区別しない。別名の行も同じアドレス（小文字化後）なので名前で絞る
+	const rowOf = (text: string) =>
+		preview.getByRole('row').filter({ hasText: text, hasNotText: '別名' });
+	await expect(rowOf('鈴木 花子')).toContainText('デモ、長いキーのプロジェクト');
+	await expect(rowOf('渡辺 直子')).toContainText('Backlog で有効でない');
+	await expect(rowOf('開発 花子')).toContainText('参加を追加');
+	await expect(rowOf('伊藤 健')).toContainText('参加できるプロジェクトがない');
+	await page.getByLabel('佐藤 次郎 さんの招待ロール').selectOption('guest');
+	await expect(page.getByRole('button', { name: '取り込む（7 人）' })).toBeVisible();
+	// 見出しのチェックで、取り込める人をすべて外す・すべて選ぶ
+	const all = page.getByRole('checkbox', { name: '取り込める人をすべて選ぶ' });
+	await expect(all).toBeChecked();
+	await all.uncheck();
+	await expect(page.getByRole('button', { name: '取り込む（0 人）' })).toBeDisabled();
+	await all.check();
+	await expect(page.getByRole('button', { name: '取り込む（7 人）' })).toBeVisible();
+	await page.getByRole('checkbox', { name: '架空商事 小林 を取り込む' }).uncheck();
+	await expect(all).toHaveJSProperty('indeterminate', true);
+	// 実行ボタンの上に、取り込まない理由の内訳と「参加できるプロジェクトがない」の説明が出る
+	const summary = page.getByTestId('import-summary');
+	await expect(summary).toContainText(
+		'招待 5 人、参加の追加 1 人。取り込まない人 4 人（Backlog で有効でない 1、CSV 内でメールアドレスが重複 1、参加できるプロジェクトがない 1、チェックを外した 1）'
+	);
+	await expect(summary).toContainText('招待ロールが管理者でなければ招待できません');
+	await page.getByRole('button', { name: '取り込む（6 人）' }).click();
+	await expect(
+		page.getByText(
+			'招待 5 人、参加の追加 1 人、取り込まなかった人 4 人（Backlog で有効でない 1、CSV 内でメールアドレスが重複 1、参加できるプロジェクトがない 1、チェックを外した 1）'
+		)
+	).toBeVisible();
+	// 選んだロールで招待され、チェックを外した人は招待されていない
+	const invites = page.locator('.invite');
+	await expect(invites.filter({ hasText: 'jiro.sato@example.com' })).toContainText('ゲスト');
+	await expect(invites.filter({ hasText: 'kobayashi@example.com' })).toHaveCount(0);
+	// 招待を受ける画面に Backlog のハンドルネームが入っている
+	const suzuki = page.locator('.invite', { hasText: 'hanako.suzuki@example.com' });
+	await suzuki.getByRole('button', { name: 'リンクを再発行' }).click();
+	const suzukiUrl = await page.getByLabel('招待リンク').inputValue();
+	const suzukiPage = await newPage();
+	await suzukiPage.goto(suzukiUrl);
+	await expect(suzukiPage.getByLabel('名前')).toHaveValue('鈴木 花子');
+	await suzukiPage.getByLabel('パスワード').fill(PW);
+	await suzukiPage.getByRole('button', { name: '登録する' }).click();
+	await expect(suzukiPage).toHaveURL(HOME);
+	// サイドバーにも同じリンクがあるので、ホームの一覧に絞る
+	await expect(
+		suzukiPage.getByRole('main').getByRole('link', { name: '長いキーのプロジェクト' })
+	).toBeVisible();
+	await suzukiPage.goto('/projects/LONG_PROJECT_KEY_01');
+	await expect(suzukiPage.getByRole('heading', { name: '長いキーのプロジェクト' })).toBeVisible();
+	// キーが長くても、課題一覧のキーは 1 行に収まり、隣のタイトルの列に重ならない
+	await suzukiPage.goto('/projects/LONG_PROJECT_KEY_01/issues/new');
+	await suzukiPage.getByLabel('タイトル').fill('長いキーの課題');
+	await suzukiPage.getByRole('button', { name: '起票する' }).first().click();
+	await expect(suzukiPage).toHaveURL(/\/projects\/LONG_PROJECT_KEY_01\/issues\/1$/);
+	await suzukiPage.goto('/projects/LONG_PROJECT_KEY_01');
+	const longKeyCells = suzukiPage.getByRole('row', { name: /長いキーの課題/ }).getByRole('cell');
+	await expect(longKeyCells.first()).toHaveText('LONG_PROJECT_KEY_01-1');
+	const keyLayout = await longKeyCells.evaluateAll(([key, title]) => {
+		const text = document.createRange();
+		text.selectNodeContents(key);
+		return {
+			lines: text.getClientRects().length,
+			right: text.getBoundingClientRect().right,
+			titleLeft: title.getBoundingClientRect().left
+		};
+	});
+	expect(keyLayout.lines).toBe(1);
+	expect(keyLayout.right).toBeLessThanOrEqual(keyLayout.titleLeft);
+
+	// 2. Backlog の課題 CSV を取り込む（通知なし。人の対応付け・親子・新しいステータスなど）
+	// この時点で DEMO には鈴木 花子・開発 花子が参加し、山田 太郎・髙田 一郎①は招待中、架空商事 小林はいない
+	await page.goto('/projects/DEMO/settings');
+	await page.getByLabel('課題 CSV').setInputFiles('src/lib/testdata/backlog/issues.csv');
+	await expect(page.getByTestId('issue-import-summary')).toHaveText(
+		'課題 6 件（#1〜#6）とコメント 5 件を取り込みます'
+	);
+	await expect(page.getByTestId('issue-import-created')).toContainText('ステータス: 保留');
+	await expect(page.getByTestId('issue-import-created')).toContainText(
+		'カテゴリー: 機能A、確定度 60%、機能B'
+	);
+	await expect(page.getByTestId('issue-import-row-errors')).toContainText(
+		'8 行目（DEMO-7）: 件名がありません'
+	);
+	const people = page.getByRole('table', { name: '人の対応付け' });
+	// 各行の選択肢に全ユーザーの名前が入るので、1 列目の名前で行を探す
+	const personRow = (name: string) =>
+		people.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
+	// 全角空白の違いは無視して、開発 花子を自動で選ぶ
+	await expect(page.getByLabel('開発　花子 の対応先')).toHaveValue(/.+/);
+	await expect(personRow('開発　花子')).toContainText('名前が一致');
+	await expect(personRow('山田 太郎')).toContainText('招待中（未承諾）');
+	await expect(personRow('架空商事 小林')).toContainText('該当なし');
+	await expect(page.getByText('未承諾の招待がある人がいます')).toBeVisible();
+	// 新しく作るマイルストーンのリリース予定日を入れる（CSV に日付はない）
+	await expect(page.getByTestId('issue-import-milestones')).toContainText('v1.0');
+	const releaseDate = page.getByLabel('v1.0 のリリース予定日');
+	await releaseDate.fill('2026-12-15');
+	// 書き方を切り替えて計画を作り直しても、入れた日付は残る。
+	// 作り直している間は選択が無効になるので、有効に戻るのを待ってから見る
+	const notation = page.getByLabel('本文とコメントの書き方');
+	const notationBefore = await notation.inputValue();
+	await notation.selectOption(notationBefore === 'markdown' ? 'backlog' : 'markdown');
+	await expect(notation).toBeEnabled();
+	await expect(releaseDate).toHaveValue('2026-12-15');
+	await notation.selectOption(notationBefore);
+	await expect(notation).toBeEnabled();
+	await expect(releaseDate).toHaveValue('2026-12-15');
+	await page.getByRole('button', { name: '取り込む（6 件）' }).click();
+	const imported = page.getByTestId('issue-import-result');
+	await expect(imported).toContainText(
+		'課題 6 件（#1〜#6）とコメント 5 件を取り込みました。取り込まなかった行 1 件'
+	);
+	// 同じ画面のステータス・カテゴリーの一覧にも、作ったものがすぐ出る
+	const settingsCard = (title: string) =>
+		page.locator('.card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+	await expect(settingsCard('ステータス')).toContainText('保留');
+	await expect(settingsCard('カテゴリー')).toContainText('確定度 60%');
+	await expect(settingsCard('マイルストーン')).toContainText('2026/12/15 リリース');
+	await imported.getByRole('link', { name: '課題一覧を見る' }).click();
+	await expect(page).toHaveURL(/\/projects\/DEMO$/);
+	await expect(page.getByRole('link', { name: 'ログイン API', exact: true })).toBeVisible();
+	await page.goto('/projects/DEMO/issues/2');
+	await expect(page.getByText('Backlog から移行: DEMO-2')).toBeVisible();
+	await expect(page.getByText('担当者（Backlog）: 山田 太郎')).toBeVisible();
+	await expect(page.getByText('（Backlog: 架空商事 小林）')).toBeVisible();
+	// 不明なユーザーはユーザー一覧に出ない
+	await page.goto('/admin/users');
+	await expect(page.getByRole('heading', { name: 'ユーザー一覧' })).toBeVisible();
+	await expect(page.getByText('不明なユーザー')).toHaveCount(0);
+	// 同じ CSV は二重に取り込めない
+	await page.goto('/projects/DEMO/settings');
+	await page.getByLabel('課題 CSV').setInputFiles('src/lib/testdata/backlog/issues.csv');
+	await expect(page.getByText('既に取り込んだ課題があります')).toBeVisible();
+	await expect(page.getByRole('button', { name: '取り込む（6 件）' })).toBeDisabled();
+	// Backlog 記法の本文・コメントは見つけて、Markdown に変換して取り込む
+	await page.getByLabel('課題 CSV').setInputFiles('src/lib/testdata/backlog/issues-notation.csv');
+	await expect(page.getByTestId('issue-import-notation')).toContainText(
+		'Markdown に変換して取り込みます: NOTE-1'
+	);
+	await expect(page.getByLabel('本文とコメントの書き方')).toHaveValue('backlog');
+	await page.getByRole('button', { name: '取り込む（1 件）' }).click();
+	await expect(page.getByTestId('issue-import-result')).toContainText('課題 1 件（#7）');
+	await page.goto('/projects/DEMO/issues/7');
+	await expect(page.getByRole('heading', { name: '手順', level: 2 })).toBeVisible();
+	await expect(page.locator('.markdown strong', { hasText: '重要' })).toBeVisible();
+	await expect(page.locator('.markdown del', { hasText: '古い案' })).toBeVisible();
+	await expect(page.locator('.markdown pre')).toContainText("x = ''y''");
+});
+
+test('管理者が課題一覧・ボードを絞り込み、並べ替える', async ({ page, newPage }) => {
+	// 準備: カテゴリー 2 つ・マイルストーン v1.0・メンバー（担当者の候補）を用意する。LIST-2「ログインできない」に
+	// すべてと日付を入れて管理者を担当にし、進行中にする。LIST-1 は日付なし（開始日で並べると末尾）
+	await login(page, ADMIN);
+	await createProject(page, 'LIST', '若竹システム');
+	await addCategories(page, 'LIST', ['フロントエンド', 'バックエンド']);
+	await addMilestone(page, 'LIST');
+	await acceptInvite(
+		await newPage(),
+		await invite(page, 'filter@example.com', 'member', '若竹システム'),
+		'絞込 花子'
+	);
+	await createIssue(page, 'LIST', 'ドキュメント更新');
+	await createIssue(page, 'LIST', 'ログインできない', { start: jstDay(0), due: jstDay(2) });
+	await page.locator('summary', { has: page.locator('#issue-category-page-value') }).click();
+	await page.getByRole('checkbox', { name: 'フロントエンド' }).check();
+	await page.getByRole('checkbox', { name: 'バックエンド' }).check();
+	await page.keyboard.press('Escape');
+	await page.locator('summary', { has: page.locator('#issue-assignee-page-value') }).click();
+	await page.getByRole('checkbox', { name: '管理者', exact: true }).check();
+	await page.keyboard.press('Escape');
+	await page.getByLabel('マイルストーン').selectOption({ label: 'v1.0（11/30 リリース）' });
+	await page.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await page.getByRole('button', { name: '保存' }).click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+
+	await page.goto('/projects/LIST');
 	const issueRow = page.getByRole('row', { name: /ログインできない/ });
 	// 付いているカテゴリーはすべて出る
 	await expect(issueRow.getByText('フロントエンド')).toBeVisible();
@@ -1250,7 +1115,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await page.getByLabel('キーワード').fill('存在しない課題');
 	await page.getByLabel('キーワード').press('Enter');
 	await expect(page.getByText('条件に一致する課題はありません')).toBeVisible();
-	await page.getByLabel('キーワード').fill('acme-1');
+	await page.getByLabel('キーワード').fill('list-2');
 	await page.getByLabel('キーワード').press('Enter');
 	await expect(issueRow).toBeVisible();
 	// 絞り込みの複数選択（MultiSelect）を開いて選ぶ。選ぶたびに絞り込み直す
@@ -1271,7 +1136,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(issueRow).toBeVisible();
 
 	// 一覧を開いたときは「完了以外」で絞る。「すべて」を選ぶと URL に残り、「完了以外」は外れる
-	await page.goto('/projects/ACME');
+	await page.goto('/projects/LIST');
 	const statusChip = (name: string) => page.getByRole('checkbox', { name, exact: true });
 	await expect(statusChip('完了以外')).toBeChecked();
 	await page.locator('label.status-chip', { hasText: 'すべて' }).click();
@@ -1295,9 +1160,9 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await meButton.click();
 	await expect(page).toHaveURL((url) => !url.searchParams.has('assignee'));
 	await expect(meButton).toHaveAttribute('aria-pressed', 'false');
-	// 担当者は複数選べる（顧客 太郎は 9 で無効化したので候補にいない。ACME-1 の担当は顧客 太郎だけ）
+	// 担当者は複数選べる（ログインできない の担当は管理者だけ）
 	await filterMenu('assignee').click();
-	await page.getByRole('checkbox', { name: '開発 花子' }).check();
+	await page.getByRole('checkbox', { name: '絞込 花子' }).check();
 	await page.getByRole('checkbox', { name: '未割当' }).check();
 	await expect(page).toHaveURL((url) => url.searchParams.getAll('assignee').length === 2);
 	await expect(issueRow).toBeHidden();
@@ -1307,7 +1172,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(meButton).toHaveAttribute('aria-pressed', 'true');
 
 	// 登録者と期限日は「詳細な条件」にしまってあり、絞っている間は開いて出る
-	await page.goto('/projects/ACME');
+	await page.goto('/projects/LIST');
 	const details = page.locator('details.filter-details');
 	await expect(details).not.toHaveAttribute('open');
 	await details.locator(':scope > summary').click();
@@ -1348,7 +1213,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	expect(new URL(page.url()).searchParams.has('dueFrom')).toBe(false);
 	// 欄を離れると絞り込む。読み込みが終わるまでに隣の欄へ移って打ち始めても、読み込みが終わったときに
 	// その欄からフォーカスが外れない（外れると、打ちかけの値で絞り込んでしまう）
-	const restoreList = await slowDown(page, /\/projects\/ACME\/__data\.json/, 500);
+	const restoreList = await slowDown(page, /\/projects\/LIST\/__data\.json/, 500);
 	await details.getByLabel('期限日の開始').blur();
 	await typeDigits('期限日の終了', ['0002-12-31', '0020-12-31']);
 	await expect(page).toHaveURL(/[?&]dueFrom=2026-01-01(&|$)/);
@@ -1380,7 +1245,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	);
 
 	// 列見出しで並べ替える。開始日が空の課題は末尾。並べ替えと絞り込みは、どちらを変えても他方が残る
-	await page.goto('/projects/ACME');
+	await page.goto('/projects/LIST');
 	const sortHeader = (name: string) => page.getByRole('columnheader', { name, exact: true });
 	const sortLink = (name: string) => page.getByRole('link', { name, exact: true });
 	await expect(sortHeader('キー')).toHaveAttribute('aria-sort', 'descending');
@@ -1398,44 +1263,64 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 		.evaluateAll((rows) =>
 			rows.slice(1).map((r) => r.querySelectorAll('[role="cell"]')[6].textContent!.trim())
 		);
+	expect(startCells).toHaveLength(2);
 	expect(startCells[0]).not.toBe('—');
-	const firstBlank = startCells.indexOf('—');
-	if (firstBlank !== -1) expect(new Set(startCells.slice(firstBlank))).toEqual(new Set(['—']));
+	expect(startCells[1]).toBe('—');
 	await sortLink('開始日').click();
 	await expect(page).toHaveURL(/\?sort=start&order=desc$/);
 	await expect(sortHeader('開始日')).toHaveAttribute('aria-sort', 'descending');
-	await page.getByLabel('キーワード').fill('acme-1');
+	await page.getByLabel('キーワード').fill('list-2');
 	await page.getByLabel('キーワード').press('Enter');
 	await expect(page).toHaveURL(
-		(url) => url.searchParams.get('q') === 'acme-1' && url.search.endsWith('&sort=start&order=desc')
+		(url) => url.searchParams.get('q') === 'list-2' && url.search.endsWith('&sort=start&order=desc')
 	);
 	await expect(issueRow).toBeVisible();
 	await sortLink('更新日').click();
 	await expect(page).toHaveURL(
 		(url) =>
-			url.searchParams.get('q') === 'acme-1' && url.search.endsWith('&sort=updated&order=desc')
+			url.searchParams.get('q') === 'list-2' && url.search.endsWith('&sort=updated&order=desc')
 	);
 	await expect(sortHeader('更新日')).toHaveAttribute('aria-sort', 'descending');
 	await expect(issueRow).toBeVisible();
 	// キーの降順（既定の並び）に戻すと、URL から並びが消える
 	await sortLink('キー').click();
 	await expect(page).toHaveURL(
-		(url) => url.searchParams.get('q') === 'acme-1' && !/sort=|order=/.test(url.search)
+		(url) => url.searchParams.get('q') === 'list-2' && !/sort=|order=/.test(url.search)
 	);
 	await expect(sortHeader('キー')).toHaveAttribute('aria-sort', 'descending');
 
-	await page.goto('/projects/ACME/board');
+	await page.goto('/projects/LIST/board');
 	await page.getByLabel('マイルストーン').selectOption({ label: '未設定' });
 	await expect(page).toHaveURL(/milestone=none/);
-	await expect(page.getByTestId('card-1')).toBeHidden();
+	await expect(page.getByTestId('card-2')).toBeHidden();
 	await page.getByLabel('マイルストーン').selectOption({ label: 'v1.0（11/30 リリース）' });
-	await expect(page.getByTestId('column-in_progress').getByTestId('card-1')).toBeVisible();
+	await expect(page.getByTestId('column-in_progress').getByTestId('card-2')).toBeVisible();
+});
 
-	// 10a. 管理者が「設定」で CSV 出力を管理者のみにすると、メンバーの課題一覧からボタンが消え、戻すとまた出る
-	const memberPage = await browser.newPage({ baseURL });
-	await watchProblems(memberPage.context(), problems);
-	await login(memberPage, 'member@example.com');
-	await memberPage.goto('/projects/ACME');
+test('CSV 出力・API キーを使えるロールを設定で変え、課題一覧を CSV に出力する', async ({
+	page,
+	newPage
+}) => {
+	// 準備: 課題（コメントあり）と、課題一覧を開いたメンバー
+	await login(page, ADMIN);
+	await createProject(page, 'CSV', '楓システム');
+	await createIssue(page, 'CSV', 'ログインできない');
+	await expect(page.getByRole('textbox', { name: 'コメントを追加' })).toHaveAttribute(
+		'contenteditable',
+		'true'
+	);
+	await page.getByRole('textbox', { name: 'コメントを追加' }).fill('出力するコメント');
+	await page.getByRole('button', { name: 'コメントする' }).click();
+	await expect(page.locator('.markdown').getByText('出力するコメント')).toBeVisible();
+	const memberPage = await newPage();
+	await acceptInvite(
+		memberPage,
+		await invite(page, 'csv-member@example.com', 'member', '楓システム'),
+		'出力 花子'
+	);
+
+	// 1. 管理者が「設定」で CSV 出力を管理者のみにすると、メンバーの課題一覧からボタンが消え、戻すとまた出る
+	await memberPage.goto('/projects/CSV');
 	await expect(memberPage.getByRole('button', { name: 'CSV 出力' })).toBeVisible();
 	const exportSelect = page.getByLabel('課題一覧の CSV 出力');
 	// 前の保存のトースト（「保存しました」）が残っていても先へ進まないよう、保存の応答を待つ
@@ -1496,10 +1381,9 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await memberPage.reload();
 	await expect(createKey).toBeVisible();
 	await expect(memberPage.getByRole('note')).toHaveCount(0);
-	await memberPage.close();
 
-	// 10b. 管理者が課題一覧を CSV に出力する（Backlog の課題 CSV と同じ列。既定は Shift_JIS、UTF-8 は BOM 付き）
-	await page.goto('/projects/ACME?status=all');
+	// 2. 管理者が課題一覧を CSV に出力する（Backlog の課題 CSV と同じ列。既定は Shift_JIS、UTF-8 は BOM 付き）
+	await page.goto('/projects/CSV?status=all');
 	const exportButton = page.getByRole('button', { name: 'CSV 出力' });
 	const exportDialog = page.getByRole('dialog', { name: 'CSV 出力' });
 	await exportButton.click();
@@ -1507,11 +1391,11 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	const sjisDownload = page.waitForEvent('download');
 	await exportDialog.getByRole('button', { name: '出力', exact: true }).click();
 	const sjis = await sjisDownload;
-	expect(sjis.suggestedFilename()).toMatch(/^ACME-issues-\d{8}\.csv$/);
+	expect(sjis.suggestedFilename()).toMatch(/^CSV-issues-\d{8}\.csv$/);
 	const sjisText = new TextDecoder('shift_jis').decode(await readFile(await sjis.path()));
 	expect(sjisText.startsWith('"ID","プロジェクトID","プロジェクト名","キーID","キー",')).toBe(true);
 	expect(sjisText).toContain('"コメント1"');
-	expect(sjisText).toContain('"ACME-1"');
+	expect(sjisText).toContain('"CSV-1"');
 	expect(sjisText).toContain('"ログインできない"');
 	await expect(exportDialog).toBeHidden();
 	await exportButton.click();
@@ -1521,55 +1405,12 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	const utf8 = await readFile(await (await utf8Download).path());
 	expect([...utf8.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
 	expect(utf8.toString('utf8')).toContain('"ログインできない"');
+});
 
-	// 11. 管理者がカテゴリー名を変更し、マイルストーンを完了にする
-	await page.goto('/projects/ACME/settings');
-	await page.locator('summary', { hasText: 'フロントエンド' }).click();
-	await page.getByLabel('フロントエンド の名称').fill('UI');
-	await page
-		.locator('form', { has: page.getByLabel('フロントエンド の名称') })
-		.getByRole('button', { name: '保存' })
-		.click();
-	await expect(page.locator('summary', { hasText: 'UI' })).toBeVisible();
-	await page
-		.getByRole('listitem')
-		.filter({ hasText: 'v1.0' })
-		.getByRole('button', { name: '完了にする' })
-		.click();
-	await expect(
-		page
-			.getByRole('listitem')
-			.filter({ hasText: 'v1.0' })
-			.getByText(/^完了 · /)
-	).toBeVisible();
-
-	// 完了したマイルストーンは起票時の選択肢に出ない
-	await page.goto('/projects/ACME/issues/new');
-	await expect(
-		page.getByLabel('マイルストーン').locator('option', { hasText: 'v1.0' })
-	).toHaveCount(0);
-
-	// 11b. 管理者が課題から子課題を起票し、親子が相互に表示される
-	await page.goto('/projects/ACME/issues/1');
-	await page.getByRole('link', { name: '子課題を追加' }).click();
-	await expect(page.getByLabel('親課題')).toHaveValue('1');
-	await page.getByLabel('タイトル').fill('ログイン画面の文言修正');
-	// 二度押ししても 1 件だけ起票する（下の「0 / 1 完了」で確かめる）
-	await page.getByRole('button', { name: '起票する' }).first().dblclick();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/\d+$/);
-	await expect(page.getByRole('link', { name: /ACME-1/ })).toBeVisible();
-	// 子課題から親課題へ移る。取得が遅くても、待つ間は読み込み中のバーが見える
-	await page.reload();
-	await expectProgressWhileIssueLoads(page, () =>
-		page.getByRole('link', { name: /ACME-1/ }).click()
-	);
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/1$/);
-	const children = page.getByRole('region', { name: '子課題' });
-	await expect(children.getByRole('link', { name: 'ログイン画面の文言修正' })).toBeVisible();
-	await expect(children.getByText('0 / 1 完了')).toBeVisible();
-
-	// 11-2. 管理者がカスタム属性を作り、課題に入れる
-	await page.goto('/projects/ACME/settings');
+test('カスタム属性を作り、課題に入れる', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'FIELDS', '柊システム');
+	await page.goto('/projects/FIELDS/settings');
 	const addField = page.locator('form[action="?/addCustomField"]');
 	await addField.locator('#cf-name').fill('重要度');
 	await addField.getByLabel('形式').selectOption({ label: '単一リスト' });
@@ -1588,13 +1429,13 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByRole('list', { name: 'カスタム属性の一覧' })).toContainText('確認項目');
 
 	// 必須の属性が空のままでは起票できない
-	await page.goto('/projects/ACME/issues/new');
+	await page.goto('/projects/FIELDS/issues/new');
 	await page.getByLabel('タイトル').fill('カスタム属性の確認');
 	await page.getByRole('button', { name: '起票する' }).first().click();
 	await expect(page.getByText('「重要度」を入力してください')).toBeVisible();
 	await page.getByLabel('重要度').selectOption({ label: '高' });
 	await page.getByRole('button', { name: '起票する' }).first().click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/\d+$/);
+	await expect(page).toHaveURL(/\/projects\/FIELDS\/issues\/\d+$/);
 	// URL は課題の画面が出る前に変わる。起票画面に残った欄を操作しないよう、課題の見出しを待つ
 	await expect(page.getByRole('heading', { name: 'カスタム属性の確認' })).toBeVisible();
 	const customIssueUrl = page.url();
@@ -1624,7 +1465,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByRole('checkbox', { name: '印刷' })).not.toBeChecked();
 
 	// 設定画面で選択肢を足して保存し、そのまま（再読み込みせず）「高」を「最優先」に変えても、課題の値は同じ選択肢のまま
-	await page.goto('/projects/ACME/settings');
+	await page.goto('/projects/FIELDS/settings');
 	const fieldList = page.getByRole('list', { name: 'カスタム属性の一覧' });
 	const importance = fieldList.getByRole('listitem').filter({ hasText: '重要度' });
 	await importance.locator('summary').click();
@@ -1641,7 +1482,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByLabel('重要度').locator('option:checked')).toHaveText('最優先');
 
 	// 種別を変えると、元の種別だけの属性の値は隠れるだけで消えず、変えた保存はエラーにならない
-	await page.goto('/projects/ACME/settings');
+	await page.goto('/projects/FIELDS/settings');
 	await page.locator('#cf-name').fill('バグ専用');
 	await page.getByRole('checkbox', { name: 'バグ', exact: true }).first().check();
 	await page
@@ -1672,8 +1513,8 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await page.reload();
 	await expect(page.getByLabel('種別').locator('option:checked')).toHaveText('タスク');
 
-	// 後の手順に影響しないよう、属性を消す
-	await page.goto('/projects/ACME/settings');
+	// 属性は消せる
+	await page.goto('/projects/FIELDS/settings');
 	for (const name of ['重要度', '確認項目', 'バグ専用']) {
 		await fieldList
 			.getByRole('listitem')
@@ -1686,8 +1527,19 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 			.click();
 		await expect(fieldList.getByRole('listitem').filter({ hasText: name })).toHaveCount(0);
 	}
+});
 
-	// 12. 個人設定の Slack 通知（E2E 環境はトークン未設定）
+test('Slack 通知の設定と、閲覧者は見るだけで何も書き込めない', async ({
+	page,
+	browser,
+	baseURL,
+	newPage
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'VIEWER', '椿システム');
+	await createIssue(page, 'VIEWER', 'ログインできない');
+
+	// 1. 個人設定の Slack 通知（E2E 環境はトークン未設定）
 	await page.goto('/account');
 	await expect(
 		page.getByText('と同じメールアドレスの Slack アカウントに、DM で通知が届きます')
@@ -1695,8 +1547,8 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByRole('switch', { name: 'Slack 通知' })).toBeDisabled();
 	await expect(page.getByText('Slack 連携は未設定です（管理者に連絡してください）')).toBeVisible();
 
-	// 12b. 閲覧者（公開デモの共用アカウント向け）。見るだけで、何も書き込めない
-	await page.goto('/projects/ACME/settings');
+	// 2. 閲覧者（公開デモの共用アカウント向け）。見るだけで、何も書き込めない
+	await page.goto('/projects/VIEWER/settings');
 	await page.getByLabel('メールアドレス', { exact: true }).fill('viewer@example.com');
 	const guestRole = page.getByLabel('ロール', { exact: true });
 	await expect(guestRole.locator('option')).toHaveText(['閲覧者', 'ゲスト']);
@@ -1704,16 +1556,15 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await guestRole.selectOption('viewer');
 	await page.getByRole('button', { name: '招待する' }).click();
 	const viewerUrl = await page.getByLabel('招待リンク').inputValue();
-	const viewerPage = await browser.newPage({ baseURL });
-	await watchProblems(viewerPage.context(), problems);
+	const viewerPage = await newPage();
 	await acceptInvite(viewerPage, viewerUrl, '閲覧 花子');
 	// 一覧・課題は見られるが、起票・コメント・子課題の追加・属性の変更の入口がない
-	await viewerPage.goto('/projects/ACME');
+	await viewerPage.goto('/projects/VIEWER');
 	await expect(viewerPage.getByRole('row', { name: /ログインできない/ })).toBeVisible();
 	await expect(viewerPage.getByRole('link', { name: '新規課題' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('button', { name: 'CSV 出力' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('button', { name: 'まとめて操作' })).toHaveCount(0);
-	await viewerPage.goto('/projects/ACME/issues/1');
+	await viewerPage.goto('/projects/VIEWER/issues/1');
 	await expect(viewerPage.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
 	await expect(viewerPage.getByRole('textbox', { name: 'コメントを追加' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('link', { name: '子課題を追加' })).toHaveCount(0);
@@ -1721,7 +1572,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(viewerPage.getByLabel('ステータス')).toBeDisabled();
 	await expect(viewerPage.getByRole('button', { name: 'ウォッチする' })).toBeDisabled();
 	// URL を直接開いても起票画面は出ない。直接開いた応答はいつも静的な枠（200）なので、描いた画面で確かめる
-	await viewerPage.goto('/projects/ACME/issues/new');
+	await viewerPage.goto('/projects/VIEWER/issues/new');
 	await expect(viewerPage.getByRole('heading', { name: '404' })).toBeVisible();
 	await expect(viewerPage.getByLabel('タイトル')).toHaveCount(0);
 	// アカウント設定も変えられない（共用のパスワードを変えて他の人を締め出させない）
@@ -1754,7 +1605,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	// 共用アカウントのセッション一覧（他の利用者の IP）も見せない
 	expect((await viewerPage.request.get('/api/auth/list-sessions')).status()).toBe(404);
 	// 画面に出ない書き込みを直接送っても拒否する
-	const viewerUpload = await viewerPage.request.post('/projects/ACME/attachments', {
+	const viewerUpload = await viewerPage.request.post('/projects/VIEWER/attachments', {
 		headers: { ...origin, Accept: 'application/json' },
 		multipart: { file: { name: 'a.png', mimeType: 'image/png', buffer: PNG } }
 	});
@@ -1762,7 +1613,6 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	// ログアウト後に古い Cookie（5 分のキャッシュ）を使い回しても、表示名を変えられない
 	const staleCookies = await viewerPage.context().cookies();
 	await logout(viewerPage);
-	await viewerPage.close();
 	const stale = await browser.newContext({ baseURL });
 	await stale.addCookies(staleCookies);
 	const renamed = await stale.request.post('/api/auth/update-user', {
@@ -1772,19 +1622,319 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	expect(renamed.status()).toBe(404);
 	await stale.close();
 	// パスワードは変わっていない
-	const viewerAgain = await browser.newPage({ baseURL });
-	await watchProblems(viewerAgain.context(), problems);
-	await login(viewerAgain, 'viewer@example.com');
-	await viewerAgain.close();
+	await login(await newPage(), 'viewer@example.com');
 	// 閲覧者も担当者の候補（絞り込みの選択肢）に出る
-	await page.goto('/projects/ACME');
+	await page.goto('/projects/VIEWER');
 	await page.locator('summary[aria-labelledby^="filter-assignee-"]').click();
 	await expect(page.getByRole('checkbox', { name: '閲覧 花子' })).toHaveCount(1);
+});
 
-	// 13. 見たまま編集で開いて中身を変えずに保存しても、本文の Markdown は 1 文字も変わらない
+test('API キーで REST API を呼び、課題一覧のまとめて操作で 30 件を完了にする', async ({
+	page,
+	playwright,
+	baseURL
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'BULK', '欅システム');
+
+	// 1. /account で API キーを作成・無効化できる（管理者・メンバー・ゲスト。閲覧者には欄が出ない）
+	await page.goto('/account');
+	const apiKeyCard = page.locator('.card', {
+		has: page.getByRole('heading', { name: 'API キー' })
+	});
+	await apiKeyCard.getByLabel('名前').fill('e2e');
+	await apiKeyCard.getByRole('button', { name: '作成' }).click();
+	const tokenBox = page.getByTestId('api-key-token');
+	await expect(tokenBox).toHaveValue(/^pm_/);
+	await expect(apiKeyCard).toContainText('この画面を離れると二度と表示されません');
+	// 作成したキーで /api/v1 を呼べる（Cookie は使わず Bearer のみ）
+	const request = await playwright.request.newContext({ baseURL });
+	const apiToken = await tokenBox.inputValue();
+	const bearer = { Authorization: `Bearer ${apiToken}` };
+	const meRes = await request.get('/api/v1/me', { headers: bearer });
+	expect(meRes.status()).toBe(200);
+	expect(await meRes.json()).toMatchObject({ role: 'admin' });
+	const projectRes = await request.get('/api/v1/projects/BULK', { headers: bearer });
+	expect(projectRes.status()).toBe(200);
+	expect((await projectRes.json()).key).toBe('BULK');
+	expect((await request.get('/api/v1/me')).status()).toBe(401);
+	// ログイン済みの Cookie セッションでは API を呼べない
+	expect((await page.request.get('/api/v1/me')).status()).toBe(401);
+	// 2 の準備: 「まとめて」の課題を 30 件（一覧の 2 ページ分）
+	const bulkCreated = await request.post('/api/v1/projects/BULK/issues/bulk', {
+		headers: bearer,
+		data: { items: Array.from({ length: 30 }, (_, i) => ({ title: `まとめて ${i + 1}` })) }
+	});
+	expect(bulkCreated.status()).toBe(201);
+	const bulkNumbers: number[] = (await bulkCreated.json()).numbers;
+	await request.dispose();
+	const keyList = apiKeyCard.getByRole('list', { name: 'API キー一覧' });
+	await expect(keyList).toContainText('e2e');
+	await expect(keyList).toContainText('未使用');
+	await page.reload();
+	await expect(page.getByTestId('api-key-token')).toHaveCount(0);
+	await expect(keyList).toContainText('e2e');
+	await page.getByRole('button', { name: 'e2e を無効化' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: '無効化する' }).click();
+	await expect(page.getByText('API キーを無効化しました')).toBeVisible();
+	await expect(keyList).toHaveCount(0);
+
+	// 2. 課題一覧のまとめて操作: 条件に一致する 30 件（2 ページ）を選び、まとめて完了にしてコメントを付ける
+	await page.goto('/projects/BULK?status=all&q=まとめて');
+	await page.getByRole('button', { name: 'まとめて操作' }).click();
+	await page.getByRole('checkbox', { name: 'このページの課題をすべて選択' }).check();
+	await expect(page.getByText('25 件を選択中')).toBeVisible();
+	await page.getByRole('button', { name: '条件に一致する 30 件すべてを選ぶ' }).click();
+	await expect(page.getByText('30 件を選択中')).toBeVisible();
+	await page.getByRole('link', { name: '2 ページ目' }).click();
+	await expect(page).toHaveURL(/page=2/);
+	await expect(page.getByText('30 件を選択中')).toBeVisible();
+	await page.getByRole('button', { name: '選択中の課題を編集' }).click();
+	const bulkDialog = page.getByRole('dialog', { name: '30 件の課題を編集' });
+	await bulkDialog.getByLabel('ステータス').selectOption({ label: '完了' });
+	// 完了理由を外す選択肢は、課題の画面と同じ「未設定」
+	await expect(bulkDialog.getByLabel('完了理由').locator('option').nth(1)).toHaveText('未設定');
+	await bulkDialog.getByLabel('完了理由').selectOption({ label: '対応済み' });
+	await bulkDialog.getByLabel('コメント').fill('まとめて完了にしました');
+	await bulkDialog.getByRole('button', { name: '変更する' }).click();
+	await expect(bulkDialog).toContainText('30 件を変更しました');
+	// 右上の × も「閉じる」なので、下のボタンを押す
+	await bulkDialog.getByRole('button', { name: '閉じる', exact: true }).last().click();
+	await expect(page.getByText('30 件を選択中')).toHaveCount(0);
+	await page.goto(`/projects/BULK/issues/${bulkNumbers[0]}`);
+	await expect(page.getByText('まとめて完了にしました')).toBeVisible();
+	await expect(page.getByLabel('ステータス')).toHaveValue('done');
+});
+
+test('カテゴリー名の変更・マイルストーンの完了と、子課題の起票', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'MILESTONE', '楠システム');
+	await addCategories(page, 'MILESTONE', ['フロントエンド']);
+	await addMilestone(page, 'MILESTONE');
+	await createIssue(page, 'MILESTONE', 'ログインできない');
+
+	// 1. 管理者がカテゴリー名を変更し、マイルストーンを完了にする
+	await page.goto('/projects/MILESTONE/settings');
+	await page.locator('summary', { hasText: 'フロントエンド' }).click();
+	await page.getByLabel('フロントエンド の名称').fill('UI');
+	await page
+		.locator('form', { has: page.getByLabel('フロントエンド の名称') })
+		.getByRole('button', { name: '保存' })
+		.click();
+	await expect(page.locator('summary', { hasText: 'UI' })).toBeVisible();
+	await page
+		.getByRole('listitem')
+		.filter({ hasText: 'v1.0' })
+		.getByRole('button', { name: '完了にする' })
+		.click();
+	await expect(
+		page
+			.getByRole('listitem')
+			.filter({ hasText: 'v1.0' })
+			.getByText(/^完了 · /)
+	).toBeVisible();
+
+	// 完了したマイルストーンは起票時の選択肢に出ない
+	await page.goto('/projects/MILESTONE/issues/new');
+	await expect(
+		page.getByLabel('マイルストーン').locator('option', { hasText: 'v1.0' })
+	).toHaveCount(0);
+
+	// 2. 管理者が課題から子課題を起票し、親子が相互に表示される
+	await page.goto('/projects/MILESTONE/issues/1');
+	await page.getByRole('link', { name: '子課題を追加' }).click();
+	await expect(page.getByLabel('親課題')).toHaveValue('1');
+	await page.getByLabel('タイトル').fill('ログイン画面の文言修正');
+	// 二度押ししても 1 件だけ起票する（下の「0 / 1 完了」で確かめる）
+	await page.getByRole('button', { name: '起票する' }).first().dblclick();
+	await expect(page).toHaveURL(/\/projects\/MILESTONE\/issues\/\d+$/);
+	await expect(page.getByRole('link', { name: /MILESTONE-1/ })).toBeVisible();
+	// 子課題から親課題へ移る。取得が遅くても、待つ間は読み込み中のバーが見える
+	await page.reload();
+	await expectProgressWhileIssueLoads(page, () =>
+		page.getByRole('link', { name: /MILESTONE-1/ }).click()
+	);
+	await expect(page).toHaveURL(/\/projects\/MILESTONE\/issues\/1$/);
+	const children = page.getByRole('region', { name: '子課題' });
+	await expect(children.getByRole('link', { name: 'ログイン画面の文言修正' })).toBeVisible();
+	await expect(children.getByText('0 / 1 完了')).toBeVisible();
+});
+
+test('パスワードの変更・再設定と、現在のパスワードを間違え続けたときのロック', async ({
+	page,
+	newPage
+}) => {
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'PASSWORD', '桐システム');
+	await acceptInvite(
+		page,
+		await invite(admin, 'password@example.com', 'member', '桐システム'),
+		'変更 花子'
+	);
+
+	await page.goto('/account');
+	await expect(page.getByRole('heading', { name: 'パスワード変更' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible();
+
+	// 1. パスワードを変更すると、新しいパスワードでログインできる
+	await page.getByLabel('現在のパスワード').fill(PW);
+	await page.getByLabel('新しいパスワード').fill('changed-password-1');
+	await page
+		.locator('form', { has: page.getByRole('heading', { name: 'パスワード変更' }) })
+		.getByRole('button', { name: '保存' })
+		.click();
+	await expect(page.getByText('パスワードを変更しました')).toBeVisible();
+	await logout(page);
+	await login(page, 'password@example.com', 'changed-password-1');
+
+	// 2. パスワード再設定のメールのリンクから、新しいパスワードにできる
+	await logout(page);
+	await page.goto('/forgot-password');
+	await page.getByLabel('メールアドレス').fill('password@example.com');
+	await page.getByRole('button', { name: '再設定メールを送信' }).click();
+	await expect(page.getByText('再設定用のリンクを送信しました')).toBeVisible();
+	await page.goto(`/reset-password?token=${latestResetToken('password@example.com')}`);
+	await expect(page.getByLabel('メールアドレス')).toHaveValue('password@example.com');
+	await page.getByLabel('パスワード', { exact: true }).fill('reset-password-1');
+	await page.getByRole('button', { name: 'パスワードを再設定' }).click();
+	await expect(page).toHaveURL(/\/login$/);
+	await login(page, 'password@example.com', 'reset-password-1');
+	// 不正なトークンのリンクは、無効だとわかる表示になる
+	await logout(page);
+	await page.goto('/reset-password?token=invalid');
+	await expect(page.getByText('リンクが無効か期限切れです')).toBeVisible();
+	await login(page, 'password@example.com', 'reset-password-1');
+
+	// 3. パスワード変更で現在のパスワードを 5 回間違えると、しばらく試せない（盗んだセッションでの総当たり対策）
+	const changeWith = (currentPasswordKey: string) =>
+		page.request.post('/account?/changePassword', {
+			headers: { Origin: ORIGIN },
+			form: { currentPasswordKey, newPasswordKey: 'b'.repeat(64) }
+		});
+	for (let i = 0; i < 4; i++) {
+		const wrong = await changeWith('a'.repeat(64));
+		expect(wrong.status()).toBe(400);
+		expect(await wrong.text()).toContain('現在のパスワードが違います');
+	}
+	// 5 回目の間違いで、ロックしたことと解けるまでの時間を伝える。ロック中は正しくても試せない
+	for (let i = 0; i < 2; i++) {
+		const locked = await changeWith('a'.repeat(64));
+		expect(locked.status()).toBe(429);
+		expect(await locked.text()).toMatch(
+			/現在のパスワードを5回間違えたため、パスワードの変更を一時的にロックしています。\d+分後に/
+		);
+	}
+});
+
+test('管理者がゲストを無効化すると、開いたままの画面からも書き込めない', async ({
+	page,
+	newPage
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'DISABLE', '白樺システム');
+	await createIssue(page, 'DISABLE', 'ログインできない');
+	const guestUrl = await invite(page, 'disabled@example.com', 'guest', '白樺システム');
+	// 無効化の前から開いていたゲストの画面（別のセッション）で、無効化の後に書き込ませない
+	const guestPage = await newPage();
+	await acceptInvite(guestPage, guestUrl, '無効 太郎');
+	await guestPage.goto('/projects/DISABLE/issues/1');
+	await page.goto('/admin/users');
+	const row = page.getByRole('row', { name: /無効 太郎/ });
+	await row.getByRole('button', { name: '無効化' }).click();
+	const disableDialog = page.getByRole('alertdialog', { name: 'ユーザーの無効化' });
+	await expect(disableDialog).toBeVisible();
+	// ×で閉じられる
+	await disableDialog.getByRole('button', { name: '閉じる' }).click();
+	await expect(disableDialog).toBeHidden();
+	await row.getByRole('button', { name: '無効化' }).click();
+	await disableDialog.getByRole('button', { name: '無効化する' }).click();
+	await expect(disableDialog).toBeHidden();
+	await expect(row.getByText('無効', { exact: true })).toBeVisible();
+	await expect(row.getByRole('button', { name: '有効化' })).toBeVisible();
+	// ログイン状態のキャッシュ（Cookie）が残っていても、書き込みはログイン画面に戻される
+	await guestPage.getByRole('textbox', { name: 'コメントを追加' }).fill('無効化の後のコメント');
+	await guestPage.getByRole('button', { name: 'コメントする' }).click();
+	await expect(guestPage).toHaveURL(/\/login/);
+	await page.goto('/projects/DISABLE/issues/1');
+	await expect(page.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
+	await expect(page.getByText('無効化の後のコメント')).toHaveCount(0);
+	// 担当者の候補にも出ない
+	await page.goto('/projects/DISABLE');
+	await page.locator('summary[aria-labelledby^="filter-assignee-"]').click();
+	await expect(page.getByRole('checkbox', { name: '未割当' })).toBeVisible();
+	await expect(page.getByRole('checkbox', { name: '無効 太郎' })).toHaveCount(0);
+});
+
+test('別のタブでログアウトした後や、ブックマークから開いたときは、ログイン画面へ移る', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'LOGOUT', '梅システム');
+	await createIssue(page, 'LOGOUT', 'ログインできない');
+	await logout(page);
+	// スクリプトなしで送られた（ブラウザで作る鍵が無い）ログインは、生のパスワードが正しくても受け付けない
+	const noKey = await page.request.post('/login', {
+		headers: { Origin: ORIGIN },
+		form: { email: ADMIN, password: PW }
+	});
+	expect(noKey.status()).toBe(400);
+	expect(await noKey.text()).toContain('パスワードを受け取れませんでした');
+	await login(page, ADMIN);
+
+	// 別のタブでログアウトした後、開いたままの画面でリンクを押すと、ログイン画面をページごと読み込み直す
+	// （ページ内の遷移のままだと、ログイン中のサイドバーが残ったり、課題の詳細が 500 になったりした）
+	async function logoutInAnotherTab() {
+		const other = await page.context().newPage();
+		await other.goto('/projects/LOGOUT');
+		await logout(other);
+		await other.close();
+	}
+	// 画面のデータ（__data.json）を読む遷移: ボード → 一覧
+	await page.goto('/projects/LOGOUT/board');
+	await logoutInAnotherTab();
+	await page.getByRole('link', { name: '一覧' }).click();
+	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FLOGOUT$/);
+	await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+	await expect(page.getByTestId('user-menu-trigger')).toBeHidden();
+	// 画面の関数（remote functions）で読む遷移: 一覧 → 課題の詳細
+	await login(page, ADMIN);
+	await page.goto('/projects/LOGOUT');
+	await logoutInAnotherTab();
+	await page.getByRole('link', { name: 'ログインできない' }).click();
+	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FLOGOUT%2Fissues%2F1$/);
+	await expect(page.getByRole('heading', { name: 'ログイン' })).toBeVisible();
+	await expect(page.getByTestId('user-menu-trigger')).toBeHidden();
+	// ログインしていない人がブックマークから開く: 読み込み直しを繰り返さず、ログイン画面に 1 回で着く。
+	// 戻るボタンでボードに戻って（またログイン画面へ飛ばされて）閉じ込められないよう、移動は replace にしている
+	await page.goto('/projects/LOGOUT/board');
+	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FLOGOUT%2Fboard$/);
+	await page.goBack();
+	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FLOGOUT%2Fissues%2F1$/);
+	// ログインすると、ブックマークした画面へ戻る
+	await page.goto('/projects/LOGOUT/board');
+	await expect(page).toHaveURL(/\/login\?redirectTo=%2Fprojects%2FLOGOUT%2Fboard$/);
+	await page.getByLabel('メールアドレス').fill(ADMIN);
+	await page.getByLabel('パスワード').fill(PW);
+	await page.getByRole('button', { name: 'ログイン' }).click();
+	await expect(page).toHaveURL(/\/projects\/LOGOUT\/board$/);
+	// ログインしていても、画面を直接開いたときの HTML は静的な枠で、Worker に来ない（CSP が _headers の
+	// frame-ancestors だけ。Worker が描いた画面なら SvelteKit の CSP になる）。データはブラウザが取って描く
+	for (const path of ['/projects/LOGOUT', '/projects/LOGOUT/issues/1', '/projects/LOGOUT/board']) {
+		const res = await page.goto(path);
+		expect(res?.headers()['content-security-policy']).toBe("frame-ancestors 'none'");
+		await expect(page.getByTestId('user-menu-trigger')).toBeVisible();
+	}
+});
+
+test('本文の Markdown の書き方を保ち、長い行は折り返す', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'MARKDOWN', '檜システム');
+
+	// 1. 見たまま編集で開いて中身を変えずに保存しても、本文の Markdown は 1 文字も変わらない
 	// 書き出すと形が変わる書き方（番号の振り直し・Setext 見出し・参照リンク）を含める
 	const rawBody = '* a\n* b\n\n1) x\n1) y\n\nSetext\n===\n\n[x][l]\n\n[l]: https://example.com';
-	await page.goto('/projects/ACME/issues/new');
+	await page.goto('/projects/MARKDOWN/issues/new');
 	await page.getByLabel('タイトル').fill('書き方を保つ');
 	const newToggle = page.getByRole('button', { name: 'Markdown ソースのまま編集' });
 	await expect(page.getByRole('textbox', { name: '本文' })).toHaveAttribute(
@@ -1820,10 +1970,10 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(rawBox).toHaveValue(rawBody);
 	await editRegion.getByRole('button', { name: 'キャンセル' }).click();
 
-	// 14. 1 行が長い本文（コードブロック・段落）は折り返し、右の欄に重ならず横スクロールも出ない
+	// 2. 1 行が長い本文（コードブロック・段落）は折り返し、右の欄に重ならず横スクロールも出ない
 	await page.setViewportSize({ width: 1280, height: 900 });
 	const long = 'x'.repeat(400);
-	await page.goto('/projects/ACME/issues/new');
+	await page.goto('/projects/MARKDOWN/issues/new');
 	await page.getByLabel('タイトル').fill('長い行');
 	await expect(page.getByRole('textbox', { name: '本文' })).toHaveAttribute(
 		'contenteditable',
@@ -1846,21 +1996,22 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 		.evaluate((el) => el.scrollWidth > el.clientWidth);
 	expect(codeScrolls).toBe(false);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+});
 
-	// 15. 管理者の招待とロール変更（確認ダイアログ・自分の行は変更不可）
-	await page.context().clearCookies();
-	await login(page, 'admin@example.com');
+test('管理者を招待し、ロールを変える（確認ダイアログ・自分の行は変更不可）', async ({
+	page,
+	newPage
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'ROLE', '杉システム');
 	await page.goto('/admin/users');
 	await page.getByLabel('メールアドレス').fill('admin2@example.com');
 	await page.getByLabel('ロール', { exact: true }).selectOption({ label: '管理者' });
 	await page.locator('#invite-project').click();
-	await page.getByRole('checkbox', { name: 'ACME サイト改修' }).check();
+	await page.getByRole('checkbox', { name: '杉システム', exact: true }).check();
 	await page.getByRole('button', { name: '招待する' }).click();
 	const admin2Url = await page.getByLabel('招待リンク').inputValue();
-	await logout(page);
-	await acceptInvite(page, admin2Url, '副管理者');
-	await logout(page);
-	await login(page, 'admin@example.com');
+	await acceptInvite(await newPage(), admin2Url, '副管理者');
 	await page.goto('/admin/users');
 	const roleSelect = page.getByLabel('副管理者 さんのロール');
 	// 一覧のロール変更も、招待と同じ順
@@ -1885,335 +2036,93 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	).toBeVisible();
 	await expect(roleSelect).toHaveValue('member');
 	await expect(roleSelect.locator('option:checked')).toHaveText('メンバー');
+});
 
-	// 16. Backlog のユーザー CSV からまとめて招待（アンダースコア入り・長いキーのプロジェクトへ）
-	for (const [key, name] of [
-		['DEMO', 'デモ'],
-		['WEB_APP', 'ウェブアプリ'],
-		['LONG_PROJECT_KEY_01', '長いキーのプロジェクト']
-	]) {
-		await page.goto('/admin/projects/new');
-		await page.getByLabel('キー').fill(key.toLowerCase());
-		await page.getByLabel('プロジェクト名').fill(name);
-		await page.getByRole('button', { name: '作成' }).click();
-		await expect(page).toHaveURL(new RegExp(`/projects/${key}$`));
-	}
-	await page.goto('/admin/users');
-	await page.getByLabel('ユーザー CSV').setInputFiles('src/lib/testdata/backlog/users.csv');
-	await expect(page.getByText('まだ存在しないプロジェクトがあります')).toBeVisible();
-	await expect(page.getByTestId('missing-keys')).toHaveText('MISSING_KEY');
-	const preview = page.getByRole('table', { name: '取り込む内容' });
-	// hasText の文字列は大文字小文字を区別しない。別名の行も同じアドレス（小文字化後）なので名前で絞る
-	const rowOf = (text: string) =>
-		preview.getByRole('row').filter({ hasText: text, hasNotText: '別名' });
-	await expect(rowOf('鈴木 花子')).toContainText('デモ、長いキーのプロジェクト');
-	await expect(rowOf('渡辺 直子')).toContainText('Backlog で有効でない');
-	await expect(rowOf('開発 花子')).toContainText('参加を追加');
-	await expect(rowOf('伊藤 健')).toContainText('参加できるプロジェクトがない');
-	await page.getByLabel('佐藤 次郎 さんの招待ロール').selectOption('guest');
-	await expect(page.getByRole('button', { name: '取り込む（7 人）' })).toBeVisible();
-	// 見出しのチェックで、取り込める人をすべて外す・すべて選ぶ
-	const all = page.getByRole('checkbox', { name: '取り込める人をすべて選ぶ' });
-	await expect(all).toBeChecked();
-	await all.uncheck();
-	await expect(page.getByRole('button', { name: '取り込む（0 人）' })).toBeDisabled();
-	await all.check();
-	await expect(page.getByRole('button', { name: '取り込む（7 人）' })).toBeVisible();
-	await page.getByRole('checkbox', { name: '架空商事 小林 を取り込む' }).uncheck();
-	await expect(all).toHaveJSProperty('indeterminate', true);
-	// 実行ボタンの上に、取り込まない理由の内訳と「参加できるプロジェクトがない」の説明が出る
-	const summary = page.getByTestId('import-summary');
-	await expect(summary).toContainText(
-		'招待 5 人、参加の追加 1 人。取り込まない人 4 人（Backlog で有効でない 1、CSV 内でメールアドレスが重複 1、参加できるプロジェクトがない 1、チェックを外した 1）'
-	);
-	await expect(summary).toContainText('招待ロールが管理者でなければ招待できません');
-	await page.getByRole('button', { name: '取り込む（6 人）' }).click();
-	await expect(
-		page.getByText(
-			'招待 5 人、参加の追加 1 人、取り込まなかった人 4 人（Backlog で有効でない 1、CSV 内でメールアドレスが重複 1、参加できるプロジェクトがない 1、チェックを外した 1）'
-		)
-	).toBeVisible();
-	// 選んだロールで招待され、チェックを外した人は招待されていない
-	const invites = page.locator('.invite');
-	await expect(invites.filter({ hasText: 'jiro.sato@example.com' })).toContainText('ゲスト');
-	await expect(invites.filter({ hasText: 'kobayashi@example.com' })).toHaveCount(0);
-	// 招待を受ける画面に Backlog のハンドルネームが入っている
-	const suzuki = page.locator('.invite', { hasText: 'hanako.suzuki@example.com' });
-	await suzuki.getByRole('button', { name: 'リンクを再発行' }).click();
-	const suzukiUrl = await page.getByLabel('招待リンク').inputValue();
-	await logout(page);
-	await page.goto(suzukiUrl);
-	await expect(page.getByLabel('名前')).toHaveValue('鈴木 花子');
-	await page.getByLabel('パスワード').fill(PW);
-	await page.getByRole('button', { name: '登録する' }).click();
-	await expect(page).toHaveURL(HOME);
-	// サイドバーにも同じリンクがあるので、ホームの一覧に絞る
-	await expect(
-		page.getByRole('main').getByRole('link', { name: '長いキーのプロジェクト' })
-	).toBeVisible();
-	await page.goto('/projects/LONG_PROJECT_KEY_01');
-	await expect(page.getByRole('heading', { name: '長いキーのプロジェクト' })).toBeVisible();
-	// キーが長くても、課題一覧のキーは 1 行に収まり、隣のタイトルの列に重ならない
-	await page.goto('/projects/LONG_PROJECT_KEY_01/issues/new');
-	await page.getByLabel('タイトル').fill('長いキーの課題');
-	await page.getByRole('button', { name: '起票する' }).first().click();
-	await expect(page).toHaveURL(/\/projects\/LONG_PROJECT_KEY_01\/issues\/1$/);
-	await page.goto('/projects/LONG_PROJECT_KEY_01');
-	const longKeyCells = page.getByRole('row', { name: /長いキーの課題/ }).getByRole('cell');
-	await expect(longKeyCells.first()).toHaveText('LONG_PROJECT_KEY_01-1');
-	const keyLayout = await longKeyCells.evaluateAll(([key, title]) => {
-		const text = document.createRange();
-		text.selectNodeContents(key);
-		return {
-			lines: text.getClientRects().length,
-			right: text.getBoundingClientRect().right,
-			titleLeft: title.getBoundingClientRect().left
-		};
-	});
-	expect(keyLayout.lines).toBe(1);
-	expect(keyLayout.right).toBeLessThanOrEqual(keyLayout.titleLeft);
-	await logout(page);
-	await login(page, 'admin@example.com');
-
-	// 17. Backlog の課題 CSV を取り込む（通知なし。人の対応付け・親子・新しいステータスなど）
-	// この時点で DEMO には鈴木 花子・開発 花子が参加し、山田 太郎・髙田 一郎①は招待中、架空商事 小林はいない
-	await page.goto('/projects/DEMO/settings');
-	await page.getByLabel('課題 CSV').setInputFiles('src/lib/testdata/backlog/issues.csv');
-	await expect(page.getByTestId('issue-import-summary')).toHaveText(
-		'課題 6 件（#1〜#6）とコメント 5 件を取り込みます'
-	);
-	await expect(page.getByTestId('issue-import-created')).toContainText('ステータス: 保留');
-	await expect(page.getByTestId('issue-import-created')).toContainText(
-		'カテゴリー: 機能A、確定度 60%、機能B'
-	);
-	await expect(page.getByTestId('issue-import-row-errors')).toContainText(
-		'8 行目（DEMO-7）: 件名がありません'
-	);
-	const people = page.getByRole('table', { name: '人の対応付け' });
-	// 各行の選択肢に全ユーザーの名前が入るので、1 列目の名前で行を探す
-	const personRow = (name: string) =>
-		people.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
-	// 全角空白の違いは無視して、開発 花子を自動で選ぶ
-	await expect(page.getByLabel('開発\u3000花子 の対応先')).toHaveValue(/.+/);
-	await expect(personRow('開発\u3000花子')).toContainText('名前が一致');
-	await expect(personRow('山田 太郎')).toContainText('招待中（未承諾）');
-	await expect(personRow('架空商事 小林')).toContainText('該当なし');
-	await expect(page.getByText('未承諾の招待がある人がいます')).toBeVisible();
-	// 新しく作るマイルストーンのリリース予定日を入れる（CSV に日付はない）
-	await expect(page.getByTestId('issue-import-milestones')).toContainText('v1.0');
-	const releaseDate = page.getByLabel('v1.0 のリリース予定日');
-	await releaseDate.fill('2026-12-15');
-	// 書き方を切り替えて計画を作り直しても、入れた日付は残る。
-	// 作り直している間は選択が無効になるので、有効に戻るのを待ってから見る
-	const notation = page.getByLabel('本文とコメントの書き方');
-	const notationBefore = await notation.inputValue();
-	await notation.selectOption(notationBefore === 'markdown' ? 'backlog' : 'markdown');
-	await expect(notation).toBeEnabled();
-	await expect(releaseDate).toHaveValue('2026-12-15');
-	await notation.selectOption(notationBefore);
-	await expect(notation).toBeEnabled();
-	await expect(releaseDate).toHaveValue('2026-12-15');
-	await page.getByRole('button', { name: '取り込む（6 件）' }).click();
-	const imported = page.getByTestId('issue-import-result');
-	await expect(imported).toContainText(
-		'課題 6 件（#1〜#6）とコメント 5 件を取り込みました。取り込まなかった行 1 件'
-	);
-	// 同じ画面のステータス・カテゴリーの一覧にも、作ったものがすぐ出る
-	const settingsCard = (title: string) =>
-		page.locator('.card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
-	await expect(settingsCard('ステータス')).toContainText('保留');
-	await expect(settingsCard('カテゴリー')).toContainText('確定度 60%');
-	await expect(settingsCard('マイルストーン')).toContainText('2026/12/15 リリース');
-	await imported.getByRole('link', { name: '課題一覧を見る' }).click();
-	await expect(page).toHaveURL(/\/projects\/DEMO$/);
-	await expect(page.getByRole('link', { name: 'ログイン API', exact: true })).toBeVisible();
-	await page.goto('/projects/DEMO/issues/2');
-	await expect(page.getByText('Backlog から移行: DEMO-2')).toBeVisible();
-	await expect(page.getByText('担当者（Backlog）: 山田 太郎')).toBeVisible();
-	await expect(page.getByText('（Backlog: 架空商事 小林）')).toBeVisible();
-	// 不明なユーザーはユーザー一覧に出ない
-	await page.goto('/admin/users');
-	await expect(page.getByRole('heading', { name: 'ユーザー一覧' })).toBeVisible();
-	await expect(page.getByText('不明なユーザー')).toHaveCount(0);
-	// 同じ CSV は二重に取り込めない
-	await page.goto('/projects/DEMO/settings');
-	await page.getByLabel('課題 CSV').setInputFiles('src/lib/testdata/backlog/issues.csv');
-	await expect(page.getByText('既に取り込んだ課題があります')).toBeVisible();
-	await expect(page.getByRole('button', { name: '取り込む（6 件）' })).toBeDisabled();
-	// Backlog 記法の本文・コメントは見つけて、Markdown に変換して取り込む
-	await page.getByLabel('課題 CSV').setInputFiles('src/lib/testdata/backlog/issues-notation.csv');
-	await expect(page.getByTestId('issue-import-notation')).toContainText(
-		'Markdown に変換して取り込みます: NOTE-1'
-	);
-	await expect(page.getByLabel('本文とコメントの書き方')).toHaveValue('backlog');
-	await page.getByRole('button', { name: '取り込む（1 件）' }).click();
-	await expect(page.getByTestId('issue-import-result')).toContainText('課題 1 件（#7）');
-	await page.goto('/projects/DEMO/issues/7');
-	await expect(page.getByRole('heading', { name: '手順', level: 2 })).toBeVisible();
-	await expect(page.locator('.markdown strong', { hasText: '重要' })).toBeVisible();
-	await expect(page.locator('.markdown del', { hasText: '古い案' })).toBeVisible();
-	await expect(page.locator('.markdown pre')).toContainText("x = ''y''");
-
-	// 9. /account で API キーを作成・無効化できる（管理者・メンバー・ゲスト。閲覧者には欄が出ない）
-	await page.goto('/account');
-	const apiKeyCard = page.locator('.card', {
-		has: page.getByRole('heading', { name: 'API キー' })
-	});
-	await apiKeyCard.getByLabel('名前').fill('e2e');
-	await apiKeyCard.getByRole('button', { name: '作成' }).click();
-	const tokenBox = page.getByTestId('api-key-token');
-	await expect(tokenBox).toHaveValue(/^pm_/);
-	await expect(apiKeyCard).toContainText('この画面を離れると二度と表示されません');
-	// 作成したキーで /api/v1 を呼べる（Cookie は使わず Bearer のみ）
-	const request = await playwright.request.newContext({ baseURL });
-	const apiToken = await tokenBox.inputValue();
-	const bearer = { Authorization: `Bearer ${apiToken}` };
-	const meRes = await request.get('/api/v1/me', { headers: bearer });
-	expect(meRes.status()).toBe(200);
-	expect(await meRes.json()).toMatchObject({ role: 'admin' });
-	const projectRes = await request.get('/api/v1/projects/ACME', { headers: bearer });
-	expect(projectRes.status()).toBe(200);
-	expect((await projectRes.json()).key).toBe('ACME');
-	expect((await request.get('/api/v1/me')).status()).toBe(401);
-	// ログイン済みの Cookie セッションでは API を呼べない
-	expect((await page.request.get('/api/v1/me')).status()).toBe(401);
-	// 9b の準備: DEMO に「まとめて」の課題を 30 件（一覧の 2 ページ分）
-	const bulkCreated = await request.post('/api/v1/projects/DEMO/issues/bulk', {
-		headers: bearer,
-		data: { items: Array.from({ length: 30 }, (_, i) => ({ title: `まとめて ${i + 1}` })) }
-	});
-	expect(bulkCreated.status()).toBe(201);
-	const bulkNumbers: number[] = (await bulkCreated.json()).numbers;
-	await request.dispose();
-	const keyList = apiKeyCard.getByRole('list', { name: 'API キー一覧' });
-	await expect(keyList).toContainText('e2e');
-	await expect(keyList).toContainText('未使用');
-	await page.reload();
-	await expect(page.getByTestId('api-key-token')).toHaveCount(0);
-	await expect(keyList).toContainText('e2e');
-	await page.getByRole('button', { name: 'e2e を無効化' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: '無効化する' }).click();
-	await expect(page.getByText('API キーを無効化しました')).toBeVisible();
-	await expect(keyList).toHaveCount(0);
-
-	// 9b. 課題一覧のまとめて操作: 条件に一致する 30 件（2 ページ）を選び、まとめて完了にしてコメントを付ける
-	await page.goto('/projects/DEMO?status=all&q=まとめて');
-	await page.getByRole('button', { name: 'まとめて操作' }).click();
-	await page.getByRole('checkbox', { name: 'このページの課題をすべて選択' }).check();
-	await expect(page.getByText('25 件を選択中')).toBeVisible();
-	await page.getByRole('button', { name: '条件に一致する 30 件すべてを選ぶ' }).click();
-	await expect(page.getByText('30 件を選択中')).toBeVisible();
-	await page.getByRole('link', { name: '2 ページ目' }).click();
-	await expect(page).toHaveURL(/page=2/);
-	await expect(page.getByText('30 件を選択中')).toBeVisible();
-	await page.getByRole('button', { name: '選択中の課題を編集' }).click();
-	const bulkDialog = page.getByRole('dialog', { name: '30 件の課題を編集' });
-	await bulkDialog.getByLabel('ステータス').selectOption({ label: '完了' });
-	// 完了理由を外す選択肢は、課題の画面と同じ「未設定」
-	await expect(bulkDialog.getByLabel('完了理由').locator('option').nth(1)).toHaveText('未設定');
-	await bulkDialog.getByLabel('完了理由').selectOption({ label: '対応済み' });
-	await bulkDialog.getByLabel('コメント').fill('まとめて完了にしました');
-	await bulkDialog.getByRole('button', { name: '変更する' }).click();
-	await expect(bulkDialog).toContainText('30 件を変更しました');
-	// 右上の × も「閉じる」なので、下のボタンを押す
-	await bulkDialog.getByRole('button', { name: '閉じる', exact: true }).last().click();
-	await expect(page.getByText('30 件を選択中')).toHaveCount(0);
-	await page.goto(`/projects/DEMO/issues/${bulkNumbers[0]}`);
-	await expect(page.getByText('まとめて完了にしました')).toBeVisible();
-	await expect(page.getByLabel('ステータス')).toHaveValue('done');
-	await logout(page);
-	await login(page, 'member@example.com');
-
-	// 6a でウォッチした課題が、ゲスト・管理者の更新で未読になっている
-	const watchBadge = page.getByTestId('watch-unread-badge');
-	await expect(watchBadge).toHaveText('1');
-	await page.getByRole('link', { name: /ウォッチ中/ }).click();
-	await expect(page).toHaveURL(/\/watching$/);
-	await expect(
-		page.getByRole('navigation', { name: 'パンくずリスト' }).locator('[aria-current="page"]')
-	).toHaveText('ウォッチ中');
-	const watchRow = page.getByRole('row', { name: /ACME-1\b/ });
-	await expect(watchRow.getByRole('img', { name: '未読' })).toBeVisible();
-	await page.getByLabel('表示', { exact: true }).selectOption({ label: '未読' });
-	await expect(page).toHaveURL(/filter=unread/);
-	await expect(watchRow).toBeVisible();
-	// 自分だけのメモ
-	await watchRow.getByRole('button', { name: 'ACME-1 のメモを編集' }).click();
-	await watchRow.getByRole('textbox', { name: 'ACME-1 のメモ' }).fill('来週確認');
-	await watchRow.getByRole('button', { name: '保存' }).click();
-	await expect(watchRow).toContainText('来週確認');
-	// 課題を開くと既読になり、バッジが消える
-	await watchRow.getByRole('link', { name: 'ログインできない' }).click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/1$/);
-	await expect(watchBadge).toBeHidden();
-	await page.goto('/watching');
-	await expect(watchRow.getByRole('img', { name: '未読' })).toHaveCount(0);
-	await expect(watchRow).toContainText('来週確認');
-	await watchRow.getByRole('button', { name: 'ACME-1 のウォッチをやめる' }).click();
-	await expect(page.getByText('ウォッチしている課題はありません')).toBeVisible();
-
-	await page.goto('/account');
-	await expect(page.getByRole('heading', { name: 'パスワード変更' })).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'API キー' })).toBeVisible();
-
-	// 14. パスワードを変更すると、新しいパスワードでログインできる
-	await page.getByLabel('現在のパスワード').fill(PW);
-	await page.getByLabel('新しいパスワード').fill('changed-password-1');
-	await page
-		.locator('form', { has: page.getByRole('heading', { name: 'パスワード変更' }) })
-		.getByRole('button', { name: '保存' })
-		.click();
-	await expect(page.getByText('パスワードを変更しました')).toBeVisible();
-	await logout(page);
-	await login(page, 'member@example.com', 'changed-password-1');
-
-	// 15. パスワード再設定のメールのリンクから、新しいパスワードにできる
-	await logout(page);
-	await page.goto('/forgot-password');
-	await page.getByLabel('メールアドレス').fill('member@example.com');
-	await page.getByRole('button', { name: '再設定メールを送信' }).click();
-	await expect(page.getByText('再設定用のリンクを送信しました')).toBeVisible();
-	await page.goto(`/reset-password?token=${latestResetToken()}`);
-	await expect(page.getByLabel('メールアドレス')).toHaveValue('member@example.com');
-	await page.getByLabel('パスワード', { exact: true }).fill('reset-password-1');
-	await page.getByRole('button', { name: 'パスワードを再設定' }).click();
-	await expect(page).toHaveURL(/\/login$/);
-	await login(page, 'member@example.com', 'reset-password-1');
-	// 不正なトークンのリンクは、無効だとわかる表示になる
-	await logout(page);
-	await page.goto('/reset-password?token=invalid');
-	await expect(page.getByText('リンクが無効か期限切れです')).toBeVisible();
-	await login(page, 'member@example.com', 'reset-password-1');
-
-	// 16. パスワード変更で現在のパスワードを 5 回間違えると、しばらく試せない（盗んだセッションでの総当たり対策）
-	const changeWith = (currentPasswordKey: string) =>
-		page.request.post('/account?/changePassword', {
-			headers: { Origin: ORIGIN },
-			form: { currentPasswordKey, newPasswordKey: 'b'.repeat(64) }
+test('Webhook のテスト送信とコメントが、署名付きで受け口に届く', async ({ page }) => {
+	// 受け口。受けたものを積んで 200 を返す（vite preview の Worker から 127.0.0.1 へ届く）。
+	// 検証用 Worker（E2E_BASE_URL）からは、このマシンの受け口に届かない。そのときは届いたかを確かめない
+	const reachable = !process.env.E2E_BASE_URL;
+	const deliveries: {
+		headers: Record<string, string | string[] | undefined>;
+		body: { event: string; issue?: { key: string } };
+	}[] = [];
+	const server = createServer((req, res) => {
+		let raw = '';
+		req.on('data', (c) => (raw += c));
+		req.on('end', () => {
+			deliveries.push({ headers: req.headers, body: JSON.parse(raw) });
+			res.writeHead(200).end('ok');
 		});
-	for (let i = 0; i < 4; i++) {
-		const wrong = await changeWith('a'.repeat(64));
-		expect(wrong.status()).toBe(400);
-		expect(await wrong.text()).toContain('現在のパスワードが違います');
-	}
-	// 5 回目の間違いで、ロックしたことと解けるまでの時間を伝える。ロック中は正しくても試せない
-	for (let i = 0; i < 2; i++) {
-		const locked = await changeWith('a'.repeat(64));
-		expect(locked.status()).toBe(429);
-		expect(await locked.text()).toMatch(
-			/現在のパスワードを5回間違えたため、パスワードの変更を一時的にロックしています。\d+分後に/
+	});
+	await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+	try {
+		const hookUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`;
+		await login(page, ADMIN);
+		await createProject(page, 'HOOK', '松システム');
+		await page.goto('/projects/HOOK/settings');
+		await page.getByLabel('名前', { exact: true }).fill('受け口');
+		await page.getByLabel('URL', { exact: true }).fill(hookUrl);
+		await page.locator('form[action="?/addWebhook"]').getByRole('button', { name: '追加' }).click();
+		const hookRow = page.getByRole('list', { name: 'Webhook の一覧' }).getByRole('listitem');
+		await expect(hookRow).toHaveCount(1);
+		await expect(hookRow).toContainText('送る出来事: すべて');
+		// 追加した後も、次に追加するときの「送る出来事」は既定（すべて）に戻る
+		const addHookForm = page.locator('form[action="?/addWebhook"]');
+		for (const label of ['起票', '更新', 'コメント', '削除'])
+			await expect(addHookForm.getByRole('checkbox', { name: label })).toBeChecked();
+		// https でない URL はサーバーで断り、理由を出す（ブラウザの type="url" は通る）
+		await page.getByLabel('名前', { exact: true }).fill('平文');
+		await page.getByLabel('URL', { exact: true }).fill('http://hooks.example.com/x');
+		await addHookForm.getByRole('button', { name: '追加' }).click();
+		await expect(page.getByRole('alert')).toContainText(
+			'URL は https:// で始めてください（http:// は localhost だけ）'
 		);
-	}
+		await expect(hookRow).toHaveCount(1);
+		await hookRow.getByRole('button', { name: 'テスト送信' }).click();
+		if (reachable) {
+			await expect(hookRow.getByRole('status')).toHaveText('テスト送信: 成功（HTTP 200）');
+			expect(deliveries.map((d) => d.headers['x-pm-event'])).toEqual(['ping']);
+			expect(deliveries[0].headers['x-pm-signature-256']).toMatch(/^sha256=[0-9a-f]{64}$/);
+		} else await expect(hookRow.getByRole('status')).toContainText('テスト送信: ');
 
-	expect(problems).toEqual([]);
+		// コメントも届く（送るのはレスポンスの後）
+		await createIssue(page, 'HOOK', 'ログインできない');
+		const commentBox = page.getByRole('textbox', { name: 'コメントを追加' });
+		await expect(commentBox).toHaveAttribute('contenteditable', 'true');
+		await commentBox.fill('届くかの確認');
+		await page.getByRole('button', { name: 'コメントする' }).click();
+		await expect(page.locator('.markdown').getByText('届くかの確認')).toBeVisible();
+		if (reachable)
+			await expect
+				.poll(() =>
+					deliveries.filter((d) => d.body.event === 'issue_commented').map((d) => d.body.issue?.key)
+				)
+				.toEqual(['HOOK-1']);
+	} finally {
+		server.closeAllConnections();
+		await new Promise<void>((r) => server.close(() => r()));
+	}
 });
 
 // 未読数は最初の画面のデータで届き、取り直しは 1 分に 1 回まで（Workers の無料プランの 1 日のリクエスト数を使いすぎない）。
-// main-flow の時計に影響させないよう、新しいブラウザコンテキストで時計を差し替える。main-flow が作ったメンバー（パスワードは再設定後のもの）と課題を使う
+// 準備の画面に影響させないよう、新しいブラウザコンテキストで時計を差し替える
 test('サイドバーの未読数は最初の画面のデータで届き、取り直しは 1 分に 1 回まで', async ({
 	browser,
-	baseURL
+	baseURL,
+	newPage
 }) => {
+	// 準備: メンバーが課題を起票する（管理者のコメントが、登録者のメンバーに届く）
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'UNREAD', '桃システム');
+	const member = await newPage();
+	await acceptInvite(
+		member,
+		await invite(admin, 'unread@example.com', 'member', '桃システム'),
+		'未読 花子'
+	);
+	await createIssue(member, 'UNREAD', 'ログインできない');
+
 	const context = await browser.newContext({ baseURL });
 	await context.clock.install();
 	const page = await context.newPage();
@@ -2221,38 +2130,34 @@ test('サイドバーの未読数は最初の画面のデータで届き、取�
 	page.on('request', (r) => {
 		if (r.url().includes('/getUnreadCount')) counts++;
 	});
-	await login(page, 'member@example.com', 'reset-password-1');
+	await login(page, 'unread@example.com');
 	const badge = page.getByTestId('unread-badge');
 	const before = (await badge.isVisible()) ? Number(await badge.innerText()) : 0;
 
 	// ログイン直後の画面と、一覧 → ボード → 自分の課題と移る間は、取りにいかない
 	await page
 		.locator('aside')
-		.getByRole('link', { name: /ACME サイト改修/ })
+		.getByRole('link', { name: /桃システム/ })
 		.click();
-	await expect(page).toHaveURL(/\/projects\/ACME$/);
+	await expect(page).toHaveURL(/\/projects\/UNREAD$/);
 	await page.getByRole('link', { name: 'ボード' }).click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/board$/);
+	await expect(page).toHaveURL(/\/projects\/UNREAD\/board$/);
 	await page.getByRole('link', { name: '自分の課題' }).click();
 	await expect(page).toHaveURL(/\/issues$/);
 	expect(counts).toBe(0);
 
 	// 別のユーザーが通知を増やす
-	const other = await browser.newContext({ baseURL });
-	const adminPage = await other.newPage();
-	await login(adminPage, 'admin@example.com');
-	await adminPage.goto('/projects/ACME/issues/1');
-	await adminPage.getByRole('textbox', { name: 'コメントを追加' }).fill('未読数の取り直しの確認');
-	await adminPage.getByRole('button', { name: 'コメントする' }).click();
-	await expect(adminPage.locator('.markdown').getByText('未読数の取り直しの確認')).toBeVisible();
-	await other.close();
+	await admin.goto('/projects/UNREAD/issues/1');
+	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('未読数の取り直しの確認');
+	await admin.getByRole('button', { name: 'コメントする' }).click();
+	await expect(admin.locator('.markdown').getByText('未読数の取り直しの確認')).toBeVisible();
 
 	// 1 分たつ前に移っても取りにいかず、バッジは増えない
 	await page
 		.locator('aside')
-		.getByRole('link', { name: /ACME サイト改修/ })
+		.getByRole('link', { name: /桃システム/ })
 		.click();
-	await expect(page).toHaveURL(/\/projects\/ACME$/);
+	await expect(page).toHaveURL(/\/projects\/UNREAD$/);
 	expect(counts).toBe(0);
 	if (before > 0) await expect(badge).toHaveText(String(before));
 	else await expect(badge).toBeHidden();
@@ -2265,18 +2170,19 @@ test('サイドバーの未読数は最初の画面のデータで届き、取�
 	expect(counts).toBe(1);
 	await page
 		.locator('aside')
-		.getByRole('link', { name: /ACME サイト改修/ })
+		.getByRole('link', { name: /桃システム/ })
 		.click();
-	await expect(page).toHaveURL(/\/projects\/ACME$/);
+	await expect(page).toHaveURL(/\/projects\/UNREAD$/);
 	expect(counts).toBe(1);
 	await context.close();
 });
 
 // 本文の変更履歴は差分を圧縮して別の列に持つ。履歴の行には本文を載せず、開いたときに取り寄せる。
-// main-flow が作った管理者と課題を使う。BLOB の書き込みと読み出しを実際の D1 で通す最初のテスト
+// BLOB の書き込みと読み出しを実際の D1 で通す最初のテスト
 test('本文の変更履歴は開いたときに差分を取り寄せる', async ({ page }) => {
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME/issues/1');
+	await login(page, ADMIN);
+	await createProject(page, 'DIFF', '栗システム');
+	await createIssue(page, 'DIFF', 'ログインできない', { description: '元の本文' });
 	await page.getByRole('button', { name: '編集', exact: true }).click();
 	const box = page.getByRole('textbox', { name: '本文' });
 	await expect(box).toHaveAttribute('contenteditable', 'true');
@@ -2291,7 +2197,7 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 
 	// 履歴の行の中身は null で、差分は別の列に入る
 	const [row] = d1Local(
-		'select id, changes, description_diff is not null as has from issue_change order by created_at desc limit 1'
+		`select id, changes, description_diff is not null as has from issue_change where issue_id = ${issueIdSql('DIFF', 1)} order by created_at desc limit 1`
 	);
 	expect(String(row.changes)).toContain('"from":null');
 	expect(row.has).toBe(1);
@@ -2302,7 +2208,6 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 		if (r.url().includes('/getDescriptionDiff')) diffRequests++;
 	});
 	await page.reload();
-	// いま保存した変更の行の中で探す（ほかのテストが前に本文を変えていても、その差分を開かない）
 	const details = page.locator(`#change-${String(row.id)} .desc-diff`);
 	await expect(details.getByText('本文を変更しました（差分を表示）')).toBeVisible();
 	expect(diffRequests).toBe(0);
@@ -2316,10 +2221,10 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 test('タイトル・本文はタイトルの横の「編集」で編集し、どちらの「保存」でもまとめて保存できる', async ({
 	page
 }) => {
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME/issues/1');
+	await login(page, ADMIN);
+	await createProject(page, 'EDIT', '柿システム');
+	await createIssue(page, 'EDIT', 'ログインできない');
 	const heading = page.locator('section.detail h1');
-	const originalTitle = (await heading.textContent())!.trim();
 	const attrs = page.locator('#issue-attributes-page');
 	const priority = attrs.locator('#issue-priority');
 	const originalPriority = await priority.inputValue();
@@ -2347,7 +2252,9 @@ test('タイトル・本文はタイトルの横の「編集」で編集し、�
 	await attrs.getByRole('button', { name: '保存', exact: true }).click();
 	await expect(heading).toHaveText('属性と一緒に保存');
 	await expect(region).toBeHidden();
-	const [latest] = d1Local('select changes from issue_change order by created_at desc limit 1');
+	const [latest] = d1Local(
+		`select changes from issue_change where issue_id = ${issueIdSql('EDIT', 1)} order by created_at desc limit 1`
+	);
 	expect(String(latest.changes)).toContain('"field":"title"');
 	expect(String(latest.changes)).toContain('"field":"priority"');
 
@@ -2372,19 +2279,15 @@ test('タイトル・本文はタイトルの横の「編集」で編集し、�
 	await expect(region).toBeHidden();
 	await expect(heading).toHaveText('属性と一緒に保存');
 	await expect(editButton).toBeFocused();
-
-	// 後のテストのために元に戻す
-	await editButton.click();
-	await titleBox.fill(originalTitle);
-	await priority.selectOption(originalPriority);
-	await attrs.getByRole('button', { name: '保存', exact: true }).click();
-	await expect(heading).toHaveText(originalTitle);
 });
 
 // 保存していないタイトル・本文の入力はブラウザ（localStorage）に残し、次に開いたときに帯で復元を勧める
 test('タイトル・本文の編集は保存せずに離れても、次に開いたときに復元できる', async ({ page }) => {
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME/issues/1');
+	await login(page, ADMIN);
+	await createProject(page, 'DRAFT', '梨システム');
+	await createIssue(page, 'DRAFT', 'ログインできない', { start: jstDay(0), due: jstDay(1) });
+	await createIssue(page, 'DRAFT', 'ログイン画面の文言修正', { parent: 1 });
+	await page.goto('/projects/DRAFT/issues/1');
 	const heading = page.locator('section.detail h1');
 	const originalTitle = (await heading.textContent())!.trim();
 	const editButton = page.getByRole('button', { name: '編集', exact: true });
@@ -2448,7 +2351,7 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 	await expect(banner).toBeVisible();
 	await expect(banner).not.toContainText('ほかの人');
 	d1Local(
-		"update issue set title = 'ほかの人が変えた', description = 'ほかの人の本文' where number = 1 and project_id = (select id from project where key = 'ACME')"
+		`update issue set title = 'ほかの人が変えた', description = 'ほかの人の本文' where id = ${issueIdSql('DRAFT', 1)}`
 	);
 	await reload();
 	await expect(heading).toHaveText('ほかの人が変えた');
@@ -2472,8 +2375,10 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 		.getByRole('link', { name: 'ログイン画面の文言修正' })
 		.click();
 	await expect(page).not.toHaveURL(/\/issues\/1$/);
+	// 移った先の課題が出てから戻る（出る前に戻ると、課題 1 のページを離れていない）
+	await expect(page.getByRole('heading', { name: 'ログイン画面の文言修正' })).toBeVisible();
 	await page.goBack();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/1$/);
+	await expect(page).toHaveURL(/\/projects\/DRAFT\/issues\/1$/);
 	// 帯が出る（課題を読み終えた）後に、入力欄が開いていないことを確かめる
 	await expect(banner).toBeVisible();
 	await expect(region).toBeHidden();
@@ -2481,9 +2386,9 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 	await expect(banner).toBeHidden();
 
 	// シートで編集中に閉じても残り、開き直すと帯が出る
-	await page.goto('/projects/ACME/timeline');
+	await page.goto('/projects/DRAFT/timeline');
 	await page.getByTestId('bar-1').click();
-	const sheet = page.getByRole('complementary', { name: 'ACME-1' });
+	const sheet = page.getByRole('complementary', { name: 'DRAFT-1' });
 	await sheet.getByRole('button', { name: '編集', exact: true }).click();
 	await sheet
 		.getByRole('region', { name: 'タイトル・本文の編集' })
@@ -2498,17 +2403,13 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 	await expect(sheetBanner).toBeVisible();
 	await sheetBanner.getByRole('button', { name: '破棄する' }).click();
 	await expect(sheetBanner).toBeHidden();
-
-	// 後のテストのために元に戻す
-	d1Local(
-		`update issue set title = '${originalTitle}' where number = 1 and project_id = (select id from project where key = 'ACME')`
-	);
 });
 
 // 送っていないコメントも、次に課題を開いたときに帯で復元を勧める
 test('書きかけのコメントは、次に開いたときに復元できる', async ({ page }) => {
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME/issues/1');
+	await login(page, ADMIN);
+	await createProject(page, 'COMMENT', '桜システム');
+	await createIssue(page, 'COMMENT', 'ログインできない');
 	const box = page.getByRole('textbox', { name: 'コメントを追加' });
 	const form = page.locator('form.new-comment');
 	const banner = form.getByRole('status').filter({ hasText: '保存されていない入力があります' });
@@ -2525,10 +2426,10 @@ test('書きかけのコメントは、次に開いたときに復元できる',
 	await expect(banner).toBeHidden();
 	await expect(box).toHaveText('書きかけのコメント');
 	await expect(box).toBeFocused();
-	// 送ると消え、再読み込みしても出ない
+	// 送ると消え、再読み込みしても出ない（送信中の表示ではなく、保存されたコメントが出るのを待つ）
 	await form.getByRole('button', { name: 'コメントする' }).click();
 	await expect(
-		page.locator('article.comment').filter({ hasText: '書きかけのコメント' })
+		page.locator('article.comment:not(.pending)').filter({ hasText: '書きかけのコメント' })
 	).toBeVisible();
 	await reload();
 	await expect(banner).toBeHidden();
@@ -2553,7 +2454,9 @@ test('書きかけのコメントは、次に開いたときに復元できる',
 
 // 起票していない入力も、次に起票画面を開いたときに帯で復元を勧める。子課題の追加とは別に扱う
 test('書きかけの起票は、次に起票画面を開いたときに復元できる', async ({ page }) => {
-	await login(page, 'admin@example.com');
+	await login(page, ADMIN);
+	await createProject(page, 'NEWDRAFT', '藤システム');
+	await createIssue(page, 'NEWDRAFT', 'ログインできない');
 	const banner = page.getByRole('status').filter({ hasText: '保存されていない入力があります' });
 	const title = page.getByRole('textbox', { name: 'タイトル' });
 	const body = page.getByRole('textbox', { name: '本文' });
@@ -2562,23 +2465,23 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 		await page.waitForLoadState('networkidle');
 	};
 
-	await open('/projects/ACME/issues/new');
+	await open('/projects/NEWDRAFT/issues/new');
 	await expect(banner).toBeHidden();
 	await title.fill('書きかけの課題');
 	await expect(body).toHaveAttribute('contenteditable', 'true');
 	await body.click();
 	await page.keyboard.type('書きかけの本文');
-	await open('/projects/ACME/issues/new');
+	await open('/projects/NEWDRAFT/issues/new');
 	await expect(banner).toBeVisible();
 	// 子課題の追加の画面では出さない
-	await open('/projects/ACME/issues/new?parent=1');
+	await open('/projects/NEWDRAFT/issues/new?parent=1');
 	await expect(banner).toBeHidden();
 
 	// 帯を選ばずに属性や種別を変えても、前の入力は消さない
-	await open('/projects/ACME/issues/new');
+	await open('/projects/NEWDRAFT/issues/new');
 	await page.getByLabel('優先度').selectOption('high');
 	await page.getByLabel('種別').selectOption({ label: 'バグ' });
-	await open('/projects/ACME/issues/new');
+	await open('/projects/NEWDRAFT/issues/new');
 	await expect(banner).toBeVisible();
 	await banner.getByRole('button', { name: '復元する' }).click();
 	await expect(banner).toBeHidden();
@@ -2588,7 +2491,7 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 	// 起票すると消え、もう一度開いても出ない
 	await page.getByRole('button', { name: '起票する' }).first().click();
 	await expect(page.getByRole('heading', { name: '書きかけの課題' })).toBeVisible();
-	await open('/projects/ACME/issues/new');
+	await open('/projects/NEWDRAFT/issues/new');
 	await expect(banner).toBeHidden();
 
 	// セッションが切れていて起票できなかったら（ログイン画面へ移る）、バックアップを残す
@@ -2596,22 +2499,24 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 	await page.context().clearCookies();
 	await page.getByRole('button', { name: '起票する' }).first().click();
 	await expect(page).toHaveURL(/\/login/);
-	await login(page, 'admin@example.com');
-	await open('/projects/ACME/issues/new');
+	await login(page, ADMIN);
+	await open('/projects/NEWDRAFT/issues/new');
 	await expect(banner).toBeVisible();
 	await banner.getByRole('button', { name: '破棄する' }).click();
 	await expect(title).toBeFocused();
 
 	// 子課題の追加から（同じ画面のまま）新規課題へ移っても、入力を持ち越さない。
 	// 子課題の追加の入力はそちらのバックアップに残る。今は直接移るリンクがないので、アプリの中に置いて押す
-	await open('/projects/ACME/issues/new?parent=1');
+	await open('/projects/NEWDRAFT/issues/new?parent=1');
 	await title.fill('子課題の下書き');
 	await page.getByLabel('優先度').selectOption('high');
 	await page
 		.locator('form')
 		.first()
 		.evaluate((form) => {
-			const a = Object.assign(document.createElement('a'), { href: '/projects/ACME/issues/new' });
+			const a = Object.assign(document.createElement('a'), {
+				href: '/projects/NEWDRAFT/issues/new'
+			});
 			form.before(a);
 			a.click();
 		});
@@ -2626,23 +2531,20 @@ test('書きかけの起票は、次に起票画面を開いたときに復元�
 	await banner.getByRole('button', { name: '破棄する' }).click();
 });
 
-// チームに入れたユーザーが、チームを入れたプロジェクトに参加し、チームから外すと見えなくなる。
-// main-flow が作った管理者（admin@example.com）とメンバー（開発 花子。パスワードは reset-password-1）を使う
-test('チームでプロジェクトに参加させ、チームから外すと見えなくなる', async ({
-	browser,
-	baseURL
-}) => {
-	const adminContext = await browser.newContext({ baseURL });
-	const page = await adminContext.newPage();
-	await login(page, 'admin@example.com');
+// チームに入れたユーザーが、チームを入れたプロジェクトに参加し、チームから外すと見えなくなる
+test('チームでプロジェクトに参加させ、チームから外すと見えなくなる', async ({ page, newPage }) => {
+	// 準備: メンバー（チームとは別のプロジェクトに参加）
+	await login(page, ADMIN);
+	await createProject(page, 'TEAMBASE', '萩システム');
+	const memberPage = await newPage();
+	await acceptInvite(
+		memberPage,
+		await invite(page, 'team@example.com', 'member', '萩システム'),
+		'チーム 花子'
+	);
 
 	// プロジェクトとチームを作り、メンバーをチームに入れる
-	await page.goto('/admin/projects/new');
-	await page.getByLabel('キー').fill('TEAMS');
-	await page.getByLabel('プロジェクト名').fill('チーム経由の参加');
-	await page.getByRole('button', { name: '作成' }).click();
-	await expect(page).toHaveURL(/\/projects\/TEAMS$/);
-
+	await createProject(page, 'TEAMS', 'チーム経由の参加');
 	await page.goto('/admin/teams');
 	await expect(page.getByText('チームはまだありません')).toBeVisible();
 	await page.getByLabel('チーム名').fill('E2E チーム');
@@ -2651,9 +2553,9 @@ test('チームでプロジェクトに参加させ、チームから外すと�
 	await expect(page.getByRole('heading', { name: 'E2E チーム' })).toBeVisible();
 	// 名前の空白を抜いて絞り込んでも見つかる
 	const addUsers = page.getByRole('group', { name: '追加するユーザー' });
-	await addUsers.getByRole('searchbox').fill('開発花子');
+	await addUsers.getByRole('searchbox').fill('チーム花子');
 	await expect(addUsers.getByRole('checkbox')).toHaveCount(1);
-	await addUsers.getByRole('checkbox', { name: /開発 花子/ }).check();
+	await addUsers.getByRole('checkbox', { name: /チーム 花子/ }).check();
 	await page.getByRole('button', { name: '1 人を追加' }).click();
 	await expect(page.getByRole('heading', { name: 'メンバー（1 名）' })).toBeVisible();
 	const teamUrl = page.url();
@@ -2665,13 +2567,11 @@ test('チームでプロジェクトに参加させ、チームから外すと�
 		.getByRole('checkbox', { name: 'E2E チーム' })
 		.check();
 	await page.getByRole('button', { name: '1 チームを追加' }).click();
-	const memberRow = page.locator('li.member').filter({ hasText: '開発 花子' });
+	const memberRow = page.locator('li.member').filter({ hasText: 'チーム 花子' });
 	await expect(memberRow).toContainText('チーム: E2E チーム');
 
-	// 別のブラウザでメンバーがログインすると、サイドバーに出て開ける
-	const memberContext = await browser.newContext({ baseURL });
-	const memberPage = await memberContext.newPage();
-	await login(memberPage, 'member@example.com', 'reset-password-1');
+	// メンバーの画面では、開き直すとサイドバーに出て開ける
+	await memberPage.goto('/');
 	await memberPage
 		.locator('aside')
 		.getByRole('link', { name: /チーム経由の参加/ })
@@ -2683,11 +2583,11 @@ test('チームでプロジェクトに参加させ、チームから外すと�
 	await page.goto(teamUrl);
 	await page
 		.getByRole('listitem')
-		.filter({ hasText: '開発 花子' })
+		.filter({ hasText: 'チーム 花子' })
 		.getByRole('button', { name: '外す' })
 		.click();
 	const dialog = page.getByRole('alertdialog');
-	await expect(dialog).toContainText('開発 花子 さんは次のプロジェクトから外れます');
+	await expect(dialog).toContainText('チーム 花子 さんは次のプロジェクトから外れます');
 	await expect(dialog).toContainText('チーム経由の参加');
 	await dialog.getByRole('button', { name: '外す' }).click();
 	await expect(page.getByRole('heading', { name: 'メンバー（0 名）' })).toBeVisible();
@@ -2698,32 +2598,30 @@ test('チームでプロジェクトに参加させ、チームから外すと�
 	await expect(
 		memberPage.locator('aside').getByRole('link', { name: /チーム経由の参加/ })
 	).toHaveCount(0);
-
-	await memberContext.close();
-	await adminContext.close();
 });
 
-// 課題の詳細の「新規課題」。main-flow が作ったプロジェクト（ACME）と管理者を使う
 test('課題の詳細の「新規課題」から、一覧へ戻らずにそのプロジェクトの起票画面を開く', async ({
 	page
 }) => {
-	await login(page, 'admin@example.com');
+	await login(page, ADMIN);
+	await createProject(page, 'NEWISSUE', '椎システム');
+	await createIssue(page, 'NEWISSUE', 'ログインできない');
 	const main = page.getByRole('main');
 	const newIssue = main.getByRole('link', { name: '新規課題' });
 	const inSide = main.getByRole('complementary').getByRole('link', { name: '新規課題' });
 
 	// 2 列の画面では属性の列の上（一覧の見出しのボタンと同じ、ページの右上）
 	await page.setViewportSize({ width: 1280, height: 800 });
-	await page.goto('/projects/ACME/issues/1');
+	await page.goto('/projects/NEWISSUE/issues/1');
 	await expect(inSide).toBeVisible();
 	await expect(newIssue).toHaveCount(1);
 	await newIssue.click();
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/new$/);
+	await expect(page).toHaveURL(/\/projects\/NEWISSUE\/issues\/new$/);
 	await expect(page.getByRole('heading', { name: '新規課題' })).toBeVisible();
 
 	// 1 列の画面では属性の列が下へ回るので、課題キーの行の右端に 1 つだけ出す
 	await page.setViewportSize({ width: 1000, height: 800 });
-	await page.goto('/projects/ACME/issues/1');
+	await page.goto('/projects/NEWISSUE/issues/1');
 	await expect(newIssue).toBeVisible();
 	await expect(newIssue).toHaveCount(1);
 	await expect(inSide).toHaveCount(0);
@@ -2752,17 +2650,12 @@ test('課題の詳細の「新規課題」から、一覧へ戻らずにその�
 // コメント・変更履歴は新しいものだけが課題の詳細と一緒に届く（それぞれ 21 件。コメントの多い課題でも、開くたびの
 // D1 の読み取りと CPU 時間が増えない）。件数は数えて出し、以前のものは開いたとき・リンク先が以前のものにあるときに取る
 test('コメントの多い課題は新しいものだけを取り、以前のものは開いたときに取る', async ({ page }) => {
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME/issues/new');
-	await page.getByLabel('タイトル').fill('コメントの多い課題');
-	await page.getByRole('button', { name: '起票する' }).first().click();
-	await expect(page.getByRole('heading', { name: 'コメントの多い課題' })).toBeVisible();
+	await login(page, ADMIN);
+	await createProject(page, 'MANY', '榎システム');
+	await createIssue(page, 'MANY', 'コメントの多い課題');
 	const path = new URL(page.url()).pathname;
-	const number = Number(path.split('/').at(-1));
-	const [{ id: issueId }] = d1Local(
-		`select i.id from issue i join project p on p.id = i.project_id where p.key = 'ACME' and i.number = ${number}`
-	);
-	const [{ id: adminId }] = d1Local("select id from user where email = 'admin@example.com'");
+	const [{ id: issueId }] = d1Local(`select ${issueIdSql('MANY', 1)} as id`);
+	const [{ id: adminId }] = d1Local(`select id from user where email = '${ADMIN}'`);
 	// 1 時間前から 1 分ずつ、コメント 30 件と変更履歴 25 件
 	const start = Date.now() - 3_600_000;
 	const at = (i: number) => start + i * 60_000;
@@ -2848,7 +2741,7 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 	expect(copied).toBe(`${ORIGIN}${path}#comment-e2e-old-02`);
 
 	// 通知などのリンク先が以前のものなら、すべてを取ってからそこへスクロールする
-	await page.goto('/projects/ACME');
+	await page.goto('/projects/MANY');
 	allRequests.length = 0;
 	await page.goto(copied);
 	const target = page.locator('#comment-e2e-old-02');
@@ -2860,8 +2753,9 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトルと本文の編集・起票を送る', async ({
 	page
 }) => {
-	await login(page, 'admin@example.com');
-	await page.goto('/projects/ACME/issues/1');
+	await login(page, ADMIN);
+	await createProject(page, 'SHORTCUT', '樫システム');
+	await createIssue(page, 'SHORTCUT', 'ログインできない');
 	const heading = page.locator('section.detail h1');
 	const originalTitle = (await heading.textContent())!.trim();
 
@@ -2871,10 +2765,14 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 	await box.fill('ショートカットで送るコメント');
 	await box.press('ControlOrMeta+Enter');
 	await expect(
-		page.locator('article.comment').filter({ hasText: 'ショートカットで送るコメント' })
+		page
+			.locator('article.comment:not(.pending)')
+			.filter({ hasText: 'ショートカットで送るコメント' })
 	).toBeVisible();
 	await expect(box).toHaveText('');
-	const [posted] = d1Local('select body from comment order by created_at desc limit 1');
+	const [posted] = d1Local(
+		`select body from comment where issue_id = ${issueIdSql('SHORTCUT', 1)} order by created_at desc limit 1`
+	);
 	expect(posted.body).toBe('ショートカットで送るコメント');
 
 	// タイトル・本文の編集。本文の欄で押しても本文は変えずに（改行を足さずに）保存する
@@ -2888,7 +2786,9 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 	await body.press('ControlOrMeta+Enter');
 	await expect(heading).toHaveText('ショートカットで保存');
 	await expect(region).toBeHidden();
-	const [latest] = d1Local('select changes from issue_change order by created_at desc limit 1');
+	const [latest] = d1Local(
+		`select changes from issue_change where issue_id = ${issueIdSql('SHORTCUT', 1)} order by created_at desc limit 1`
+	);
 	expect(String(latest.changes)).toContain('"field":"title"');
 	expect(String(latest.changes)).not.toContain('"field":"description"');
 	// タイトルの欄でも送れる（元に戻す）
@@ -2898,14 +2798,16 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 	await expect(heading).toHaveText(originalTitle);
 
 	// 起票。本文の欄で押す
-	await page.goto('/projects/ACME/issues/new');
+	await page.goto('/projects/SHORTCUT/issues/new');
 	await page.getByRole('textbox', { name: 'タイトル' }).fill('ショートカットで起票');
 	const newBody = page.getByRole('textbox', { name: '本文' });
 	await expect(newBody).toHaveAttribute('contenteditable', 'true');
 	await newBody.fill('ショートカットで起票した本文');
 	await newBody.press('ControlOrMeta+Enter');
-	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/\d+$/);
+	await expect(page).toHaveURL(/\/projects\/SHORTCUT\/issues\/\d+$/);
 	await expect(page.locator('section.detail h1')).toHaveText('ショートカットで起票');
-	const [created] = d1Local("select description from issue where title = 'ショートカットで起票'");
+	const [created] = d1Local(
+		`select description from issue where id = ${issueIdSql('SHORTCUT', 2)}`
+	);
 	expect(created.description).toBe('ショートカットで起票した本文');
 });
