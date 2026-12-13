@@ -15,7 +15,12 @@ import {
 	type SQLWrapper
 } from 'drizzle-orm';
 import { inList } from '../db/limits';
-import { alias, unionAll, type SQLiteColumn } from 'drizzle-orm/sqlite-core';
+import {
+	alias,
+	unionAll,
+	type SQLiteColumn,
+	type SubqueryWithSelection
+} from 'drizzle-orm/sqlite-core';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
@@ -295,6 +300,67 @@ export function selectIssueListView<T extends Columns>(db: DB, extra: T) {
 		.leftJoin(parent, eq(issue.parentId, parent.id))
 		.leftJoin(issueType, eq(issue.typeId, issueType.id))
 		.leftJoin(milestone, eq(issue.milestoneId, milestone.id))
+		.$dynamic();
+}
+
+/**
+ * 自分の課題の 1 ページを選ぶ副問い合わせの列（myIssuePageView に渡す）。並び順の id と、名前を付ける ID の列も含む
+ */
+export const myIssuePageFields = {
+	id: issue.id,
+	number: issue.number,
+	title: issue.title,
+	status: issue.status,
+	priority: issue.priority,
+	startDate: issue.startDate,
+	dueDate: issue.dueDate,
+	createdAt: issue.createdAt,
+	updatedAt: issue.updatedAt,
+	projectId: issue.projectId,
+	assigneeIds: issue.assigneeIds,
+	parentId: issue.parentId,
+	typeId: issue.typeId,
+	milestoneId: issue.milestoneId
+};
+
+/**
+ * 自分の課題の画面の列（listViewColumns と同じ名前の列と、ステータスの名前・色、プロジェクトと担当者の ID）。
+ * page は 1 ページ分の課題を選んで LIMIT した副問い合わせ（myIssuePageFields）。LIMIT のある副問い合わせは外の join と
+ * 一つにならないので、親・種別・マイルストーン・ステータスは 1 ページ分の課題だけで引く（選びながら引くと、条件に合う
+ * 課題すべてで引く）。担当者・プロジェクトの名前は、自分の課題（my-issues.ts）が同じ batch で読む一覧から付ける
+ * （課題ごとに引くと、担当者 1 人で 3 行、プロジェクトで 1 行を読む）
+ */
+export function myIssuePageView(
+	db: DB,
+	page: SubqueryWithSelection<typeof myIssuePageFields, 'page'>
+) {
+	return db
+		.select({
+			number: page.number,
+			title: page.title,
+			typeName: sql<string | null>`${issueType.name}`.as('type_name'),
+			typeColor: sql<ColorName | null>`${issueType.color}`.as('type_color'),
+			status: page.status,
+			priority: page.priority,
+			startDate: page.startDate,
+			dueDate: page.dueDate,
+			parentNumber: sql<number | null>`${parent.number}`.as('parent_number'),
+			milestoneName: sql<string | null>`${milestone.name}`.as('milestone_name'),
+			createdAt: page.createdAt,
+			updatedAt: page.updatedAt,
+			statusName: sql<string | null>`${issueStatus.name}`.as('status_name'),
+			statusColor: sql<ColorName | null>`${issueStatus.color}`.as('status_color'),
+			projectId: page.projectId,
+			assigneeIds: page.assigneeIds
+		})
+		.from(page)
+		.leftJoin(parent, eq(page.parentId, parent.id))
+		.leftJoin(issueType, eq(page.typeId, issueType.id))
+		.leftJoin(milestone, eq(page.milestoneId, milestone.id))
+		.leftJoin(
+			issueStatus,
+			and(eq(issueStatus.projectId, page.projectId), eq(issueStatus.key, page.status))
+		)
 		.$dynamic();
 }
 
