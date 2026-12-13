@@ -730,6 +730,10 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 		page.getByRole('list', { name: 'カスタム絵文字一覧' }).getByRole('img', { name: ':ship_it:' })
 	).toBeVisible();
 	await page.goto(issueUrl);
+	// 開いた直後は、後から読み込むコメントの表示と入力欄の準備で画面の更新が続く。その最中にピッカーを開くと、
+	// ピッカーが更新されなくなる（カスタム絵文字が届いても出ない）ことが CI で起きたので、落ち着いてから開く
+	await expect(myComment.locator('.markdown')).toHaveText('@顧客 太郎 確認お願いします');
+	await expect(mentionBox).toHaveAttribute('contenteditable', 'true');
 	await myComment.getByLabel('リアクションを追加').first().click();
 	const shipped = page.waitForResponse((r) => r.url().includes('/reactToComment'));
 	await myComment
