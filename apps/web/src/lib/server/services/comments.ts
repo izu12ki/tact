@@ -1,8 +1,10 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, type Placeholder } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
+import type { DB } from '../db';
+import { cachedRead } from '../db/cached-read';
 import { customEmojiName } from '../../custom-emoji';
 import { REACTION_EMOJIS, type ReactionGroup } from '../../reactions';
 import { comment, commentReaction, issue as issueTable, user } from '../db/schema';
@@ -33,11 +35,11 @@ const BodyInput = v.object({
 });
 
 /** 課題を絞る条件（プロジェクトと番号）。プロジェクトは ID でもキーの副問い合わせでもよい */
-const ofIssue = (of: ProjectCond, number: number) =>
+const ofIssue = (of: ProjectCond, number: number | Placeholder) =>
 	and(of(issueTable.projectId), eq(issueTable.number, number));
 
-function commentsQuery(ctx: AppContext, of: ProjectCond, number: number) {
-	return ctx.db
+function commentsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+	return db
 		.select({
 			id: comment.id,
 			body: comment.body,
@@ -53,8 +55,8 @@ function commentsQuery(ctx: AppContext, of: ProjectCond, number: number) {
 		.orderBy(asc(comment.createdAt), asc(comment.id));
 }
 
-function reactionsQuery(ctx: AppContext, of: ProjectCond, number: number) {
-	return ctx.db
+function reactionsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+	return db
 		.select({
 			commentId: commentReaction.commentId,
 			emoji: commentReaction.emoji,
@@ -73,7 +75,7 @@ type CommentRow = Awaited<ReturnType<typeof commentsQuery>>[number];
 type ReactionRow = Awaited<ReturnType<typeof reactionsQuery>>[number];
 
 /** コメントにリアクションを付ける。絵文字は最初に付いた順、人は付けた順に並べる */
-function withReactions(rows: CommentRow[], reactions: ReactionRow[]) {
+export function withReactions(rows: CommentRow[], reactions: ReactionRow[]) {
 	const byComment = new Map<string, ReactionGroup[]>();
 	for (const r of reactions) {
 		const groups = byComment.get(r.commentId) ?? [];
@@ -85,13 +87,22 @@ function withReactions(rows: CommentRow[], reactions: ReactionRow[]) {
 	return rows.map((c) => ({ ...c, reactions: byComment.get(c.id) ?? [] }));
 }
 
+/** 課題のコメント（古い順）。ctx.readBatch 用（組み立てを使い回す。db/cached-read.ts）。課題の詳細の batch でも引く */
+export const commentRowsRead = cachedRead(['key', 'number'], (db, p) =>
+	commentsQuery(db, ofProject(db, p.key), p.number)
+);
+/** 課題のコメントに付いたリアクション。withReactions でコメントに付ける。ctx.readBatch 用 */
+export const reactionRowsRead = cachedRead(['key', 'number'], (db, p) =>
+	reactionsQuery(db, ofProject(db, p.key), p.number)
+);
+
 /** 課題が存在しない場合は空配列（課題の存在確認は getIssue で行う）。 */
 export async function listComments(ctx: AppContext, key: string, number: number) {
 	const p = await requireProject(ctx, key);
 	const of = byProjectId(p.id);
 	const [rows, reactions] = await Promise.all([
-		commentsQuery(ctx, of, number),
-		reactionsQuery(ctx, of, number)
+		commentsQuery(ctx.db, of, number),
+		reactionsQuery(ctx.db, of, number)
 	]);
 	return withReactions(rows, reactions);
 }
@@ -105,8 +116,8 @@ export async function getCommentRows(ctx: AppContext, key: string, number: numbe
 	const [access, issues, rows, reactions] = await ctx.readBatch([
 		projectAccessRead(ctx, key),
 		issueStateQuery(ctx.db, of, number),
-		commentsQuery(ctx, of, number),
-		reactionsQuery(ctx, of, number)
+		commentRowsRead(ctx.db, { key, number }),
+		reactionRowsRead(ctx.db, { key, number })
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [issue] = issues;

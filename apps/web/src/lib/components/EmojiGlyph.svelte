@@ -6,8 +6,10 @@
 	let { emoji, size = '1.25em' }: { emoji: string; size?: string } = $props();
 
 	const name = $derived(customEmojiName(emoji));
-	const custom = getCustomEmojis();
-	const url = $derived(name ? custom.current?.find((e) => e.name === name)?.url : undefined);
+	// 一覧はカスタム絵文字を出すときだけ取る（標準の絵文字だけなら取らない。リクエストを増やさないため）
+	const url = $derived(
+		name ? getCustomEmojis().current?.find((e) => e.name === name)?.url : undefined
+	);
 </script>
 
 {#if url}

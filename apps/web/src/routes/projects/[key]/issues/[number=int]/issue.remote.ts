@@ -6,7 +6,9 @@ import { can } from '#lib/server/authz.ts';
 import { renderMarkdown } from '#lib/markdown/render.ts';
 import { getUnreadCount } from '#lib/notifications.remote.ts';
 import { AppError } from '#lib/server/errors.ts';
+import type { AppContext } from '#lib/server/context.ts';
 import { remoteContext, runCommand, runForm, runQuery } from '#lib/server/remote-helpers.ts';
+import type { ProjectRow } from '#lib/server/services/projects.ts';
 import { deleteAttachment, getAttachmentRows } from '#lib/server/services/attachments.ts';
 import {
 	addComment,
@@ -17,7 +19,6 @@ import {
 } from '#lib/server/services/comments.ts';
 import { getIssueDetailRows } from '#lib/server/services/issue-detail.ts';
 import {
-	listIssueChanges,
 	readDescriptionDiff,
 	listParentCandidates,
 	updateIssue
@@ -49,6 +50,48 @@ function parseCustomFieldsJson(raw: string | undefined): Record<string, unknown>
 	return parsed as Record<string, unknown>;
 }
 
+/** コメント・添付を変更・削除できるかを決める、プロジェクトと課題の状態 */
+interface WriteState {
+	project: Pick<ProjectRow, 'key' | 'archivedAt'>;
+	issue: { deletedAt: Date | null };
+}
+
+type CommentRows = Awaited<ReturnType<typeof getCommentRows>>['comments'];
+type AttachmentRows = Awaited<ReturnType<typeof getAttachmentRows>>['attachments'];
+
+/** 画面に出すコメント（自分が編集・削除できるか付き）。課題の詳細と getComments で同じ形にする */
+function commentViews(ctx: AppContext, { project, issue }: WriteState, comments: CommentRows) {
+	return comments.map((c) => ({
+		...c,
+		canModify:
+			!project.archivedAt &&
+			!issue.deletedAt &&
+			can(ctx.actor, 'comment:modify', { authorId: c.authorId })
+	}));
+}
+
+/** 画面に出す添付（URL・画像か・自分が削除できるか付き）。課題の詳細と getAttachments で同じ形にする */
+function attachmentViews(
+	ctx: AppContext,
+	{ project, issue }: WriteState,
+	attachments: AttachmentRows
+) {
+	return attachments.map((a) => ({
+		...a,
+		url: attachmentUrl(project.key, a.id),
+		isImage: isSafeImage(a.contentType),
+		canDelete:
+			!project.archivedAt &&
+			!issue.deletedAt &&
+			can(ctx.actor, 'attachment:delete', { uploaderId: a.uploaderId })
+	}));
+}
+
+/**
+ * 課題の詳細。コメント・変更履歴・添付も同じリクエスト（同じ batch）で返す。リクエストを分けると、Workers の
+ * リクエスト数とアクセス権の確認の読み取りがその数だけかかる。コメントの投稿などのあとは getComments・getAttachments
+ * だけを取り直す（画面は届いた値をそれらの query に入れて使う）
+ */
 export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
 	return runQuery(async () => {
@@ -59,32 +102,34 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 				issue,
 				children,
 				assignees,
-				statuses,
-				issueTypes,
 				categories,
 				milestones,
 				customFields,
 				watching,
 				unread,
-				unreadCounts
+				unreadCounts,
+				comments,
+				changes,
+				attachments
 			},
 			projectKeys
 		] = await Promise.all([getIssueDetailRows(ctx, key, number), visibleProjectKeys(ctx)]);
 		const res = { reporterId: issue.reporterId };
 		// 削除した課題は閲覧だけできる
 		const writable = !project.archivedAt && !issue.deletedAt;
+		const state = { project, issue };
 		return {
+			/** この詳細を取った引数。コメント・添付の query をこれで作る（届いた値を入れる先） */
+			ref: { key, number },
 			issue: {
 				...issue,
 				// 消した属性・選択肢の値は送らない
 				customValues: existingCustomValues(customFields, issue.customValues),
 				descriptionHtml: renderMarkdown(issue.description, { projectKeys })
 			},
-			// コメントの Markdown はブラウザで HTML にする（getComments）。課題キーをリンクにするのに使う
+			// コメントの Markdown はブラウザで HTML にする（IssueView）。課題キーをリンクにするのに使う
 			projectKeys: [...projectKeys],
 			assignees,
-			statuses,
-			issueTypes,
 			categories,
 			customFields,
 			// 完了済みは選択肢から外す。ただし現在設定されているものは残す
@@ -94,6 +139,9 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 			/** 開いたときに既読にするものがあるか。なければ画面は既読のリクエストを送らず、unreadCounts でサイドバーを更新する */
 			unread,
 			unreadCounts,
+			comments: commentViews(ctx, state, comments),
+			changes,
+			attachments: attachmentViews(ctx, state, attachments),
 			perms: {
 				writable,
 				create: writable && can(ctx.actor, 'issue:create'),
@@ -116,25 +164,15 @@ export const getParentCandidates = query(IssueRef, ({ key, number }) => {
 
 /**
  * コメントは Markdown のまま返し、ブラウザで HTML にする（IssueView）。サーバーで変換すると
- * 件数に比例して CPU 時間がかかり、コメントの多い課題で Workers Free の 10ms を超えるため
+ * 件数に比例して CPU 時間がかかり、コメントの多い課題で Workers Free の 10ms を超えるため。
+ * 開いたときは課題の詳細と一緒に届くので、これはコメントの投稿・編集・削除・リアクションのあとに取り直すときに使う
  */
 export const getComments = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
 	return runQuery(async () => {
-		const { project, issue, comments } = await getCommentRows(ctx, key, number);
-		return comments.map((c) => ({
-			...c,
-			canModify:
-				!project.archivedAt &&
-				!issue.deletedAt &&
-				can(ctx.actor, 'comment:modify', { authorId: c.authorId })
-		}));
+		const { comments, ...state } = await getCommentRows(ctx, key, number);
+		return commentViews(ctx, state, comments);
 	});
-});
-
-export const getChanges = query(IssueRef, ({ key, number }) => {
-	const ctx = remoteContext();
-	return runQuery(() => listIssueChanges(ctx, key, number));
 });
 
 /** 履歴の本文の変更前後（圧縮して残してあるので、差分を開いたときに 1 件だけ読む） */
@@ -146,19 +184,12 @@ export const getDescriptionDiff = query(
 	}
 );
 
+/** 添付。開いたときは課題の詳細と一緒に届くので、これはコメントの投稿・添付の削除のあとに取り直すときに使う */
 export const getAttachments = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
 	return runQuery(async () => {
-		const { project, issue, attachments } = await getAttachmentRows(ctx, key, number);
-		return attachments.map((a) => ({
-			...a,
-			url: attachmentUrl(project.key, a.id),
-			isImage: isSafeImage(a.contentType),
-			canDelete:
-				!project.archivedAt &&
-				!issue.deletedAt &&
-				can(ctx.actor, 'attachment:delete', { uploaderId: a.uploaderId })
-		}));
+		const { attachments, ...state } = await getAttachmentRows(ctx, key, number);
+		return attachmentViews(ctx, state, attachments);
 	});
 });
 
@@ -186,13 +217,10 @@ export const saveIssue = form(
 	({ key, number, customFields, ...rest }) =>
 		runForm(async () => {
 			const input = { ...rest, customFields: parseCustomFieldsJson(customFields) };
-			const changed = await updateIssue(remoteContext(), key, number, input);
-			// 変わったものだけ同じ応答で返す（取り直す分だけ CPU 時間がかかる）。詳細は何も変わらなくても返す。
-			// 1 つも取り直さないと、ブラウザは画面のすべての query を取り直す
+			await updateIssue(remoteContext(), key, number, input);
+			// 取り直した詳細を同じ応答で返す（変更履歴と、本文で参照して紐付いた添付も入っている）。
+			// 何も変わらなくても返す。1 つも取り直さないと、ブラウザは画面のすべての query を取り直す
 			void getIssueDetail({ key, number }).refresh();
-			if (changed.length > 0) void getChanges({ key, number }).refresh();
-			// 添付は本文で参照したときだけ課題に紐付く
-			if (changed.includes('description')) void getAttachments({ key, number }).refresh();
 			return { saved: true };
 		})
 );

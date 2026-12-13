@@ -9,7 +9,6 @@ import {
 	type Locator,
 	type Page,
 	type Request,
-	type Response,
 	type Route
 } from '@playwright/test';
 import { inlineScriptHashes } from '#lib/csp-hash.ts';
@@ -220,33 +219,33 @@ async function dragBy(page: Page, target: Locator, dx: number) {
 	await page.mouse.up();
 }
 
-const ISSUE_QUERIES = ['getAttachments', 'getChanges', 'getComments', 'getIssueDetail'];
+/** 課題の詳細を開くときに取りにいきうる query */
+const ISSUE_QUERIES = ['getAttachments', 'getComments', 'getCustomEmojis', 'getIssueDetail'];
 
 /**
- * 課題の詳細を開く操作で、本文・コメント・履歴・添付の 4 つの query を同時に取りにいくこと。
- * 1 つずつ待つと、往復が長い環境（日本から米国の拠点に入る場合など）では待ちが 4 倍になる
+ * 課題の詳細を開く操作で取りにいく query が expected だけであること。コメント・変更履歴・添付は詳細と同じ応答で届き、
+ * カスタム絵文字の一覧はカスタム絵文字を出すときだけ取る（Workers の無料プランはリクエスト数に上限がある）。
+ * ready は詳細が描かれたら出るもの
  */
-async function expectIssueQueriesInParallel(page: Page, open: () => Promise<void>) {
-	const events: string[] = [];
-	const name = (url: string) => ISSUE_QUERIES.find((q) => new URL(url).pathname.endsWith(`/${q}`));
+async function expectIssueQueries(
+	page: Page,
+	open: () => Promise<void>,
+	ready: Locator,
+	expected: string[]
+) {
+	const requested: string[] = [];
 	const onRequest = (r: Request) => {
-		const q = name(r.url());
-		if (q) events.push(`request ${q}`);
-	};
-	const onResponse = (r: Response) => {
-		const q = name(r.url());
-		if (q) events.push(`response ${q}`);
+		const q = ISSUE_QUERIES.find((q) => new URL(r.url()).pathname.endsWith(`/${q}`));
+		if (q) requested.push(q);
 	};
 	page.on('request', onRequest);
-	page.on('response', onResponse);
 	await open();
-	await expect
-		.poll(() => events.filter((e) => e.startsWith('response')).length)
-		.toBe(ISSUE_QUERIES.length);
+	await expect(ready).toBeVisible();
+	await expect.poll(() => requested.length).toBe(expected.length);
+	// 取らないはずのものが後から出ていないかも見る
+	await page.waitForTimeout(300);
 	page.off('request', onRequest);
-	page.off('response', onResponse);
-	const firstResponse = events.findIndex((e) => e.startsWith('response'));
-	expect(events.slice(0, firstResponse).sort()).toEqual(ISSUE_QUERIES.map((q) => `request ${q}`));
+	expect(requested.sort()).toEqual(expected);
 }
 
 /** Webhook の受け口。受けたものを積んで 200 を返す（vite preview の Worker から 127.0.0.1 へ届く） */
@@ -863,7 +862,7 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page).toHaveURL(/\/projects\/ACME\/timeline$/);
 	await expect(listTab.getByRole('link', { name: 'トップページ改修' })).toBeHidden();
 	// 課題を開いて日付を入れると、タイムラインに出る
-	const issue1Ready = listTab.waitForResponse((r) => r.url().includes('/getComments'));
+	const issue1Ready = listTab.waitForResponse((r) => r.url().includes('/getIssueDetail'));
 	await listTab.getByRole('link', { name: 'ログインできない' }).click();
 	await issue1Ready;
 	await listTab.getByLabel('開始日').fill(jstDay(1));
@@ -925,9 +924,9 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	// 前に開いた課題の詳細がブラウザに残っていても、開き直したときは古い値で既読にするかを決めない。
 	// 課題一覧へ移った後で管理者がコメントし、ゲストが課題を開き直すと、そのコメントの通知は既読になる。
 	// 読み込み直して、未読のない詳細（既読のリクエストを送らない値）をブラウザに持たせてから移る
-	const reloaded = page.waitForResponse((r) => r.url().includes('/getComments'));
 	await page.reload();
-	await reloaded;
+	// コメントはブラウザで HTML にするので、出ていれば読み込み（hydration）が済んでいる
+	await expect(page.locator('.markdown').getByText('@顧客 太郎 確認お願いします')).toBeVisible();
 	await page
 		.locator('aside')
 		.getByRole('link', { name: /ACME サイト改修/ })
@@ -963,9 +962,15 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(page.getByTestId('column-in_progress').getByTestId('card-1')).toBeVisible();
 	await page.reload();
 	await expect(page.getByTestId('column-in_progress').getByTestId('card-1')).toBeVisible();
-	// カードのクリックで右側のシートに詳細を出す（ページは遷移しない）。詳細の取得は同時に始める
-	await expectIssueQueriesInParallel(page, () => page.getByTestId('card-1').click());
+	// カードのクリックで右側のシートに詳細を出す（ページは遷移しない）。取りにいくのは詳細と、
+	// コメントに付いたカスタム絵文字（6b の :ship_it:）を出すための一覧だけ
 	const boardSheet = page.getByRole('complementary', { name: 'ACME-1' });
+	await expectIssueQueries(
+		page,
+		() => page.getByTestId('card-1').click(),
+		boardSheet.locator('button.reaction img'),
+		['getCustomEmojis', 'getIssueDetail']
+	);
 	await expect(boardSheet.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
 	await expect(page).toHaveURL(/\/projects\/ACME\/board$/);
 	await page.keyboard.press('Escape');
@@ -1134,8 +1139,14 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	// 8e. シートで保存するのは変えた項目だけ。開いた後にほかで変わった項目を、表示していた古い値で戻さない
 	// 動かすバーがシートに隠れないよう、ACME-2 の開始日から表示する
 	await page.goto(`/projects/ACME/timeline?from=${jstDay(4)}`);
-	await page.getByTestId('open-2').click();
 	const sheet2 = page.getByRole('complementary', { name: 'ACME-2' });
+	// カスタム絵文字のない課題では、取りにいくのは詳細だけ（コメントのリアクションのピッカーを開くまで一覧は取らない）
+	await expectIssueQueries(
+		page,
+		() => page.getByTestId('open-2').click(),
+		sheet2.getByRole('textbox', { name: 'コメントを追加' }),
+		['getIssueDetail']
+	);
 	await sheet2.getByLabel('開始日').fill(jstDay(5));
 	await sheet2.getByRole('button', { name: '保存' }).click();
 	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(5));

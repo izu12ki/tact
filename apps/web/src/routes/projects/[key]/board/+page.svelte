@@ -23,7 +23,7 @@
 		type Status
 	} from '#lib/labels.ts';
 	import IssueSheet from '../IssueSheet.svelte';
-	import { getChanges, getIssueDetail } from '../issues/[number=int]/issue.remote';
+	import { getIssueDetail } from '../issues/[number=int]/issue.remote';
 	import { boardArg } from './board-arg';
 	import { getBoard, moveCard } from './board.remote';
 	import type { PageProps } from './$types';
@@ -163,12 +163,9 @@
 			});
 			// 取り直した結果は受け取り済みなので、引数を切り替えても取得は出ない
 			if (nextLimits !== limits) loaded = { scope, limits: nextLimits };
-			// シートで開いている課題なら、表示中のステータスも取り直す
+			// シートで開いている課題なら、表示中のステータスと履歴も取り直す（履歴は詳細と一緒に届く）
 			if (items[idx].number === opened) {
 				getIssueDetail({ key: ref.key, number: opened })
-					.refresh()
-					.catch(() => {});
-				getChanges({ key: ref.key, number: opened })
 					.refresh()
 					.catch(() => {});
 			}
@@ -352,6 +349,8 @@
 		<IssueSheet
 			projectKey={data.project.key}
 			number={opened}
+			statuses={data.statuses}
+			issueTypes={data.issueTypes}
 			onclose={() => (opened = null)}
 			onsaved={() =>
 				getBoard(ref)
