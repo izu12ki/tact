@@ -4,8 +4,9 @@
  * 担当者の検証・変更履歴の名前・通知の受け取り手など、書き込みの判断は元の表を読む（assignableUsersQuery・
  * assignableAmongQuery）。この行がもし古くなっても、画面の候補が古く見えるだけになる
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQLWrapper } from 'drizzle-orm';
 import type { DB } from '../db';
+import { inList } from '../db/limits';
 import { project, projectAssignable } from '../db/schema';
 import { cachedByKey, type ProjectCond } from './project-access';
 import { assignableUsersQuery } from './projects';
@@ -31,6 +32,24 @@ export function assignableCacheQuery(db: DB, of: ProjectCond) {
 
 /** 組み立てを使い回す（db/cached-read.ts） */
 export const assignableUsersRead = cachedByKey(assignableCacheQuery);
+
+/**
+ * 複数のプロジェクトの候補の行（プロジェクトごとに 1 行）。readBatch に入れられる。
+ * 行がないプロジェクト（トリガーの漏れ）は返さない。その候補は名前を付ける側（issueNamer）がユーザーの表から引く
+ */
+export function assignableOfProjects(db: DB, projectIds: SQLWrapper) {
+	return db
+		.select({ users: projectAssignable.users })
+		.from(projectAssignable)
+		.where(inList(projectAssignable.projectId, projectIds));
+}
+
+/** assignableOfProjects の行の候補をつなげる（同じ人は 1 回） */
+export function mergeAssignable(rows: { users: string }[]): AssignableUser[] {
+	const byId = new Map<string, AssignableUser>();
+	for (const r of rows) for (const u of JSON.parse(r.users) as AssignableUser[]) byId.set(u.id, u);
+	return [...byId.values()];
+}
 
 /** assignableCacheQuery の行を候補の配列にする。プロジェクトがなければ空 */
 export function toAssignable(rows: { users: string }[]): AssignableUser[] {

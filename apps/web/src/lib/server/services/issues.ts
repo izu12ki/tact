@@ -298,6 +298,26 @@ export function selectIssueListView<T extends Columns>(db: DB, extra: T) {
 		.$dynamic();
 }
 
+/**
+ * 自分の課題の画面の列（selectIssueListView から担当者の名前を除き、プロジェクトと担当者の ID を足したもの）。
+ * 担当者・プロジェクトの名前は、自分の課題（my-issues.ts）が同じ batch で読む一覧から付ける。
+ * 課題ごとに引くと、担当者 1 人で 3 行、プロジェクトで 1 行を読む。join は selectIssueListView と同じ
+ */
+export function selectMyIssueView<T extends Columns>(db: DB, extra: T) {
+	return db
+		.select({
+			...shownColumns,
+			projectId: issue.projectId,
+			assigneeIds: issue.assigneeIds,
+			...extra
+		})
+		.from(issue)
+		.leftJoin(parent, eq(issue.parentId, parent.id))
+		.leftJoin(issueType, eq(issue.typeId, issueType.id))
+		.leftJoin(milestone, eq(issue.milestoneId, milestone.id))
+		.$dynamic();
+}
+
 /** issueListQuery（selectIssueList）の行の JSON の列を assignees・categories に直す */
 export function toIssueListItems<R extends { assigneesJson: string; categoriesJson: string }>(
 	rows: R[]
