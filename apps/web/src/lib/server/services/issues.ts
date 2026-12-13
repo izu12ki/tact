@@ -37,6 +37,7 @@ import {
 } from '#lib/board-limits.ts';
 import { normalizeStatuses, type DueFilter, type ListFilters } from '#lib/issue-filters.ts';
 import { DEFAULT_ISSUE_SORT, type IssueSort } from '#lib/issue-sort.ts';
+import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
 import { cachedRead } from '../db/cached-read';
 import { authorize, can } from '../authz';
 import type { BatchItem } from 'drizzle-orm/batch';
@@ -1210,9 +1211,13 @@ export function issueStateQuery(db: DB, of: ProjectCond, number: number) {
 		.where(and(of(issue.projectId), eq(issue.number, number)));
 }
 
-/** 課題の変更履歴（古い順）。ctx.readBatch 用（組み立てを使い回す。db/cached-read.ts）。課題の詳細の batch でも引く */
-export const issueChangesRead = cachedRead(['key', 'number'], (db, p) => {
-	const of = ofProject(db, p.key);
+/**
+ * 課題の詳細で返すコメント・変更履歴の件数（それぞれ新しいものから）。最初に出す件数より 1 件多く読み、
+ * それより前があるかを見分ける
+ */
+export const RECENT_ACTIVITY_LIMIT = RECENT_ACTIVITY_COUNT + 1;
+
+function issueChangesSelect(db: DB, of: ProjectCond, number: number | Placeholder) {
 	return db
 		.select({
 			id: issueChange.id,
@@ -1226,9 +1231,30 @@ export const issueChangesRead = cachedRead(['key', 'number'], (db, p) => {
 		.from(issueChange)
 		.innerJoin(user, eq(user.id, issueChange.actorId))
 		.innerJoin(issue, eq(issue.id, issueChange.issueId))
-		.where(and(of(issue.projectId), eq(issue.number, p.number)))
-		.orderBy(asc(issueChange.createdAt), asc(issueChange.id));
-});
+		.where(and(of(issue.projectId), eq(issue.number, number)));
+}
+
+/** 課題の変更履歴（古い順）。ctx.readBatch 用（組み立てを使い回す。db/cached-read.ts） */
+export const issueChangesRead = cachedRead(['key', 'number'], (db, p) =>
+	issueChangesSelect(db, ofProject(db, p.key), p.number).orderBy(
+		asc(issueChange.createdAt),
+		asc(issueChange.id)
+	)
+);
+
+/**
+ * 新しい変更履歴 RECENT_ACTIVITY_LIMIT 件（新しい順）。ctx.readBatch 用。課題の詳細の batch で引く。
+ * 索引 issue_change_issue_created_idx の順なので、この件数だけ読んで止まる
+ */
+export const recentIssueChangesRead = cachedRead(['key', 'number'], (db, p) =>
+	issueChangesSelect(db, ofProject(db, p.key), p.number)
+		.orderBy(desc(issueChange.createdAt), desc(issueChange.id))
+		.limit(RECENT_ACTIVITY_LIMIT)
+);
+
+/** 課題の変更履歴の件数（索引だけを数える）。sql の select の項目に使う */
+export const issueChangeCountOf = (issueId: string) =>
+	sql<number>`(select count(*) from ${issueChange} where ${issueChange.issueId} = ${issueId})`;
 
 /** 課題の変更履歴（古い順）。アクセス権の確認と合わせて 1 往復 */
 export async function listIssueChanges(ctx: AppContext, key: string, number: number) {

@@ -9,8 +9,22 @@ import { issue, notification, user, watch } from '../db/schema';
 import { AppError } from '../errors';
 import { customFieldsQuery, toCustomFieldDef } from './custom-fields';
 import { categoriesQuery, milestonesQuery } from './issue-fields';
-import { issueChangesRead, type AssigneeRef } from './issues';
-import { commentRowsRead, reactionRowsRead, withReactions } from './comments';
+import {
+	RECENT_ACTIVITY_LIMIT,
+	issueChangeCountOf,
+	issueChangesRead,
+	issueStateQuery,
+	recentIssueChangesRead,
+	type AssigneeRef
+} from './issues';
+import {
+	commentCountOf,
+	commentRowsRead,
+	reactionRowsRead,
+	recentCommentRowsRead,
+	recentReactionRowsRead,
+	withReactions
+} from './comments';
 import { issueAttachmentsRead } from './attachments';
 import {
 	cachedByKey,
@@ -175,6 +189,8 @@ const customFieldsOf = cachedByKey(customFieldsQuery);
  * assignee_ids を副問い合わせで開いて同じ batch で引く。
  * コメント・変更履歴・添付も同じ batch で引く。別のリクエストにすると、Workers のリクエスト数（無料プランは
  * 1 日 10 万）とアクセス権の確認の読み取りがリクエストごとにかかる。
+ * コメントと変更履歴は、それぞれ新しいものから RECENT_ACTIVITY_LIMIT 件だけ引く（多い課題でも読み取りと CPU 時間が
+ * 増えない）。どちらかが上限に届いたとき（それより前がある）だけ、件数を数えるもう 1 往復を送る（画面に件数を出す）。
  * ステータスと課題種別は引かない。画面はプロジェクトのレイアウトが読み込んだものを使う
  */
 export async function getIssueDetailRows(ctx: AppContext, key: string, number: number) {
@@ -207,9 +223,9 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 		customFieldsOf(db, key),
 		unreadNotificationRead(db, { key, number, actorId: ctx.actor.id }),
 		unreadCountsRead(db, { actorId: ctx.actor.id }),
-		commentRowsRead(db, { key, number }),
-		reactionRowsRead(db, { key, number }),
-		issueChangesRead(db, { key, number }),
+		recentCommentRowsRead(db, { key, number }),
+		recentReactionRowsRead(db, { key, number }),
+		recentIssueChangesRead(db, { key, number }),
 		issueAttachmentsRead(db, { key, number })
 	]);
 
@@ -217,6 +233,7 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 	const assignable = toAssignable(assignableRows);
 	const [row] = issueRows;
 	if (!row) throw new AppError('not_found', '課題が見つかりません');
+	const totals = await activityTotals(ctx, row.issue.id, commentRows.length, changes.length);
 
 	// 課題と子課題の担当者の名前。無効化・脱退した人も、担当のままなら名前を出す
 	const byId = new Map(people.map((u) => [u.id, u]));
@@ -261,11 +278,52 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 			(unreadNotification.length > 0 || watching.some((w) => w.unread)),
 		/** サイドバーの未読数。既読にするものがないときは、画面はこれでサイドバーを更新する（取り直さない） */
 		unreadCounts: toUnreadCounts(counts),
-		/** コメント（古い順、リアクション付き） */
-		comments: withReactions(commentRows, reactionRows),
-		/** 変更履歴（古い順） */
-		changes,
+		/** 新しいコメント RECENT_ACTIVITY_LIMIT 件まで（古い順、リアクション付き） */
+		comments: withReactions(commentRows.toReversed(), reactionRows),
+		/** 新しい変更履歴 RECENT_ACTIVITY_LIMIT 件まで（古い順） */
+		changes: changes.toReversed(),
+		/** コメントと変更履歴の件数（返さなかったものも含む） */
+		commentTotal: totals.comments,
+		changeTotal: totals.changes,
 		/** 紐付いた添付（古い順） */
 		attachments
 	};
+}
+
+/**
+ * コメントと変更履歴の件数。読んだ件数が上限に届いていなければそれが件数なので、DB には問い合わせない。
+ * 届いていれば、索引だけを数える問い合わせを 1 往復送る
+ */
+async function activityTotals(
+	ctx: AppContext,
+	issueId: string,
+	comments: number,
+	changes: number
+): Promise<{ comments: number; changes: number }> {
+	if (comments < RECENT_ACTIVITY_LIMIT && changes < RECENT_ACTIVITY_LIMIT)
+		return { comments, changes };
+	const [counted] = await ctx.db
+		.select({ comments: commentCountOf(issueId), changes: issueChangeCountOf(issueId) })
+		.from(issue)
+		.where(eq(issue.id, issueId));
+	return counted ?? { comments, changes };
+}
+
+/**
+ * 課題のすべてのコメント（リアクション付き）と変更履歴（どちらも古い順）。課題の詳細は新しいものしか返さないので、
+ * 画面で以前のものを開いたときに取る。1 回の batch（D1 への 1 往復）で引く。参加していないプロジェクト・無い課題は not_found
+ */
+export async function getActivityRows(ctx: AppContext, key: string, number: number) {
+	const { db } = ctx;
+	const [access, issues, commentRows, reactionRows, changes] = await ctx.readBatch([
+		projectAccessRead(ctx, key),
+		issueStateQuery(db, ofProject(db, key), number),
+		commentRowsRead(db, { key, number }),
+		reactionRowsRead(db, { key, number }),
+		issueChangesRead(db, { key, number })
+	]);
+	const project = checkProjectAccess(ctx, access);
+	const [state] = issues;
+	if (!state) throw new AppError('not_found', '課題が見つかりません');
+	return { project, issue: state, comments: withReactions(commentRows, reactionRows), changes };
 }

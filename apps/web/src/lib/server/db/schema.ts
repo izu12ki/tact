@@ -544,7 +544,8 @@ export const comment = sqliteTable(
 		createdAt: createdAt(),
 		updatedAt: updatedAt()
 	},
-	(t) => [index('comment_issue_idx').on(t.issueId)]
+	// 課題の詳細は新しいものから決まった件数だけ読む（作成日時の順に並んだ索引なら、その件数だけ読んで止まる）
+	(t) => [index('comment_issue_created_idx').on(t.issueId, t.createdAt, t.id)]
 );
 
 /** コメントへの絵文字リアクション。1 人が同じ絵文字を付けられるのは 1 回 */
@@ -597,7 +598,8 @@ export const issueChange = sqliteTable(
 		descriptionDiff: blob('description_diff', { mode: 'buffer' }),
 		createdAt: createdAt()
 	},
-	(t) => [index('issue_change_issue_idx').on(t.issueId)]
+	// コメントと同じく、課題の詳細は新しいものから決まった件数だけ読む
+	(t) => [index('issue_change_issue_created_idx').on(t.issueId, t.createdAt, t.id)]
 );
 
 // issueId が null の行は「仮置き」（起票・コメント投稿前にアップロードしたもの）
