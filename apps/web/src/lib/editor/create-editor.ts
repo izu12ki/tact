@@ -5,6 +5,7 @@ import { CheckListExtension, ListExtension } from '@lexical/list';
 import {
 	$convertFromMarkdownString,
 	$convertToMarkdownString,
+	$generateNodesFromMarkdownString,
 	MdastBlockquoteExtension,
 	MdastCodeExtension,
 	MdastExtension,
@@ -16,13 +17,16 @@ import {
 	MdastStrikethroughExtension,
 	MdastTaskListExtension
 } from '@lexical/mdast';
-import { RichTextExtension } from '@lexical/rich-text';
+import { QuoteContainerReplacementExtension, RichTextExtension } from '@lexical/rich-text';
 import {
+	$createParagraphNode,
 	$getRoot,
+	$isParagraphNode,
 	$setSelection,
 	CLEAR_HISTORY_COMMAND,
 	defineExtension,
-	type LexicalEditor
+	type LexicalEditor,
+	type ParagraphNode
 } from 'lexical';
 import { MarkdownNodesExtension } from './nodes';
 import { PasteCleanupExtension } from './paste';
@@ -33,6 +37,8 @@ export interface MarkdownEditorHandle {
 	setMarkdown(md: string): void;
 	/** 未編集なら setMarkdown で渡した文字列そのものを返す */
 	getMarkdown(): string;
+	/** Markdown を末尾に足し、その下の空の段落にキャレットを置く（続けて書く行が引用などの中にならないように） */
+	appendMarkdown(md: string): void;
 	destroy(): void;
 }
 
@@ -50,6 +56,9 @@ export function createMarkdownEditor(opts: {
 			namespace: 'project-manager-markdown',
 			dependencies: [
 				RichTextExtension,
+				// 引用はブロック（段落・リスト・コードブロック）を入れられるものにする。行だけの引用では、
+				// 「> 1. a」や引用の中のコードブロックが、読み込みやツールバーの「引用」で平らな行になる
+				QuoteContainerReplacementExtension,
 				HistoryExtension,
 				// ツールバーのコマンド（リスト・チェックリスト・リンク）の処理を登録する
 				ListExtension,
@@ -115,6 +124,25 @@ export function createMarkdownEditor(opts: {
 		editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
 	};
 
+	const appendMarkdown = (md: string) => {
+		editor.update(
+			() => {
+				const root = $getRoot();
+				// 末尾が空の段落（空の入力欄など）なら、その前に入れてそこにキャレットを置く
+				const last = root.getLastChild();
+				let tail: ParagraphNode;
+				if ($isParagraphNode(last) && last.isEmpty()) tail = last;
+				else {
+					tail = $createParagraphNode();
+					root.append(tail);
+				}
+				for (const node of $generateNodesFromMarkdownString(md)) tail.insertBefore(node);
+				tail.select();
+			},
+			{ discrete: true }
+		);
+	};
+
 	const unregister = editor.registerUpdateListener(
 		({ dirtyElements, dirtyLeaves, prevEditorState, tags }) => {
 			if (!opts.onChange || tags.has(LOAD_TAG)) return;
@@ -132,6 +160,7 @@ export function createMarkdownEditor(opts: {
 		editor,
 		setMarkdown,
 		getMarkdown,
+		appendMarkdown,
 		destroy() {
 			unregister();
 			editor.setRootElement(null);

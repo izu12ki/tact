@@ -1,4 +1,6 @@
+import { $insertGeneratedNodes } from '@lexical/clipboard';
 import { $isCodeNode } from '@lexical/code-core';
+import { $generateNodesFromDOM } from '@lexical/html';
 import { $generateNodesFromMarkdownString } from '@lexical/mdast';
 import { $findMatchingParent, mergeRegister } from '@lexical/utils';
 import {
@@ -23,6 +25,23 @@ const FORMATTED_HTML =
 
 /** このエディタどうしのコピーに付くデータ。ノードのまま取り込めるので、Lexical に任せる */
 const LEXICAL_MIME = 'application/x-lexical-editor';
+
+/**
+ * 表示した Markdown のコードブロック（`<pre><code class="language-sql">…\n</code></pre>`）を、取り込める形に直す。
+ * そのままだと、最後の改行がコードブロックの空の行になり、言語の指定（Lexical は data-language を読む）がなくなる
+ */
+function normalizeCodeBlocks(dom: Document): void {
+	for (const pre of dom.querySelectorAll('pre')) {
+		const lang = pre
+			.querySelector('code[class*="language-"]')
+			?.className.match(/(?:^|\s)language-([\w+#.-]+)/)?.[1];
+		if (lang && !pre.hasAttribute('data-language')) pre.setAttribute('data-language', lang);
+		const walker = dom.createTreeWalker(pre, NodeFilter.SHOW_TEXT);
+		let last: Node | null = null;
+		while (walker.nextNode()) last = walker.currentNode;
+		if (last?.textContent?.endsWith('\n')) last.textContent = last.textContent.slice(0, -1);
+	}
+}
 
 /** 貼り付ける場所がコードブロックの中か（中では Markdown として読まず、文字のまま入れる） */
 function $inCodeBlock(): boolean {
@@ -59,8 +78,17 @@ export const PasteCleanupExtension = defineExtension({
 					if (/<table[\s>]/i.test(html)) return false;
 					const text = data.getData('text/plain');
 					if (text === '') return false;
-					if (FORMATTED_HTML.test(html) && !TABLE_DELIMITER.test(text)) return false;
 					// コマンドの処理は更新の中で呼ばれるので、そのまま選択を読み、ノードを入れられる
+					if (FORMATTED_HTML.test(html) && !TABLE_DELIMITER.test(text)) {
+						const selection = $getSelection();
+						// コードブロックを含む HTML だけ、直してから取り込む（ほかは Lexical に任せる）
+						if (!/<pre[\s>]/i.test(html) || !selection || $inCodeBlock()) return false;
+						const dom = new DOMParser().parseFromString(html, 'text/html');
+						normalizeCodeBlocks(dom);
+						e.preventDefault();
+						$insertGeneratedNodes(editor, $generateNodesFromDOM(editor, dom), selection);
+						return true;
+					}
 					if ($inCodeBlock()) return false;
 					e.preventDefault();
 					$insertNodes($generateNodesFromMarkdownString(text));

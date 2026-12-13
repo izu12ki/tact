@@ -75,16 +75,50 @@ describe('runFormat', () => {
 		expect(h.getMarkdown()).toBe('abc');
 	});
 
-	it('quote は選択したブロックを引用にし、もう一度で戻す', async () => {
+	it('quote は選択したブロックを 1 つの引用にまとめ、もう一度で戻す', async () => {
 		const h = selectAll('a\n\nb');
 		runFormat(h.editor, 'quote');
 		await flush();
-		expect(h.getMarkdown()).toBe('> a\n\n> b');
+		expect(h.getMarkdown()).toBe('> a\n>\n> b');
 		expect(activeFormats(h.editor).has('quote')).toBe(true);
 		runFormat(h.editor, 'quote');
 		await flush();
 		expect(h.getMarkdown()).toBe('a\n\nb');
 		expect(activeFormats(h.editor).has('quote')).toBe(false);
+	});
+});
+
+describe('quote でリスト・コードブロックを崩さない', () => {
+	it.each([
+		[
+			'番号付きリスト',
+			'確認しました。\n\n1. 課題一覧を開く\n2. 「対応中」に絞り込む\n\n3 で 0 件になります。',
+			'> 確認しました。\n>\n> 1. 課題一覧を開く\n> 2. 「対応中」に絞り込む\n>\n> 3 で 0 件になります。'
+		],
+		[
+			'インラインコードとコードブロック',
+			'原因は `listIssues` でした。\n\n```sql\nORDER BY updated_at DESC, id DESC\n```',
+			'> 原因は `listIssues` でした。\n>\n> ```sql\n> ORDER BY updated_at DESC, id DESC\n> ```'
+		],
+		['箇条書きとチェックリスト', '- a\n- [ ] b', '> - a\n> - [ ] b']
+	])('%s', async (_, md, quoted) => {
+		const h = selectAll(md);
+		runFormat(h.editor, 'quote');
+		await flush();
+		expect(h.getMarkdown()).toBe(quoted);
+		expect(activeFormats(h.editor).has('quote')).toBe(true);
+		// もう一度押すと引用を外して元に戻す
+		runFormat(h.editor, 'quote');
+		await flush();
+		expect(h.getMarkdown()).toBe(md);
+	});
+
+	it('引用の中のリスト・コードブロックを読み込み、編集しても崩さない', async () => {
+		const md = '> 1. a\n> 2. b\n>\n> ```sql\n> x\n> ```';
+		const h = caretAt(md);
+		h.editor.update(() => $getRoot().getAllTextNodes()[0].setTextContent('a2'), { discrete: true });
+		await flush();
+		expect(h.getMarkdown()).toBe(md.replace('1. a', '1. a2'));
 	});
 });
 

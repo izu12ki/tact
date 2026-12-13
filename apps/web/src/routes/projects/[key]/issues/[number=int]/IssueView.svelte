@@ -34,6 +34,7 @@
 		Plus,
 		Shapes,
 		Tag,
+		TextQuote,
 		Timer,
 		Trash2,
 		UsersRound
@@ -82,6 +83,7 @@
 		visibleCustomValues
 	} from '#lib/custom-fields.ts';
 	import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
+	import { quoteComment } from '#lib/comment-quote.ts';
 	import { toggleReactionIn } from '#lib/reactions.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { downloadUrl } from '#lib/download.ts';
@@ -520,6 +522,10 @@
 		commentWriter?.cancel();
 		if (commentTarget) clearDraft(commentTarget);
 		commentDraft = null;
+	}
+	/** コメントを引用して、新しいコメントの欄の末尾に入れる（Backlog の「引用」） */
+	function quote(body: string) {
+		commentEditor?.appendMarkdown(quoteComment(body));
 	}
 	/** 帯のボタンは消えるので、コメントの欄にフォーカスを移す（エディタが復元した本文を読み込んでから） */
 	async function focusCommentEditor() {
@@ -1284,6 +1290,15 @@
 														.map((g) => g.emoji)}
 													onpick={(emoji) => react(c.id, emoji)}
 												/>
+												<button
+													type="button"
+													class="icon-btn"
+													aria-label="引用"
+													title="引用"
+													onclick={() => quote(c.body)}
+												>
+													<TextQuote />
+												</button>
 											{/if}
 											{#if c.canModify}
 												<button

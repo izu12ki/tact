@@ -7,13 +7,14 @@ import {
 	INSERT_UNORDERED_LIST_COMMAND,
 	REMOVE_LIST_COMMAND
 } from '@lexical/list';
-import { $createQuoteNode, $isQuoteNode } from '@lexical/rich-text';
+import { $createQuoteContainerNode, $isQuoteNode } from '@lexical/rich-text';
 import { $setBlocksType } from '@lexical/selection';
 import { $findMatchingParent, mergeRegister } from '@lexical/utils';
 import {
 	$createLineBreakNode,
 	$createParagraphNode,
 	$createTextNode,
+	$getRoot,
 	$getSelection,
 	$isRangeSelection,
 	COMMAND_PRIORITY_LOW,
@@ -81,12 +82,12 @@ export function runFormat(editor: LexicalEditor, f: Format): void {
 			setLink(editor, null);
 			return;
 		case 'quote':
-			// 引用の中なら段落に戻し、外なら選択したブロックを引用にする
+			// 引用の中なら引用を外し、外なら選択したブロックを 1 つの引用にまとめる
 			editor.update(() => {
 				const selection = $getSelection();
 				if (!$isRangeSelection(selection)) return;
-				if ($inQuote(selection)) $setBlocksType(selection, $createParagraphNode);
-				else $setBlocksType(selection, () => $createQuoteNode());
+				if ($inQuote(selection)) $unwrapQuote(selection);
+				else $wrapInQuote(selection);
 			});
 			return;
 		case 'bullet':
@@ -103,6 +104,42 @@ export function runFormat(editor: LexicalEditor, f: Format): void {
 				);
 		}
 	}
+}
+
+/**
+ * 選択したブロック（文書の直下のもの。リストは全体）を 1 つの引用に入れる。ブロックごとに引用へ置き換えると
+ * （$setBlocksType）、リストの項目やコードブロックが引用の行になり、番号やコードの囲みがなくなる
+ */
+function $wrapInQuote(selection: RangeSelection) {
+	const keys = new Set<string>();
+	for (const node of [
+		selection.anchor.getNode(),
+		...selection.getNodes(),
+		selection.focus.getNode()
+	]) {
+		const top = node.getTopLevelElement();
+		if (top) keys.add(top.getKey());
+	}
+	const blocks = $getRoot()
+		.getChildren()
+		.filter((b) => keys.has(b.getKey()));
+	if (blocks.length === 0) return;
+	const quote = $createQuoteContainerNode();
+	blocks[0].insertBefore(quote);
+	quote.append(...blocks);
+}
+
+/** キャレットのいる引用を外し、中のブロックをその場所に戻す */
+function $unwrapQuote(selection: RangeSelection) {
+	const quote = $findMatchingParent(selection.anchor.getNode(), $isQuoteNode);
+	if (!quote) return;
+	if (!quote.isShadowRoot()) {
+		// 行だけの引用（ブロックを持たない）は段落に戻す
+		$setBlocksType(selection, $createParagraphNode);
+		return;
+	}
+	for (const child of quote.getChildren()) quote.insertBefore(child);
+	quote.remove();
 }
 
 /** 1 行の選択はインラインコード、複数行ならコードブロック（コードブロックの中なら段落に戻す） */

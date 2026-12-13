@@ -686,6 +686,16 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(editBox).toBeHidden();
 	await expect(myComment.locator('.markdown .mention')).toHaveText('@顧客 太郎');
 	await expect(myComment.locator('.markdown')).toHaveText('@顧客 太郎 確認お願いします');
+	// 「引用」で、コメントを Markdown の引用にして入力欄に入れる（メンションは文字にして、通知し直さない）。続けて打つと引用の外に入る
+	await myComment.getByRole('button', { name: '引用' }).click();
+	await expect(mentionBox).toBeFocused();
+	await expect(mentionBox.locator('blockquote')).toHaveText('@顧客 太郎 確認お願いします');
+	await page.keyboard.type('了解です');
+	await expect(commentSource).toHaveValue('> @顧客 太郎 確認お願いします\n\n了解です');
+	// 投稿せずに消す
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await expect(commentSource).toHaveValue('');
 	// 絵文字でリアクションし、ホバーで誰が付けたかを出す。もう一度押すと外れる
 	await myComment.getByLabel('リアクションを追加').first().click();
 	// 画面は保存を待たずに先に表示を変えるので、再読み込みの前に保存の応答を待つ（遠い環境では再読み込みが送信を打ち切る）
