@@ -23,7 +23,10 @@ import { defaultFieldInserts } from './services/issue-fields';
  * - db.batch() の結果は列名をキーにした行で返る（drizzle はその値の並びを列の並びとして読む）ので、
  *   同じ名前の列（join した表の id・name など）があると値がずれる。batch の select では別名を付けること
  */
-export function emulateD1(client: Client, trips: { n: number } = { n: 0 }): Client {
+export function emulateD1(
+	client: Client,
+	trips: { n: number; log?: InStatement[] } = { n: 0 }
+): Client {
 	const check = (stmt: InStatement) => {
 		const args = typeof stmt === 'string' ? [] : (stmt.args ?? []);
 		const n = Array.isArray(args) ? args.length : Object.keys(args).length;
@@ -47,12 +50,14 @@ export function emulateD1(client: Client, trips: { n: number } = { n: 0 }): Clie
 				return (stmt: InStatement) => {
 					trips.n++;
 					check(stmt);
+					trips.log?.push(stmt);
 					return target.execute(stmt);
 				};
 			if (prop === 'batch')
 				return async (stmts: InStatement[], mode?: Parameters<Client['batch']>[1]) => {
 					trips.n++;
 					stmts.forEach(check);
+					trips.log?.push(...stmts);
 					const results = await target.batch(stmts, mode);
 					for (const r of results) {
 						const dup = r.columns.find((c, i) => r.columns.indexOf(c) !== i);
@@ -69,7 +74,7 @@ export function emulateD1(client: Client, trips: { n: number } = { n: 0 }): Clie
 	});
 }
 
-const tripCounters = new WeakMap<DB, { n: number }>();
+const tripCounters = new WeakMap<DB, { n: number; log?: InStatement[] }>();
 
 export async function createTestDb(): Promise<DB> {
 	const client = createClient({ url: ':memory:' });
@@ -87,6 +92,16 @@ export async function createTestDb(): Promise<DB> {
  * createTestDb() の DB へこれまでに送った回数（1 つのクエリも 1 回の batch も 1 回）。
  * D1 では 1 往復ごとに CPU 時間がかかるので、画面 1 つ分の読み取りが何往復かをテストで固定するのに使う
  */
+/**
+ * これから createTestDb() の DB へ送る文を記録し、その配列を返す（文の実行計画をテストで確かめるのに使う）
+ */
+export function recordStatements(db: DB): InStatement[] {
+	const trips = tripCounters.get(db);
+	if (!trips) throw new Error('recordStatements: createTestDb() で作った DB ではありません');
+	trips.log = [];
+	return trips.log;
+}
+
 export function roundTrips(db: DB): number {
 	const trips = tripCounters.get(db);
 	if (!trips) throw new Error('roundTrips: createTestDb() で作った DB ではありません');

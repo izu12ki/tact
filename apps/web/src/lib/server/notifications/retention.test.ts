@@ -1,13 +1,20 @@
-import { eq, lt, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { UUID } from 'uuidv7';
+import { UUID, uuidv7 } from 'uuidv7';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
-import { issue, notification, projectMember, user, userUnread } from '../db/schema';
+import { issue, notification, projectMember, userUnread } from '../db/schema';
 import { createIssue } from '../services/issues';
-import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
-import { notify, notifyBulk, type BulkNotifyInput, type NotifyInput } from '.';
-import { pruneBulkNotifications, pruneIssueNotifications, uuidv7Floor } from './retention';
+import {
+	createTestBase,
+	createTestDb,
+	ctxOf,
+	recordStatements,
+	seedProject,
+	seedUser
+} from '../test-utils';
+import { bulkNotificationId, notify, notifyBulk, type NotifyInput } from '.';
+import { pruneBulkNotifications, pruneUserNotifications, uuidv7Floor } from './retention';
 
 const DAY = 86_400_000;
 
@@ -134,28 +141,58 @@ describe('通知の保持期間', () => {
 		expect(base.sent.filter((m) => m.to === member.email)).toHaveLength(1);
 	});
 
-	it('受け取る人が 5 人より多いと、その数まで古い通知を消す', async () => {
-		const users: Actor[] = [];
-		for (let i = 0; i < 7; i++) users.push(await seedUser(db, 'member', `u${i}`));
-		const old: string[] = [];
-		for (let i = 0; i < 9; i++) old.push(await insertOld(31 * DAY + i * 1000));
-		await notify(
-			as(admin),
-			{
-				project,
-				issue: target,
-				events: [{ kind: 'assignees_added', assigneeIds: users.map((u) => u.id) }]
-			},
-			{
-				participants: { reporterId: guest.id, assigneeIds: [], commenterIds: [] },
-				names: new Map(users.map((u) => [u.id, u.name])),
-				priority: 'medium'
-			}
-		);
+	it('古い通知は受け取る人の分だけ消し、ほかの人の古い通知は残す', async () => {
+		const mine = await insertOld(31 * DAY);
+		const others = await insertOld(31 * DAY + 1000, { userId: guest.id });
+		await run();
 		const left = await ids();
-		// 新しい 7 件を作り、古い 9 件のうち 7 件（作った数）を消す
-		expect(left.filter((id) => old.includes(id))).toHaveLength(2);
-		expect(left).toHaveLength(9);
+		expect(left).not.toContain(mine);
+		expect(left).toContain(others);
+	});
+
+	it('pruneUserNotifications は 1 つの文で、渡した人たちの古い通知を合わせて 5 × 人数件まで消す', async () => {
+		for (let i = 0; i < 7; i++) await insertOld(31 * DAY + i * 1000);
+		for (let i = 0; i < 2; i++) await insertOld(31 * DAY + i * 1000, { userId: guest.id });
+		const recent = await insertOld(DAY);
+		const old = await insertOld(31 * DAY, { userId: admin.id });
+		const stmt = pruneUserNotifications(db, [member.id, guest.id], 30);
+		await db.batch([stmt!]);
+		expect(await ids()).toEqual(expect.arrayContaining([recent, old]));
+		expect(await ids()).toHaveLength(2);
+	});
+
+	it('pruneUserNotifications は limit で 1 回に消す件数を決められる', async () => {
+		for (let i = 0; i < 7; i++) await insertOld(31 * DAY + i * 1000);
+		await db.batch([pruneUserNotifications(db, [member.id], 30, { limit: 3 })!]);
+		expect(await ids()).toHaveLength(4);
+	});
+
+	it('pruneUserNotifications は保持期間が 0 か人がいなければ null', () => {
+		expect(pruneUserNotifications(db, [member.id], 0)).toBeNull();
+		expect(pruneUserNotifications(db, [], 30)).toBeNull();
+	});
+
+	it('まとめ通知で受け取る人が多くても、受け取る人の古い通知を消す文は 1 つ', async () => {
+		const users: Actor[] = [];
+		for (let i = 0; i < 30; i++) users.push(await seedUser(db, 'member', `u${i}`));
+		for (const u of users)
+			await db.insert(projectMember).values({ projectId: project.id, userId: u.id });
+		const log = recordStatements(db);
+		await notifyBulk(as(admin), {
+			project,
+			opId: uuidv7(),
+			items: [
+				{
+					issue: target,
+					events: [{ kind: 'assignees_added', assigneeIds: users.map((u) => u.id) }]
+				}
+			]
+		});
+		const deletes = log.filter((st) =>
+			/^delete from "notification"/.test(typeof st === 'string' ? st : st.sql)
+		);
+		// 受け取る人の分 1 つと、プロジェクトのまとめ通知の分 1 つ
+		expect(deletes).toHaveLength(2);
 	});
 
 	it('課題ごとの通知を作ると、古いまとめ通知（uuidv7 の ID）も消す', async () => {
@@ -212,35 +249,40 @@ describe('通知の保持期間', () => {
 		expect(left).not.toContain('bulk-old');
 	});
 
-	it('opId のまとめ通知の ID はどの uuidv7 より大きく、課題ごとの通知の削除が読む範囲に入らない', async () => {
-		// この人とこの opId の SHA-256 由来の ID は 00 で始まる（そのままなら今の uuidv7 より小さい）
-		const fixed = {
-			id: '00000000-0000-7000-8000-0000000000b1',
-			name: '固定',
-			role: 'member' as const
-		};
-		await db.insert(user).values({ ...fixed, email: 'fixed@example.com', emailVerified: true });
-		await db.insert(projectMember).values({ projectId: project.id, userId: fixed.id });
-		const op = {
-			project,
-			opId: '0193f1c2-0000-4000-8000-000000000015',
-			items: [
-				{ issue: target, events: [{ kind: 'assignees_added', assigneeIds: [fixed.id] }] }
-			] satisfies BulkNotifyInput['items']
-		};
-		await notifyBulk(as(admin), op);
-		const [id] = await ids();
-		// 同じ操作・同じ人なら同じ ID（送り直しで同じ行に足す）
-		await notifyBulk(as(admin), op);
-		expect(await ids()).toEqual([id]);
-		// 遠い先の時刻の uuidv7 よりも大きい
-		expect(id > uuidv7Floor(Date.now() + 1000 * 365 * DAY)).toBe(true);
-		// 課題ごとの通知の削除は id < floor の範囲を読む。その範囲にない
-		const inRange = await db
-			.select({ id: notification.id })
-			.from(notification)
-			.where(lt(notification.id, uuidv7Floor(Date.now())));
-		expect(inRange).toEqual([]);
+	describe('画面のまとめて操作の通知の ID', () => {
+		const now = Date.parse('2026-12-13T00:00:00Z');
+		const v7 = (ms: number) => UUID.fromFieldsV7(ms, 1, 2, 3).toString();
+		const inMs = (id: string, ms: number) => uuidv7Floor(ms) <= id && id < uuidv7Floor(ms + 1);
+
+		it('同じ操作・同じ人なら同じ ID で、人が違えば違う ID', async () => {
+			const op = v7(now - 5000);
+			const id = await bulkNotificationId(op, member.id, now);
+			expect(await bulkNotificationId(op, member.id, now + 60_000)).toBe(id);
+			expect(await bulkNotificationId(op, guest.id, now)).not.toBe(id);
+		});
+
+		it('opId が uuidv7 なら、その時刻の uuidv7 の位置に並ぶ', async () => {
+			const id = await bulkNotificationId(v7(now - 5000), member.id, now);
+			expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+			expect(inMs(id, now - 5000)).toBe(true);
+		});
+
+		it('opId が uuidv7 でない・1 日より前・1 分より先のときは、今の時刻の 1 時間の区切りの位置', async () => {
+			for (const op of [
+				'0193f1c2-0000-4000-8000-000000000015',
+				v7(now - 2 * DAY),
+				// 呼ぶ時刻（now + 10 分）より 2 分先
+				v7(now + 12 * 60_000)
+			])
+				expect(inMs(await bulkNotificationId(op, member.id, now + 10 * 60_000), now)).toBe(true);
+		});
+
+		it('opId が uuidv7 でなくても、同じ 1 時間の送り直しは同じ ID（行も外部通知も 1 つ）', async () => {
+			const op = '0193f1c2-0000-4000-8000-000000000015';
+			expect(await bulkNotificationId(op, member.id, now + 5 * 60_000)).toBe(
+				await bulkNotificationId(op, member.id, now + 50 * 60_000)
+			);
+		});
 	});
 
 	it('29 日前のまとめ通知は、まとめ通知を作っても消さない', async () => {
@@ -291,16 +333,21 @@ describe('通知の保持期間', () => {
 			return rows.map((r) => r.detail);
 		};
 
-		it('課題ごとの通知の削除は主キーの索引を ID の範囲で引く', async () => {
-			const details = await plan(pruneIssueNotifications(db, 30, 1));
-			expect(details.join('\n')).toContain('sqlite_autoindex_notification_1 (id<?)');
+		it('受け取る人ごとの削除は、その人の主キーを ID の範囲で引く', async () => {
+			const details = (await plan(pruneUserNotifications(db, [member.id, guest.id], 30))).join(
+				'\n'
+			);
+			expect(details).toContain('PRIMARY KEY (user_id=? AND id<?)');
+			expect(details).not.toContain('SCAN notification');
 		});
 
 		it('まとめ通知の削除は、そのプロジェクトの古い行だけを部分索引の範囲で引く', async () => {
 			const details = await plan(pruneBulkNotifications(db, project.id, 30, 1));
 			expect(details.join('\n')).toContain(
-				'SEARCH notification USING INDEX notification_project_idx (project_id=? AND created_at<?)'
+				'notification_project_idx (project_id=? AND created_at<?)'
 			);
+			// 消す行は主キー (user_id, id) で引く
+			expect(details.join('\n')).toContain('PRIMARY KEY (user_id=? AND id=?)');
 			expect(details.some((d) => d.includes('SCAN notification'))).toBe(false);
 			// order by created_at は索引の順で済む（並べ替えの一時表を作らない）
 			expect(details.some((d) => d.includes('TEMP B-TREE'))).toBe(false);

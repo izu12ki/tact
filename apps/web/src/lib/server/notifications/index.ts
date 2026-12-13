@@ -28,7 +28,7 @@ import {
 	notificationMail
 } from './email';
 import type { BulkNotifyInput, IssueEvent, NotifyInput } from './events';
-import { pruneBulkNotifications, pruneIssueNotifications } from './retention';
+import { pruneBulkNotifications, pruneUserNotifications } from './retention';
 import { planNotifications, type Change, type PlannedNotification } from './recipients';
 
 export type { BulkNotifyInput, IssueEvent, NotifyInput } from './events';
@@ -280,7 +280,11 @@ export async function notify(
 			// まとめ通知は作らないが、このプロジェクトの古いまとめ通知も消す。まとめて操作をしなくなった
 			// プロジェクトに、最後の保持期間分のまとめ通知が残らないように（retention.ts）
 			const prunes = [
-				pruneIssueNotifications(ctx.db, ctx.notificationRetentionDays, planned.length),
+				pruneUserNotifications(
+					ctx.db,
+					planned.map((n) => n.userId),
+					ctx.notificationRetentionDays
+				),
 				pruneBulkNotifications(ctx.db, input.project.id, ctx.notificationRetentionDays, 0)
 			].filter((q) => q !== null);
 			await ctx.db.batch([first, ...rest, ...prunes]);
@@ -359,13 +363,15 @@ export async function notifyBulk(ctx: AppContext, input: BulkNotifyInput): Promi
 					...r
 				}))
 			).map((part) => ctx.db.insert(notification).values(part));
-			const prune = pruneBulkNotifications(
-				ctx.db,
-				input.project.id,
-				ctx.notificationRetentionDays,
-				rows.length
-			);
-			await ctx.db.batch([first, ...rest, ...(prune ? [prune] : [])]);
+			const prunes = [
+				pruneUserNotifications(
+					ctx.db,
+					rows.map((r) => r.userId),
+					ctx.notificationRetentionDays
+				),
+				pruneBulkNotifications(ctx.db, input.project.id, ctx.notificationRetentionDays, rows.length)
+			].filter((q) => q !== null);
+			await ctx.db.batch([first, ...rest, ...prunes]);
 			await sendBulkExternal(ctx, input.project, rows);
 			return;
 		}
@@ -411,13 +417,31 @@ async function loadBulkParticipants(
 const rankSql = (col: SQL | typeof notification.type) =>
 	sql`(case ${col} when 'bulk_assigned' then 3 when 'bulk_mentioned' then 2 else 1 end)`;
 
+/** opId の時刻として認める範囲: 今より 1 日前から、1 分先まで（画面と Worker の時計のずれ）。外れたら今の時刻の 1 時間の区切り */
+const OP_PAST_MS = 86_400_000;
+const OP_FUTURE_MS = 60_000;
+const OP_FALLBACK_BUCKET_MS = 3_600_000;
+
 /**
  * 画面のまとめて操作（opId あり）の通知の ID。操作と受け取る人から決める（送り直しても同じ行）。
- * 先頭の 16 進 1 桁を f にして、どの uuidv7（今の時刻では先頭が 0）よりも大きくする。課題ごとの通知の削除は
- * `id < その時刻の最小の uuidv7` の範囲を読むので（retention.ts）、その範囲に入って毎回読まれることがない
+ * 通知の一覧と保持期間の削除は ID の順（時刻順）に読むので、uuidv7 の形にする: 先頭 48 ビットは操作の時刻、
+ * 残りは操作と人の SHA-256。操作の時刻は、画面が操作の始めに作る opId（uuidv7）の時刻。opId が uuidv7 でないか
+ * （デプロイ前に開いた画面など）、時刻が範囲（1 日前〜1 分先）を外れていれば、今の時刻を 1 時間で切り捨てた時刻
+ * （1 つの操作の送り直しは同じ 1 時間に収まるので、行もメール・Slack も 1 つ。時をまたいだときだけ 2 つ）
  */
-async function bulkNotificationId(opId: string, userId: string): Promise<string> {
-	return `f${(await derivedId('bulk-notification', opId, userId)).slice(1)}`;
+export async function bulkNotificationId(
+	opId: string,
+	userId: string,
+	now = Date.now()
+): Promise<string> {
+	const opMs = opId[14] === '7' ? parseInt(opId.slice(0, 8) + opId.slice(9, 13), 16) : NaN;
+	const ms =
+		opMs >= now - OP_PAST_MS && opMs <= now + OP_FUTURE_MS
+			? opMs
+			: now - (now % OP_FALLBACK_BUCKET_MS);
+	const h = ms.toString(16).padStart(12, '0');
+	const hash = await derivedId('bulk-notification', opId, userId);
+	return `${h.slice(0, 8)}-${h.slice(8)}-7${hash.slice(15)}`;
 }
 
 /**
@@ -447,7 +471,7 @@ async function upsertOperationRows(
 			.insert(notification)
 			.values(part)
 			.onConflictDoUpdate({
-				target: notification.id,
+				target: [notification.userId, notification.id],
 				set: {
 					type: sql`case when ${stronger} then excluded.type else ${notification.type} end`,
 					count: sql`case when ${stronger} then excluded.count when ${same} then ${notification.count} + excluded.count else ${notification.count} end`,
@@ -456,14 +480,16 @@ async function upsertOperationRows(
 			})
 			.returning({ id: notification.id, type: notification.type, count: notification.count })
 	);
-	const prune = pruneBulkNotifications(
-		ctx.db,
-		project.id,
-		ctx.notificationRetentionDays,
-		rows.length
-	);
-	const results = await ctx.db.batch([first, ...rest, ...(prune ? [prune] : [])]);
-	// 結果の先頭 rest.length + 1 個が upsert（returning あり）。最後の DELETE の結果は使わない。
+	const prunes = [
+		pruneUserNotifications(
+			ctx.db,
+			rows.map((r) => r.userId),
+			ctx.notificationRetentionDays
+		),
+		pruneBulkNotifications(ctx.db, project.id, ctx.notificationRetentionDays, rows.length)
+	].filter((q) => q !== null);
+	const results = await ctx.db.batch([first, ...rest, ...prunes]);
+	// 結果の先頭 rest.length + 1 個が upsert（returning あり）。後ろの DELETE の結果は使わない。
 	// batch の結果は要素の型が緩いので、upsert の文の型で受け、returning の列を変えたらここで型エラーにする
 	const upserted: Awaited<typeof first>[] = results.slice(0, rest.length + 1);
 	const written = new Map<string, Pick<typeof notification.$inferSelect, 'id' | 'type' | 'count'>>(

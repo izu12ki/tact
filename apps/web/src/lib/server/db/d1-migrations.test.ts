@@ -25,6 +25,6 @@ describe('d1-migrations', () => {
 		expect(list[0].name).toBe('20261009025414_init');
 		expect(list.map((m) => m.name)).toEqual([...list.map((m) => m.name)].sort());
 		expect(list.some((m) => m.sql.includes('PRAGMA foreign_keys'))).toBe(false);
-		expect(list.filter((m) => m.sql.includes('PRAGMA defer_foreign_keys = on;'))).toHaveLength(2);
+		expect(list.filter((m) => m.sql.includes('PRAGMA defer_foreign_keys = on;'))).toHaveLength(3);
 	});
 });

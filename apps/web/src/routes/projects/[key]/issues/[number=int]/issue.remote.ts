@@ -207,10 +207,10 @@ async function refreshRequestedActivity(key: string, number: number) {
 
 /** 履歴の本文の変更前後（圧縮して残してあるので、差分を開いたときに 1 件だけ読む） */
 export const getDescriptionDiff = query(
-	v.object({ ...IssueRefFields, changeId: v.string() }),
-	({ key, number, changeId }) => {
+	v.object({ ...IssueRefFields, changeId: v.string(), createdAt: v.optional(v.number()) }),
+	({ key, number, changeId, createdAt }) => {
 		const ctx = remoteContext();
-		return runQuery(() => readDescriptionDiff(ctx, key, number, changeId));
+		return runQuery(() => readDescriptionDiff(ctx, key, number, changeId, createdAt));
 	}
 );
 

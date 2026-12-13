@@ -1,6 +1,7 @@
 import type { Client, InArgs } from '@libsql/client';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { uuidv7 } from 'uuidv7';
 import { BULK_EDIT_OVER_LIMIT } from '#lib/issue-bulk-edit.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
@@ -35,7 +36,8 @@ import {
 import { bulkEditCommentersQuery, bulkEditIssuesQuery } from './issue-input';
 import { createIssue, deleteIssue, getIssue } from './issues';
 
-const OP = '0193f1c2-0000-4000-8000-0000000000aa';
+// 画面は操作の始めに uuidv7 の opId を作る
+const OP = uuidv7();
 
 describe('bulkEditIssues', () => {
 	let db: DB;

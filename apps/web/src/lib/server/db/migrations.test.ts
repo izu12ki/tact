@@ -139,4 +139,80 @@ describe('migrations', () => {
 			'deleted_at'
 		]);
 	});
+
+	it('append_tables_layout: 通知と変更履歴を移し、uuidv7 でない ID（画面のまとめて操作の通知）を作成日時の順の形にする', async () => {
+		const client = createClient({ url: ':memory:' });
+		const sql = await applyBefore(client, '_append_tables_layout');
+		const bulkId = 'f0123456-89ab-8cde-8f01-23456789abcd';
+		const at = 1765500000000;
+		// f を付ける前（2026-12-11 まで）の画面のまとめて操作の ID。先頭は SHA-256 のまま（版の桁は 8）
+		const olderBulkId = '9a1b2c3d-4e5f-8a6b-8c7d-0123456789ab';
+		const olderAt = 1764500000000;
+		await client.executeMultiple(`
+			INSERT INTO user (id, name, email) VALUES ('u1', 'u1', 'u1@example.com'), ('u2', 'u2', 'u2@example.com');
+			INSERT INTO project (id, key, name) VALUES ('p1', 'ACME', 'ACME');
+			INSERT INTO issue (id, project_id, number, title, reporter_id, position) VALUES ('i1', 'p1', 1, 'a', 'u1', 'a0');
+			INSERT INTO notification (id, user_id, actor_id, issue_id, type, created_at)
+				VALUES ('0199aaaa-0000-7000-8000-000000000001', 'u2', 'u1', 'i1', 'assigned', 10);
+			INSERT INTO notification (id, user_id, actor_id, issue_id, type, read_at, created_at)
+				VALUES ('0199aaaa-0000-7000-8000-000000000002', 'u2', 'u1', 'i1', 'commented', 20, 11);
+			INSERT INTO notification (id, user_id, actor_id, project_id, type, count, read_at, created_at)
+				VALUES ('${bulkId}', 'u2', 'u1', 'p1', 'bulk_updated', 3, 30, ${at});
+			INSERT INTO notification (id, user_id, actor_id, project_id, type, count, read_at, created_at)
+				VALUES ('${olderBulkId}', 'u2', 'u1', 'p1', 'bulk_assigned', 1, 40, ${olderAt});
+			INSERT INTO issue_change (id, issue_id, actor_id, changes, created_at)
+				VALUES ('c1', 'i1', 'u1', '[]', 5), ('c2', 'i1', 'u1', '[]', 6);
+		`);
+		await client.executeMultiple(sql);
+		const h = at.toString(16).padStart(12, '0');
+		const oh = olderAt.toString(16).padStart(12, '0');
+		const { rows } = await client.execute(
+			'SELECT id, user_id, type, count, read_at, created_at FROM notification ORDER BY id'
+		);
+		expect(rows.map((r) => ({ ...r }))).toEqual([
+			{
+				id: '0199aaaa-0000-7000-8000-000000000001',
+				user_id: 'u2',
+				type: 'assigned',
+				count: null,
+				read_at: null,
+				created_at: 10
+			},
+			{
+				id: '0199aaaa-0000-7000-8000-000000000002',
+				user_id: 'u2',
+				type: 'commented',
+				count: null,
+				read_at: 20,
+				created_at: 11
+			},
+			{
+				id: `${oh.slice(0, 8)}-${oh.slice(8)}-7${olderBulkId.slice(15)}`,
+				user_id: 'u2',
+				type: 'bulk_assigned',
+				count: 1,
+				read_at: 40,
+				created_at: olderAt
+			},
+			{
+				id: `${h.slice(0, 8)}-${h.slice(8)}-7${bulkId.slice(15)}`,
+				user_id: 'u2',
+				type: 'bulk_updated',
+				count: 3,
+				read_at: 30,
+				created_at: at
+			}
+		]);
+		const unread = await client.execute(
+			"SELECT notifications FROM user_unread WHERE user_id = 'u2'"
+		);
+		expect(unread.rows[0].notifications).toBe(1);
+		const changes = await client.execute(
+			'SELECT id, issue_id, created_at FROM issue_change ORDER BY id'
+		);
+		expect(changes.rows.map((r) => ({ ...r }))).toEqual([
+			{ id: 'c1', issue_id: 'i1', created_at: 5 },
+			{ id: 'c2', issue_id: 'i1', created_at: 6 }
+		]);
+	});
 });

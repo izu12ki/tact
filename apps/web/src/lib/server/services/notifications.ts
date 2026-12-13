@@ -20,6 +20,7 @@ import {
 import { AppError } from '../errors';
 import { bulkPath } from '../notifications/channels';
 import { excerpt } from '../notifications/format';
+import { PRUNE_ON_OPEN, pruneUserNotifications } from '../notifications/retention';
 import { getIssue } from './issues';
 import { clearOwnWatchUnread } from './watch-unread';
 
@@ -114,19 +115,49 @@ function hrefOf(
 /** まとめ通知は notification.project_id、課題ごとの通知は課題のプロジェクト */
 const projectJoin = eq(project.id, sql`coalesce(${notification.projectId}, ${issue.projectId})`);
 
+/**
+ * 人の未読を引く FROM。部分索引 notification_unread_idx (user_id, issue_id) WHERE read_at IS NULL を INDEXED BY で使う。
+ * 通知の表は主キー (user_id, id) なので、統計のない DB（本番の D1）は索引があっても主キーの範囲（その人の通知すべて）
+ * を選ぶ。条件には ownUnread（read_at is null を含む）を使う。含まないと索引を使えず、文の準備でエラーになる
+ */
+export const unreadNotifications = sql`${notification} indexed by ${sql.identifier('notification_unread_idx')}`;
+
+/** 自分宛ての未読（unreadNotifications と一緒に使う） */
+export function ownUnread(userId: string | Placeholder): SQL {
+	return and(eq(notification.userId, userId), isNull(notification.readAt))!;
+}
+
+/**
+ * 自分宛ての未読（cond で絞れる）を更新する UPDATE・DELETE の条件。未読の部分索引で (user_id, id) を引き、
+ * 主キーで更新する（UPDATE の対象には INDEXED BY を書けない文もあるので、トリガーと同じ形にそろえる）
+ */
+export function ownUnreadRows(db: DB, userId: string, cond?: SQL): SQL {
+	// FROM が SQL なので、列は sql で選ぶ（drizzle は FROM にない表の列を選ぶとエラーにする）
+	const rows = db
+		.select({ userId: sql`${notification.userId}`, id: sql`${notification.id}` })
+		.from(unreadNotifications)
+		.where(and(ownUnread(userId), cond));
+	return sql`(${notification.userId}, ${notification.id}) in ${rows}`;
+}
+
+/**
+ * 自分宛ての通知を新しい順に返す。ID は時刻順なので、主キー (user_id, id) の順に読んで止まる。
+ * 同じ往復で、自分の保持期間より前の通知を消す（通知が届かない人の古い通知も、開けば消える。notifications/retention.ts）
+ */
 export async function listNotifications(ctx: AppContext, limit = 50): Promise<NotificationItem[]> {
-	const rows = await ctx.db
+	const list = ctx.db
 		.select({
 			id: notification.id,
 			type: notification.type,
 			commentId: notification.commentId,
 			fromStatus: notification.fromStatus,
 			toStatus: notification.toStatus,
-			fromStatusName: fromStatus.name,
-			toStatusName: toStatus.name,
+			// batch の結果は列名で並ぶので、同じ name の列には別名を付ける（D1 は同名の列をまとめてしまう）
+			fromStatusName: sql<string | null>`${fromStatus.name}`.as('from_status_name'),
+			toStatusName: sql<string | null>`${toStatus.name}`.as('to_status_name'),
 			readAt: notification.readAt,
 			createdAt: notification.createdAt,
-			actorName: user.name,
+			actorName: sql<string>`${user.name}`.as('actor_name'),
 			projectKey: project.key,
 			issueNumber: issue.number,
 			issueTitle: issue.title,
@@ -147,8 +178,13 @@ export async function listNotifications(ctx: AppContext, limit = 50): Promise<No
 			and(eq(toStatus.projectId, issue.projectId), eq(toStatus.key, notification.toStatus))
 		)
 		.where(mine(ctx))
-		.orderBy(desc(notification.createdAt), desc(notification.id))
+		.orderBy(desc(notification.id))
 		.limit(limit);
+	// 一覧より先に、保持期間より前の通知を消す（しばらく開かなかった人の一覧と未読数に出さない）
+	const prune = pruneUserNotifications(ctx.db, [ctx.actor.id], ctx.notificationRetentionDays, {
+		limit: PRUNE_ON_OPEN
+	});
+	const rows = prune ? (await ctx.db.batch([prune, list]))[1] : await list;
 	return rows.map((r) => ({
 		id: r.id,
 		type: r.type,
@@ -214,16 +250,19 @@ export async function markRead(ctx: AppContext, id: string): Promise<{ href: str
 		await ctx.db
 			.update(notification)
 			.set({ readAt: sql`coalesce(${notification.readAt}, ${Date.now()})` })
-			.where(eq(notification.id, id));
+			// 主キー (user_id, id) で引く（id だけでは表を全部読む）
+			.where(and(eq(notification.userId, ctx.actor.id), eq(notification.id, id)));
 	return { href: hrefOf(ctx, row) };
 }
 
 export async function markAllRead(ctx: AppContext): Promise<void> {
 	if (!can(ctx.actor, 'notification:read')) return;
-	await ctx.db
-		.update(notification)
-		.set({ readAt: new Date() })
-		.where(and(eq(notification.userId, ctx.actor.id), isNull(notification.readAt)));
+	// UPDATE の対象に INDEXED BY を付け、未読の部分索引で引いた行をそのまま更新する。ownUnreadRows（索引で引いて
+	// 主キーで引き直す）だと未読 1 件につき 2 行多く読み、未読が通知の 3 分の 1 を超える人は主キーの範囲より多く読む。
+	// drizzle の update は INDEXED BY を書けないので SQL で書く（SET の列は表名を付けない）
+	await ctx.db.run(
+		sql`update ${unreadNotifications} set ${sql.identifier(notification.readAt.name)} = ${Date.now()} where ${ownUnread(ctx.actor.id)}`
+	);
 }
 
 /** 課題詳細を開いたときに呼ぶ。課題に参加していなければ not_found（getIssue と同じ） */
@@ -235,13 +274,7 @@ export async function markIssueRead(ctx: AppContext, key: string, number: number
 		ctx.db
 			.update(notification)
 			.set({ readAt: new Date() })
-			.where(
-				and(
-					eq(notification.userId, ctx.actor.id),
-					eq(notification.issueId, cur.id),
-					isNull(notification.readAt)
-				)
-			),
+			.where(ownUnreadRows(ctx.db, ctx.actor.id, eq(notification.issueId, cur.id))),
 		clearOwnWatchUnread(ctx, [cur.id])
 	]);
 }

@@ -580,11 +580,17 @@ export const customEmoji = sqliteTable(
 	(t) => [uniqueIndex('custom_emoji_name_uq').on(t.name)]
 );
 
-/** 課題の編集履歴。1 回の保存で 1 行 */
+/**
+ * 課題の編集履歴。1 回の保存で 1 行。
+ * id を主キーにしない（id の自動索引をなくし、挿入で書くのを表と (issue_id, created_at, id) の索引の 2 行にする。
+ * D1 は索引の行も書き込みに数える）。1 件は課題・作成日時・id で引く（readDescriptionDiff）。
+ * 表の順で並べる WITHOUT ROWID にはしない: 本文の差分（description_diff、1〜2KB）の行がはみ出しページを使い、
+ * 1 行の容量が 2 倍ほど（本文 1,000 字で約 2.2KB → 4.7KB）になるため
+ */
 export const issueChange = sqliteTable(
 	'issue_change',
 	{
-		id: text().primaryKey(),
+		id: text().notNull(),
 		issueId: text('issue_id')
 			.notNull()
 			.references(() => issue.id, { onDelete: 'cascade' }),
@@ -640,10 +646,17 @@ export const NOTIFICATION_TYPES = [
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
+/**
+ * アプリ内の通知。主キー (user_id, id) の順に並んだ表（WITHOUT ROWID）。id は uuidv7（時刻順）なので、
+ * 人ごとの一覧はこの順に読んで止まり、挿入で書くのは表・未読の部分索引・未読数の 3 行（D1 は索引の行も書き込みに数える）。
+ * WITHOUT ROWID は Drizzle で書けないので、マイグレーションの SQL（*_append_tables_layout）で付けている。
+ * この表を作り直すマイグレーションでは WITHOUT ROWID とトリガーを付け直すこと（db/notification-indexes.test.ts・
+ * db/user-unread.test.ts が確かめる）
+ */
 export const notification = sqliteTable(
 	'notification',
 	{
-		id: text().primaryKey(),
+		id: text().notNull(),
 		userId: text('user_id')
 			.notNull()
 			.references(() => user.id),
@@ -664,14 +677,17 @@ export const notification = sqliteTable(
 		createdAt: createdAt()
 	},
 	(t) => [
-		index('notification_user_created_idx').on(t.userId, t.createdAt),
+		primaryKey({ columns: [t.userId, t.id] }),
 		// まとめ通知だけが project_id を持つ。保持期間より前のまとめ通知の削除（そのプロジェクトの created_at < ?）と、
 		// 外部キーの削除（project_id = ?）をこの部分索引で引く
 		index('notification_project_idx')
 			.on(t.projectId, t.createdAt)
 			.where(sql`${t.projectId} is not null`),
-		// 課題を開いたときに、その課題の自分宛ての未読だけを引く（markIssueRead・課題の詳細）
-		index('notification_user_issue_unread_idx')
+		// 人の未読だけを引く（課題を開いたときの既読・課題の詳細・すべて既読・プロジェクトや管理者から外したときの
+		// トリガー）。統計のない DB（本番の D1）は、この索引があっても主キーの範囲（その人の通知すべて）を選ぶので、
+		// 引く文は INDEXED BY でこの索引を指定する（services/notifications.ts の unreadNotifications、
+		// drizzle/*_unread_index/migration.sql のトリガー）
+		index('notification_unread_idx')
 			.on(t.userId, t.issueId)
 			.where(sql`${t.readAt} is null`)
 	]
