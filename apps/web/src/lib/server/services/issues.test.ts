@@ -11,6 +11,7 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	recordStatements,
 	roundTrips,
 	seedProject,
 	seedUser
@@ -866,6 +867,28 @@ describe('issues', () => {
 		expect(await readDescriptionDiff(as(member), 'ACME', 1, changes[0].id)).toEqual({
 			before: '',
 			after: '本文'
+		});
+	});
+
+	it('本文の差分は、履歴の作成日時を渡すと主キーで引き、日時が違えば not_found', async () => {
+		await createIssue(as(member), 'ACME', { title: 'A' });
+		await updateIssue(as(member), 'ACME', 1, { description: '本文' });
+		const [c] = await listIssueChanges(as(member), 'ACME', 1);
+		const at = c.createdAt.getTime();
+		const log = recordStatements(db);
+		expect(await readDescriptionDiff(as(member), 'ACME', 1, c.id, at)).toEqual({
+			before: '',
+			after: '本文'
+		});
+		const st = log.find((x) => /issue_change/.test(typeof x === 'string' ? x : x.sql));
+		const { sql: text, args } = typeof st === 'string' ? { sql: st, args: [] } : st!;
+		const client = (db as unknown as { $client: Client }).$client;
+		const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: args as InArgs });
+		expect(r.rows.map((row) => String(row.detail)).join('\n')).toContain(
+			'PRIMARY KEY (issue_id=? AND created_at=? AND id=?)'
+		);
+		await expect(readDescriptionDiff(as(member), 'ACME', 1, c.id, at + 1)).rejects.toMatchObject({
+			code: 'not_found'
 		});
 	});
 

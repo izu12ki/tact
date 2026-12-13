@@ -1244,7 +1244,7 @@ export const issueChangesRead = cachedRead(['key', 'number'], (db, p) =>
 
 /**
  * 新しい変更履歴 RECENT_ACTIVITY_LIMIT 件（新しい順）。ctx.readBatch 用。課題の詳細の batch で引く。
- * 索引 issue_change_issue_created_idx の順なので、この件数だけ読んで止まる
+ * 主キー (issue_id, created_at, id) の順なので、この件数だけ読んで止まる
  */
 export const recentIssueChangesRead = cachedRead(['key', 'number'], (db, p) =>
 	issueChangesSelect(db, ofProject(db, p.key), p.number)
@@ -1266,12 +1266,17 @@ export async function listIssueChanges(ctx: AppContext, key: string, number: num
 	return rows;
 }
 
-/** 履歴の 1 件の本文の変更前後。権限は listIssueChanges と同じ。行がない・その課題の行でない・差分がないときは not_found */
+/**
+ * 履歴の 1 件の本文の変更前後。権限は listIssueChanges と同じ。行がない・その課題の行でない・差分がないときは not_found。
+ * createdAt（履歴の作成日時、ms）を渡すと主キー (issue_id, created_at, id) で 1 行だけ読む。渡さないと（古い画面）、
+ * その課題の履歴を順に見て探す
+ */
 export async function readDescriptionDiff(
 	ctx: AppContext,
 	key: string,
 	number: number,
-	changeId: string
+	changeId: string,
+	createdAt?: number
 ): Promise<{ before: string; after: string }> {
 	const { db } = ctx;
 	const of = ofProject(db, key);
@@ -1281,7 +1286,14 @@ export async function readDescriptionDiff(
 			.select({ diff: issueChange.descriptionDiff })
 			.from(issueChange)
 			.innerJoin(issue, eq(issue.id, issueChange.issueId))
-			.where(and(eq(issueChange.id, changeId), of(issue.projectId), eq(issue.number, number)))
+			.where(
+				and(
+					eq(issueChange.id, changeId),
+					createdAt === undefined ? undefined : eq(issueChange.createdAt, new Date(createdAt)),
+					of(issue.projectId),
+					eq(issue.number, number)
+				)
+			)
 	]);
 	checkProjectAccess(ctx, access);
 	const raw: unknown = rows[0]?.diff;

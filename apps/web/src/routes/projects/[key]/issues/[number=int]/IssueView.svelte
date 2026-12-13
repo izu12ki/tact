@@ -1253,7 +1253,8 @@
 															{@const diffQuery = getDescriptionDiff({
 																key: projectKey,
 																number,
-																changeId: h.id
+																changeId: h.id,
+																createdAt: h.createdAt.getTime()
 															})}
 															{#if diffQuery.current}
 																{@const { before, after } = diffQuery.current}
