@@ -2525,10 +2525,11 @@ test('書きかけのコメントは、次に開いたときに復元できる',
 	await expect(banner).toBeHidden();
 	await expect(box).toHaveText('書きかけのコメント');
 	await expect(box).toBeFocused();
-	// 送ると消え、再読み込みしても出ない
+	// 送ると消え、再読み込みしても出ない（送った直後の仮のコメントではなく、届いたコメントを待つ。
+	// 書きかけは送信が終わってから消すので、仮のコメントで再読み込みすると残る）
 	await form.getByRole('button', { name: 'コメントする' }).click();
 	await expect(
-		page.locator('article.comment').filter({ hasText: '書きかけのコメント' })
+		page.locator('article.comment:not(.pending)').filter({ hasText: '書きかけのコメント' })
 	).toBeVisible();
 	await reload();
 	await expect(banner).toBeHidden();
