@@ -104,6 +104,7 @@
 		updateComment
 	} from './issue.remote';
 	import { getUnreadCount } from '#lib/notifications.remote.ts';
+	import { submitOnShortcut, submitShortcut } from '#lib/submit-shortcut.ts';
 	import { page } from '$app/state';
 
 	interface Props {
@@ -687,6 +688,7 @@
 		class="card"
 		style="padding: 20px"
 		onformdata={dropUnchanged}
+		{@attach submitOnShortcut()}
 		{...save.enhance(async ({ submit }) => {
 			// 編集していなかったときの保存（属性だけ）では、タイトル・本文のバックアップを残す
 			const titleBodySent = editing;
@@ -916,7 +918,7 @@
 		</div>
 		{#if canSave}
 			<!-- タイトル・本文の編集中なら、それも一緒に保存する（入力欄は form 属性でこのフォームに紐づく） -->
-			<button type="submit" class="btn btn-primary">保存</button>
+			<button type="submit" class="btn btn-primary" {...submitShortcut('保存')}>保存</button>
 		{:else}
 			<p class="hint">この課題の属性は変更できません</p>
 		{/if}
@@ -1000,6 +1002,9 @@
 				aria-label="タイトル・本文の編集"
 				bind:this={editRegion}
 				oninput={onEditInput}
+				{@attach submitOnShortcut(
+					() => document.getElementById(attrFormId) as HTMLFormElement | null
+				)}
 			>
 				<div class="field">
 					<label class="label" for="issue-title">タイトル</label>
@@ -1026,7 +1031,14 @@
 				</div>
 				<div class="flex justify-end gap-2">
 					<button type="button" class="btn btn-outline" onclick={cancelEdit}>キャンセル</button>
-					<button type="submit" class="btn btn-primary" form={attrFormId}>保存</button>
+					<button
+						type="submit"
+						class="btn btn-primary"
+						form={attrFormId}
+						{...submitShortcut('保存')}
+					>
+						保存
+					</button>
 				</div>
 				<ConfirmAction
 					bind:dialog={discardDialog}
@@ -1329,6 +1341,7 @@
 										{@const edit = updateComment.for(c.id)}
 										<form
 											class="grid gap-2"
+											{@attach submitOnShortcut()}
 											{...edit.enhance(async ({ submit }) => {
 												try {
 													if (await submit().updates(...activityUpdates())) editingComment = null;
@@ -1360,7 +1373,13 @@
 												>
 													キャンセル
 												</button>
-												<button type="submit" class="btn btn-primary btn-sm">更新</button>
+												<button
+													type="submit"
+													class="btn btn-primary btn-sm"
+													{...submitShortcut('更新')}
+												>
+													更新
+												</button>
 											</div>
 										</form>
 									{:else}
@@ -1402,6 +1421,7 @@
 							class="new-comment"
 							bind:this={commentFormEl}
 							oninput={onCommentInput}
+							{@attach submitOnShortcut()}
 						>
 							<input {...post.fields.key.as('hidden', ref.key)} />
 							<input {...post.fields.number.as('hidden', ref.number)} />
@@ -1430,7 +1450,9 @@
 								{mentionCandidates}
 							/>
 							<div class="flex items-center justify-end gap-2">
-								<button type="submit" class="btn btn-primary">コメントする</button>
+								<button type="submit" class="btn btn-primary" {...submitShortcut('コメントする')}>
+									コメントする
+								</button>
 							</div>
 						</form>
 					{/if}

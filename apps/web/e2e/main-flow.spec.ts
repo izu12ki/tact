@@ -2852,3 +2852,56 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 	await expect(target.getByText('古いコメント 02')).toBeVisible();
 	expect(allRequests).toEqual(['GET']);
 });
+
+test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトルと本文の編集・起票を送る', async ({
+	page
+}) => {
+	await login(page, 'admin@example.com');
+	await page.goto('/projects/ACME/issues/1');
+	const heading = page.locator('section.detail h1');
+	const originalTitle = (await heading.textContent())!.trim();
+
+	// コメント。見たまま編集の欄で押しても、改行を足さずに送る
+	const box = page.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.fill('ショートカットで送るコメント');
+	await box.press('ControlOrMeta+Enter');
+	await expect(
+		page.locator('article.comment').filter({ hasText: 'ショートカットで送るコメント' })
+	).toBeVisible();
+	await expect(box).toHaveText('');
+	const [posted] = d1Local('select body from comment order by created_at desc limit 1');
+	expect(posted.body).toBe('ショートカットで送るコメント');
+
+	// タイトル・本文の編集。本文の欄で押しても本文は変えずに（改行を足さずに）保存する
+	const editButton = page.getByRole('button', { name: '編集', exact: true });
+	const region = page.getByRole('region', { name: 'タイトル・本文の編集' });
+	const titleBox = region.getByRole('textbox', { name: 'タイトル' });
+	await editButton.click();
+	await titleBox.fill('ショートカットで保存');
+	const body = region.getByRole('textbox', { name: '本文' });
+	await expect(body).toHaveAttribute('contenteditable', 'true');
+	await body.press('ControlOrMeta+Enter');
+	await expect(heading).toHaveText('ショートカットで保存');
+	await expect(region).toBeHidden();
+	const [latest] = d1Local('select changes from issue_change order by created_at desc limit 1');
+	expect(String(latest.changes)).toContain('"field":"title"');
+	expect(String(latest.changes)).not.toContain('"field":"description"');
+	// タイトルの欄でも送れる（元に戻す）
+	await editButton.click();
+	await titleBox.fill(originalTitle);
+	await titleBox.press('ControlOrMeta+Enter');
+	await expect(heading).toHaveText(originalTitle);
+
+	// 起票。本文の欄で押す
+	await page.goto('/projects/ACME/issues/new');
+	await page.getByRole('textbox', { name: 'タイトル' }).fill('ショートカットで起票');
+	const newBody = page.getByRole('textbox', { name: '本文' });
+	await expect(newBody).toHaveAttribute('contenteditable', 'true');
+	await newBody.fill('ショートカットで起票した本文');
+	await newBody.press('ControlOrMeta+Enter');
+	await expect(page).toHaveURL(/\/projects\/ACME\/issues\/\d+$/);
+	await expect(page.locator('section.detail h1')).toHaveText('ショートカットで起票');
+	const [created] = d1Local("select description from issue where title = 'ショートカットで起票'");
+	expect(created.description).toBe('ショートカットで起票した本文');
+});
