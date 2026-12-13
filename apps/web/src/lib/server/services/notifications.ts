@@ -257,10 +257,12 @@ export async function markRead(ctx: AppContext, id: string): Promise<{ href: str
 
 export async function markAllRead(ctx: AppContext): Promise<void> {
 	if (!can(ctx.actor, 'notification:read')) return;
-	await ctx.db
-		.update(notification)
-		.set({ readAt: new Date() })
-		.where(ownUnreadRows(ctx.db, ctx.actor.id));
+	// UPDATE の対象に INDEXED BY を付け、未読の部分索引で引いた行をそのまま更新する。ownUnreadRows（索引で引いて
+	// 主キーで引き直す）だと未読 1 件につき 2 行多く読み、未読が通知の 3 分の 1 を超える人は主キーの範囲より多く読む。
+	// drizzle の update は INDEXED BY を書けないので SQL で書く（SET の列は表名を付けない）
+	await ctx.db.run(
+		sql`update ${unreadNotifications} set ${sql.identifier(notification.readAt.name)} = ${Date.now()} where ${ownUnread(ctx.actor.id)}`
+	);
 }
 
 /** 課題詳細を開いたときに呼ぶ。課題に参加していなければ not_found（getIssue と同じ） */

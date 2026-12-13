@@ -153,6 +153,26 @@ describe('notifications service', () => {
 		expect(plan.join('\n')).toContain('PRIMARY KEY (user_id=? AND id=?)');
 	});
 
+	it('すべて既読の UPDATE は、自分の未読を部分索引だけで引いて更新する（主キーで引き直さない）', async () => {
+		// 引き直すと未読 1 件につき 2 行多く読み、未読が通知の 3 分の 1 を超える人は主キーの範囲（通知すべて）より多く読む
+		const log = recordStatements(db);
+		await markAllRead(as(guest));
+		const updates = log
+			.map((st) => (typeof st === 'string' ? { sql: st, args: [] } : st))
+			.filter((st) => /^update "notification"/i.test(st.sql));
+		expect(updates).toHaveLength(1);
+		expect(await unreadN(guest)).toBe(0);
+		// 計画は最後に取る（テストの libsql は、この UPDATE の EXPLAIN の後に次の batch を SQLITE_BUSY にする）
+		const client = (db as unknown as { $client: Client }).$client;
+		const r = await client.execute({
+			sql: `EXPLAIN QUERY PLAN ${updates[0].sql}`,
+			args: updates[0].args as InArgs
+		});
+		expect(r.rows.map((row) => String(row.detail))).toEqual([
+			'SEARCH notification USING INDEX notification_unread_idx (user_id=?)'
+		]);
+	});
+
 	it('一覧は課題ごとの通知とまとめ通知を、作った時刻の新しい順に並べる', async () => {
 		const [i] = await db.select({ id: issue.id, projectId: issue.projectId }).from(issue);
 		const at = (h: number) => Date.now() - h * 3_600_000;
