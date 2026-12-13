@@ -42,6 +42,7 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatBytes } from '#lib/attachment-rules.ts';
+	import CommentMenu from '#lib/components/CommentMenu.svelte';
 	import CommentReactions from '#lib/components/CommentReactions.svelte';
 	import CustomFieldInputs from '#lib/components/CustomFieldInputs.svelte';
 	import DraftBanner from '#lib/components/DraftBanner.svelte';
@@ -305,12 +306,13 @@
 	/** コメントを変えるコマンドで、すべてのコメント・変更履歴を開いていれば同じ応答で取り直してもらう */
 	const activityUpdates = () => (allQuery ? [allQuery] : []);
 	// リンク先のコメント（URL の #）は、コメントをブラウザで取った後に描かれるので、
-	// ブラウザのスクロールでは届かない。最初に読み込めたときに改めてスクロールする（以前のものなら、すべてが届いてから）
-	let scrolledToHash = false;
+	// ブラウザのスクロールでは届かない。読み込めたときに改めてスクロールする（以前のものなら、すべてが届いてから）。
+	// 開いたまま # だけを変えたとき（コピーした URL を同じタブで開いたときなど）も、そのコメントへ移る
+	let scrolledTo: string | null = null;
 	$effect(() => {
-		if (!activityLoaded || scrolledToHash || loadingAll) return;
-		scrolledToHash = true;
-		const target = location.hash.slice(1);
+		const target = hashTarget;
+		if (!activityLoaded || loadingAll || target === scrolledTo) return;
+		scrolledTo = target;
 		if (/^(comment|change)-/.test(target)) {
 			void tick().then(() => document.getElementById(target)?.scrollIntoView());
 		}
@@ -1305,6 +1307,7 @@
 													{#snippet trigger()}<Trash2 />{/snippet}
 												</ConfirmAction>
 											{/if}
+											<CommentMenu url={`${page.url.origin}${issueHref(number)}#comment-${c.id}`} />
 										</div>
 									</div>
 									{#if editingComment === c.id}

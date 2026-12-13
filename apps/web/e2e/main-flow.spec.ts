@@ -2824,10 +2824,19 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 	await expect(party).toHaveAttribute('aria-pressed', 'true');
 	expect(allRequests).toEqual(['GET']);
 
+	// コメントの「…」→「URLをコピー」で、課題のページ + #comment-<ID> をコピーする
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+	const second = page.locator('#comment-e2e-old-02');
+	await second.getByLabel('コメントの操作').click();
+	await second.getByRole('button', { name: 'URLをコピー' }).click();
+	await expect(page.getByText('コピーしました')).toBeVisible();
+	const copied = await page.evaluate(() => navigator.clipboard.readText());
+	expect(copied).toBe(`${ORIGIN}${path}#comment-e2e-old-02`);
+
 	// 通知などのリンク先が以前のものなら、すべてを取ってからそこへスクロールする
 	await page.goto('/projects/ACME');
 	allRequests.length = 0;
-	await page.goto(`${path}#comment-e2e-old-02`);
+	await page.goto(copied);
 	const target = page.locator('#comment-e2e-old-02');
 	await expect(target).toBeInViewport();
 	await expect(target.getByText('古いコメント 02')).toBeVisible();
