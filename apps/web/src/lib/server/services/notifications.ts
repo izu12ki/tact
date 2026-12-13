@@ -20,6 +20,7 @@ import {
 import { AppError } from '../errors';
 import { bulkPath } from '../notifications/channels';
 import { excerpt } from '../notifications/format';
+import { pruneUserNotifications } from '../notifications/retention';
 import { getIssue } from './issues';
 import { clearOwnWatchUnread } from './watch-unread';
 
@@ -114,19 +115,33 @@ function hrefOf(
 /** まとめ通知は notification.project_id、課題ごとの通知は課題のプロジェクト */
 const projectJoin = eq(project.id, sql`coalesce(${notification.projectId}, ${issue.projectId})`);
 
+/**
+ * 自分宛ての未読。部分索引 notification_issue_unread_idx (issue_id, user_id) で引くよう、user_id を `+user_id` と書く。
+ * 通知の表は主キー (user_id, id) なので、統計のない DB（本番の D1）は `user_id = ?` と書くと主キーの範囲
+ * （その人の通知すべて）を読む。課題の条件（issue_id）と一緒に使う
+ */
+export function ownUnread(userId: string | Placeholder): SQL {
+	return and(eq(sql`+${notification.userId}`, userId), isNull(notification.readAt))!;
+}
+
+/**
+ * 自分宛ての通知を新しい順に返す。ID は時刻順なので、主キー (user_id, id) の順に読んで止まる。
+ * 同じ往復で、自分の保持期間より前の通知を消す（通知が届かない人の古い通知も、開けば消える。notifications/retention.ts）
+ */
 export async function listNotifications(ctx: AppContext, limit = 50): Promise<NotificationItem[]> {
-	const rows = await ctx.db
+	const list = ctx.db
 		.select({
 			id: notification.id,
 			type: notification.type,
 			commentId: notification.commentId,
 			fromStatus: notification.fromStatus,
 			toStatus: notification.toStatus,
-			fromStatusName: fromStatus.name,
-			toStatusName: toStatus.name,
+			// batch の結果は列名で並ぶので、同じ name の列には別名を付ける（D1 は同名の列をまとめてしまう）
+			fromStatusName: sql<string | null>`${fromStatus.name}`.as('from_status_name'),
+			toStatusName: sql<string | null>`${toStatus.name}`.as('to_status_name'),
 			readAt: notification.readAt,
 			createdAt: notification.createdAt,
-			actorName: user.name,
+			actorName: sql<string>`${user.name}`.as('actor_name'),
 			projectKey: project.key,
 			issueNumber: issue.number,
 			issueTitle: issue.title,
@@ -147,8 +162,10 @@ export async function listNotifications(ctx: AppContext, limit = 50): Promise<No
 			and(eq(toStatus.projectId, issue.projectId), eq(toStatus.key, notification.toStatus))
 		)
 		.where(mine(ctx))
-		.orderBy(desc(notification.createdAt), desc(notification.id))
+		.orderBy(desc(notification.id))
 		.limit(limit);
+	const prunes = pruneUserNotifications(ctx.db, [ctx.actor.id], ctx.notificationRetentionDays);
+	const [rows] = await ctx.db.batch([list, ...prunes]);
 	return rows.map((r) => ({
 		id: r.id,
 		type: r.type,
@@ -214,7 +231,8 @@ export async function markRead(ctx: AppContext, id: string): Promise<{ href: str
 		await ctx.db
 			.update(notification)
 			.set({ readAt: sql`coalesce(${notification.readAt}, ${Date.now()})` })
-			.where(eq(notification.id, id));
+			// 主キー (user_id, id) で引く（id だけでは表を全部読む）
+			.where(and(eq(notification.userId, ctx.actor.id), eq(notification.id, id)));
 	return { href: hrefOf(ctx, row) };
 }
 
@@ -235,13 +253,7 @@ export async function markIssueRead(ctx: AppContext, key: string, number: number
 		ctx.db
 			.update(notification)
 			.set({ readAt: new Date() })
-			.where(
-				and(
-					eq(notification.userId, ctx.actor.id),
-					eq(notification.issueId, cur.id),
-					isNull(notification.readAt)
-				)
-			),
+			.where(and(ownUnread(ctx.actor.id), eq(notification.issueId, cur.id))),
 		clearOwnWatchUnread(ctx, [cur.id])
 	]);
 }

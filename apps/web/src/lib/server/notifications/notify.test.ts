@@ -350,7 +350,8 @@ describe('notifyBulk', () => {
 	});
 
 	describe('操作 ID（opId）', () => {
-		const opId = '0193f1c2-0000-4000-8000-000000000001';
+		// 画面は操作の始めに uuidv7 の opId を作る（その時刻が通知の並びの位置になる）
+		const opId = uuidv7();
 		const assign = (i: NotifyInput['issue'], withOp = true) =>
 			notifyBulk(as(admin), {
 				project,

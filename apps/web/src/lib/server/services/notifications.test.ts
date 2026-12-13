@@ -1,19 +1,30 @@
 import type { Client, InArgs } from '@libsql/client';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { UUID, uuidv7 } from 'uuidv7';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mentionToken } from '#lib/mentions.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
-import { notification, userUnread } from '../db/schema';
-import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
+import { issue, notification, userUnread } from '../db/schema';
+import { bulkNotificationId, notifyBulk } from '../notifications';
+import {
+	createTestBase,
+	createTestDb,
+	ctxOf,
+	recordStatements,
+	seedProject,
+	seedUser
+} from '../test-utils';
 import { addComment, listComments } from './comments';
 import { bulkCreateIssues } from './issue-bulk';
+import { getIssueDetailRows } from './issue-detail';
 import { createIssue, updateIssue } from './issues';
 import {
 	listNotifications,
 	markAllRead,
 	markIssueRead,
 	markRead,
+	ownUnread,
 	unreadCounts,
 	unreadCountsRead
 } from './notifications';
@@ -131,20 +142,105 @@ describe('notifications service', () => {
 		]);
 	});
 
-	it('課題を開いて既読にする UPDATE は、その課題の自分宛ての未読だけを引く', async () => {
+	it('課題を開いて既読にする UPDATE は、その課題の自分宛ての未読だけを部分索引で引く', async () => {
 		const plan = await planOf(
 			db
 				.update(notification)
 				.set({ readAt: new Date() })
-				.where(
-					and(
-						eq(notification.userId, guest.id),
-						eq(notification.issueId, 'x'),
-						isNull(notification.readAt)
-					)
-				)
+				.where(and(ownUnread(guest.id), eq(notification.issueId, 'x')))
 		);
-		expect(plan.join('\n')).toContain('notification_user_issue_unread_idx');
+		expect(plan.join('\n')).toContain('notification_issue_unread_idx');
+	});
+
+	it('一覧は課題ごとの通知とまとめ通知を、作った時刻の新しい順に並べる', async () => {
+		const [i] = await db.select({ id: issue.id, projectId: issue.projectId }).from(issue);
+		const at = (h: number) => Date.now() - h * 3_600_000;
+		const one = (h: number) => ({
+			id: UUID.fromFieldsV7(at(h), 0, 0, 0).toString(),
+			userId: guest.id,
+			actorId: member.id,
+			issueId: i.id,
+			type: 'assigned' as const,
+			createdAt: new Date(at(h))
+		});
+		const opId = UUID.fromFieldsV7(at(2), 0, 0, 0).toString();
+		await db.insert(notification).values([
+			one(3),
+			{
+				id: await bulkNotificationId(opId, guest.id),
+				userId: guest.id,
+				actorId: member.id,
+				projectId: i.projectId,
+				type: 'bulk_updated',
+				count: 2,
+				createdAt: new Date(at(2))
+			},
+			one(1)
+		]);
+		const list = await listNotifications(as(guest));
+		expect(list.map((n) => n.createdAt.getTime())).toEqual(
+			[...list.map((n) => n.createdAt.getTime())].sort((a, b) => b - a)
+		);
+		expect(list.map((n) => n.type).slice(2)).toEqual(['assigned', 'bulk_updated', 'assigned']);
+	});
+
+	it('通知の画面を開くと、自分の保持期間より前の通知を消す（ほかの人の分は残す）', async () => {
+		const [i] = await db.select({ id: issue.id }).from(issue);
+		const old = (userId: string, n: number) => {
+			const ms = Date.now() - 31 * 86_400_000 - n;
+			return {
+				id: UUID.fromFieldsV7(ms, 0, 0, 0).toString(),
+				userId,
+				actorId: admin.id,
+				issueId: i.id,
+				type: 'assigned' as const,
+				createdAt: new Date(ms)
+			};
+		};
+		const [mine, others] = [old(guest.id, 1), old(member.id, 2)];
+		await db.insert(notification).values([mine, others]);
+		const before = await unreadN(guest);
+		await listNotifications(as(guest));
+		const rows = await db
+			.select({ id: notification.id, userId: notification.userId })
+			.from(notification);
+		expect(rows.map((r) => r.id)).not.toContain(mine.id);
+		expect(rows.map((r) => r.id)).toContain(others.id);
+		expect(await unreadN(guest)).toBe(before - 1);
+	});
+
+	it('通知の表を引く文は、表を全部読まない（主キーか索引で引く）', async () => {
+		const [i] = await db.select({ id: issue.id, projectId: issue.projectId }).from(issue);
+		const log = recordStatements(db);
+		await listNotifications(as(guest));
+		await listNotifications(as(admin));
+		const [n] = await db.select().from(notification).where(eq(notification.userId, guest.id));
+		await markRead(as(guest), n.id);
+		await getIssueDetailRows(as(guest), 'ACME', 1);
+		await markIssueRead(as(guest), 'ACME', 1);
+		await markAllRead(as(guest));
+		await updateIssue(as(member), 'ACME', 1, { status: 'done' });
+		const project = { id: i.projectId, key: 'ACME', name: 'ACME' };
+		const items = [
+			{
+				issue: { id: i.id, number: 1, title: 'ログイン' },
+				events: [{ kind: 'assignees_added' as const, assigneeIds: [guest.id] }]
+			}
+		];
+		await notifyBulk(as(admin), { project, items });
+		await notifyBulk(as(admin), { project, opId: uuidv7(), items });
+		await Promise.all(base.pending);
+		const client = (db as unknown as { $client: Client }).$client;
+		const touched = log.filter((st) =>
+			/\bnotification\b/.test(typeof st === 'string' ? st : st.sql)
+		);
+		expect(touched.length).toBeGreaterThan(10);
+		for (const st of touched) {
+			const { sql: text, args } = typeof st === 'string' ? { sql: st, args: [] } : st;
+			const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: args as InArgs });
+			const plan = r.rows.map((row) => String(row.detail)).join('\n');
+			expect(plan, text).not.toMatch(/SCAN notification\b/);
+		}
 	});
 
 	it('プロジェクトから外れた人には、古い通知も見せない', async () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { X } from '@lucide/svelte';
+	import { uuidv7 } from 'uuidv7';
 	import { invalidateAll } from '$app/navigation';
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
@@ -142,7 +143,8 @@
 		const before = done + skipped.length;
 		// 最初の送信で操作 ID と送る中身を決め、「続きから」でも同じものを送る
 		if (!sent) {
-			opId = crypto.randomUUID();
+			// 時刻順の ID（uuidv7）。サーバーはこの時刻を、受け取る人の通知の一覧での位置に使う（notifications/index.ts）
+			opId = uuidv7();
 			sent = { changes: $state.snapshot(changes), comment: comment.trim() };
 		}
 		const body = sent;
