@@ -17,9 +17,12 @@
 	let root: HTMLDetailsElement;
 	let filter = $state('');
 
-	const custom = getCustomEmojis();
+	// カスタム絵文字の一覧は、ピッカーを初めて開いたときに取る。課題を開くたびにリクエストを増やさないため
+	// （Workers の無料プランはリクエスト数に上限がある）
+	let wanted = $state(false);
+	const customEmojis = $derived((wanted ? getCustomEmojis().current : undefined) ?? []);
 	const shownCustom = $derived(
-		(custom.current ?? []).filter((e) => e.name.includes(normalizeEmojiName(filter)))
+		customEmojis.filter((e) => e.name.includes(normalizeEmojiName(filter)))
 	);
 
 	function close(focus = false) {
@@ -55,7 +58,7 @@
 	</button>
 {/snippet}
 
-<details class="picker" bind:this={root}>
+<details class="picker" bind:this={root} ontoggle={() => (wanted ||= root.open)}>
 	<summary class="icon-btn" aria-label="リアクションを追加" title="リアクションを追加">
 		<SmilePlus />
 	</summary>
@@ -65,7 +68,7 @@
 				{@render option(emoji, emoji)}
 			{/each}
 		</div>
-		{#if (custom.current ?? []).length > 0}
+		{#if customEmojis.length > 0}
 			<div class="custom">
 				<input
 					class="input search"
