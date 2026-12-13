@@ -4,6 +4,7 @@ import {
 	addMilestone,
 	ADMIN,
 	answerUnreadCountLate,
+	collectGarbage,
 	createIssue,
 	createProject,
 	d1Local,
@@ -14,6 +15,7 @@ import {
 	invite,
 	issueIdSql,
 	jstDay,
+	holdRequests,
 	login,
 	logout,
 	ORIGIN,
@@ -585,7 +587,7 @@ test('タイトル・本文の編集は保存せずに離れても、次に開�
 	await reload();
 	await expect(banner).toBeVisible();
 	await expect(banner).not.toContainText('ほかの人');
-	d1Local(
+	await d1Local(
 		`update issue set title = 'ほかの人が変えた', description = 'ほかの人の本文' where id = ${issueIdSql('DRAFT', 1)}`
 	);
 	await reload();
@@ -895,20 +897,20 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 	await createProject(page, 'MANY', '榎システム');
 	await createIssue(page, 'MANY', 'コメントの多い課題');
 	const path = new URL(page.url()).pathname;
-	const [{ id: issueId }] = d1Local(`select ${issueIdSql('MANY', 1)} as id`);
-	const [{ id: adminId }] = d1Local(`select id from user where email = '${ADMIN}'`);
+	const [{ id: issueId }] = await d1Local(`select ${issueIdSql('MANY', 1)} as id`);
+	const [{ id: adminId }] = await d1Local(`select id from user where email = '${ADMIN}'`);
 	// 1 時間前から 1 分ずつ、コメント 30 件と変更履歴 25 件
 	const start = Date.now() - 3_600_000;
 	const at = (i: number) => start + i * 60_000;
 	const pad = (i: number) => String(i).padStart(2, '0');
-	d1Local(
+	await d1Local(
 		`insert into comment (id, issue_id, author_id, body, created_at, updated_at) values ${Array.from(
 			{ length: 30 },
 			(_, i) =>
 				`('e2e-old-${pad(i + 1)}', '${issueId}', '${adminId}', '古いコメント ${pad(i + 1)}', ${at(2 * i + 1)}, ${at(2 * i + 1)})`
 		).join(',')}`
 	);
-	d1Local(
+	await d1Local(
 		`insert into issue_change (id, issue_id, actor_id, changes, created_at) values ${Array.from(
 			{ length: 25 },
 			(_, i) =>
@@ -1084,7 +1086,7 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 			.filter({ hasText: 'ショートカットで送るコメント' })
 	).toBeVisible();
 	await expect(box).toHaveText('');
-	const [posted] = d1Local(
+	const [posted] = await d1Local(
 		`select body from comment where issue_id = ${issueIdSql('SHORTCUT', 1)} order by created_at desc limit 1`
 	);
 	expect(posted.body).toBe('ショートカットで送るコメント');
@@ -1100,7 +1102,7 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 	await body.press('ControlOrMeta+Enter');
 	await expect(heading).toHaveText('ショートカットで保存');
 	await expect(region).toBeHidden();
-	const [latest] = d1Local(
+	const [latest] = await d1Local(
 		`select changes from issue_change where issue_id = ${issueIdSql('SHORTCUT', 1)} order by created_at desc limit 1`
 	);
 	expect(String(latest.changes)).toContain('"field":"title"');
@@ -1120,7 +1122,7 @@ test('⌘+Enter（Windows などは Ctrl+Enter）でコメント・タイトル�
 	await newBody.press('ControlOrMeta+Enter');
 	await expect(page).toHaveURL(/\/projects\/SHORTCUT\/issues\/\d+$/);
 	await expect(page.locator('section.detail h1')).toHaveText('ショートカットで起票');
-	const [created] = d1Local(
+	const [created] = await d1Local(
 		`select description from issue where id = ${issueIdSql('SHORTCUT', 2)}`
 	);
 	expect(created.description).toBe('ショートカットで起票した本文');
@@ -1209,7 +1211,7 @@ test('タイトル・本文はタイトルの横の「編集」で編集し、�
 	await attrs.getByRole('button', { name: '保存', exact: true }).click();
 	await expect(heading).toHaveText('属性と一緒に保存');
 	await expect(region).toBeHidden();
-	const [latest] = d1Local(
+	const [latest] = await d1Local(
 		`select changes from issue_change where issue_id = ${issueIdSql('EDIT', 1)} order by created_at desc limit 1`
 	);
 	expect(String(latest.changes)).toContain('"field":"title"');
@@ -1375,7 +1377,7 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 	await expect(page.getByText('保存しました')).toBeVisible();
 
 	// 履歴の行の中身は null で、差分は別の列に入る
-	const [row] = d1Local(
+	const [row] = await d1Local(
 		`select id, changes, description_diff is not null as has from issue_change where issue_id = ${issueIdSql('DIFF', 1)} order by created_at desc limit 1`
 	);
 	expect(String(row.changes)).toContain('"from":null');
@@ -1393,4 +1395,54 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 	await details.locator('summary').click();
 	await expect(details.locator('.row.add', { hasText: '差分の確認' })).toBeVisible();
 	expect(diffRequests).toBe(1);
+});
+
+// カスタム絵文字の一覧（getCustomEmojis）は、ピッカーを開いたときと、カスタム絵文字のリアクションを出すときに取る。
+// SvelteKit の query は、呼んだ戻り値（proxy）が GC で消えるとキャッシュから外し、取得中なら届いた値を画面に出さない。
+// 取得中に GC を走らせても、ピッカーとリアクションに出る
+test('カスタム絵文字の一覧は、取得中にガベージコレクションが走ってもピッカーとリアクションに出る', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await page.goto('/emoji');
+	await page
+		.getByLabel('画像', { exact: true })
+		.setInputFiles({ name: 'gc_check.png', mimeType: 'image/png', buffer: PNG });
+	await page.getByRole('button', { name: '追加する' }).click();
+	await expect(
+		page.getByRole('list', { name: 'カスタム絵文字一覧' }).getByRole('img', { name: ':gc_check:' })
+	).toBeVisible();
+	await createProject(page, 'GCEMOJI', '楓システム');
+	await createIssue(page, 'GCEMOJI', 'リアクションする課題');
+	const box = page.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.fill('確認しました');
+	await page.getByRole('button', { name: 'コメントする' }).click();
+	const comment = page.locator('article.comment:not(.pending)', { hasText: '確認しました' });
+	await expect(comment).toBeVisible();
+
+	// ピッカー: 開くと一覧を取りにいく。届く前に GC を走らせる
+	const forPicker = await holdRequests(page, /\/getCustomEmojis/);
+	await comment.getByLabel('リアクションを追加').click();
+	await forPicker.requested;
+	await collectGarbage(page);
+	await forPicker.release();
+	const option = comment
+		.getByRole('group', { name: 'リアクション' })
+		.getByRole('button', { name: ':gc_check:' });
+	await expect(option).toBeVisible();
+	const reacted = page.waitForResponse((r) => r.url().includes('/reactToComment'));
+	await option.click();
+	await reacted;
+
+	// リアクション: 開き直すと、画像を出すために一覧を取りにいく。届く前に GC を走らせる
+	const forGlyph = await holdRequests(page, /\/getCustomEmojis/);
+	await page.reload();
+	await forGlyph.requested;
+	await collectGarbage(page);
+	await forGlyph.release();
+	await expect(comment.locator('button.reaction[aria-label^=":gc_check:"] img')).toHaveAttribute(
+		'src',
+		/^\/emoji\/[0-9a-f-]{36}$/
+	);
 });

@@ -595,7 +595,7 @@ test('パスワードの変更・再設定と、現在のパスワードを間�
 	await page.getByLabel('メールアドレス').fill('password@example.com');
 	await page.getByRole('button', { name: '再設定メールを送信' }).click();
 	await expect(page.getByText('再設定用のリンクを送信しました')).toBeVisible();
-	await page.goto(`/reset-password?token=${latestResetToken('password@example.com')}`);
+	await page.goto(`/reset-password?token=${await latestResetToken('password@example.com')}`);
 	await expect(page.getByLabel('メールアドレス')).toHaveValue('password@example.com');
 	await page.getByLabel('パスワード', { exact: true }).fill('reset-password-1');
 	await page.getByRole('button', { name: 'パスワードを再設定' }).click();

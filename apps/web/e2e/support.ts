@@ -46,15 +46,27 @@ export async function login(page: Page, email: string, password = PW) {
 }
 
 /**
- * E2E のサーバーが使う D1 で SQL を流し、結果の行を返す。既定は手元の D1（scripts/e2e-server.sh の .cloudflare/e2e-state）。
- * E2E_D1_ARGS で scripts/d1.ts に渡す引数を変えられる（検証用 Worker の D1 なら --remote --mode free-check）
+ * E2E のサーバーが使う D1 で SQL（1 文）を流し、結果の行を返す。既定は手元のサーバー（scripts/e2e-server.sh）に送り、
+ * サーバーの D1 の接続で流す（hooks.server.ts の e2eSql）。cf d1 raw --local で同じ SQLite のファイルを別のプロセスから
+ * 開くと、並行して流れるほかのテストの書き込みとぶつかって SQLITE_BUSY になる。
+ * E2E_D1_ARGS を指定したときは scripts/d1.ts に渡す（検証用 Worker の D1 なら --remote --mode free-check）
  */
-const D1_ARGS = (process.env.E2E_D1_ARGS ?? '--local --persist-to .cloudflare/e2e-state').split(
-	' '
-);
-export function d1Local(sql: string): Record<string, unknown>[] {
-	const out = execFileSync('node', ['scripts/d1.ts', 'sql', ...D1_ARGS, sql], { encoding: 'utf8' });
-	return JSON.parse(out);
+const D1_ARGS = process.env.E2E_D1_ARGS?.split(' ');
+export async function d1Local(sql: string): Promise<Record<string, unknown>[]> {
+	if (D1_ARGS) {
+		const out = execFileSync('node', ['scripts/d1.ts', 'sql', ...D1_ARGS, sql], {
+			encoding: 'utf8'
+		});
+		return JSON.parse(out);
+	}
+	// JSON で送る（text/plain はフォームの送信として、SvelteKit が別のオリジンからの POST を拒む）
+	const res = await fetch(`${BASE_URL}/__e2e/sql`, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify({ sql })
+	});
+	if (!res.ok) throw new Error(`d1Local: ${res.status} ${await res.text()}`);
+	return res.json();
 }
 
 /** SQL の文字列リテラル（' を重ねる） */
@@ -65,11 +77,43 @@ export const issueIdSql = (key: string, number: number) =>
 	`(select i.id from issue i join project p on p.id = i.project_id where p.key = ${quote(key)} and i.number = ${number})`;
 
 /** email の人に届いた、いちばん新しいパスワード再設定のトークン。E2E のメールは送らずログに出すだけなので、D1 から読む */
-export function latestResetToken(email: string): string {
-	const [row] = d1Local(
+export async function latestResetToken(email: string): Promise<string> {
+	const [row] = await d1Local(
 		`SELECT identifier FROM verification WHERE identifier LIKE 'reset-password:%' AND value = (SELECT id FROM user WHERE email = ${quote(email)}) ORDER BY created_at DESC LIMIT 1`
 	);
 	return String(row.identifier).slice('reset-password:'.length);
+}
+
+/**
+ * ブラウザのガベージコレクションを走らせ、FinalizationRegistry の後始末（SvelteKit の query のキャッシュから
+ * 外す処理。次の tick に行う）まで待つ。GC の時刻で変わる不具合を、毎回同じ順で起こすのに使う（Chromium だけ）
+ */
+export async function collectGarbage(page: Page) {
+	const cdp = await page.context().newCDPSession(page);
+	for (let i = 0; i < 2; i++) {
+		await cdp.send('HeapProfiler.collectGarbage');
+		await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+	}
+	await cdp.detach();
+}
+
+/**
+ * url に一致する最初の通信を、release を呼ぶまで止めておく。requested は通信が出たときに解決する。
+ * release は止めた通信を通し終えてから外す（途中で外すと Playwright が先に通し、continue が失敗する）
+ */
+export async function holdRequests(page: Page, url: RegExp) {
+	let release!: () => void;
+	const released = new Promise<void>((r) => (release = r));
+	let passed: Promise<void> | undefined;
+	const requested = page.waitForRequest(url);
+	await page.route(url, (route) => (passed = released.then(() => route.continue())), { times: 1 });
+	return {
+		requested,
+		release: async () => {
+			release();
+			await passed;
+		}
+	};
 }
 
 /**

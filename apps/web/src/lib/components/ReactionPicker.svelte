@@ -20,7 +20,10 @@
 	// カスタム絵文字の一覧は、ピッカーを初めて開いたときに取る。課題を開くたびにリクエストを増やさないため
 	// （Workers の無料プランはリクエスト数に上限がある）
 	let wanted = $state(false);
-	const customEmojis = $derived((wanted ? getCustomEmojis().current : undefined) ?? []);
+	// query の戻り値は $derived に持っておく。`.current` を読んで手放すと、SvelteKit は戻り値が GC で消えたときに
+	// キャッシュから外し、取得中だと届いた一覧がピッカーに出ない
+	const emojiQuery = $derived(wanted ? getCustomEmojis() : undefined);
+	const customEmojis = $derived(emojiQuery?.current ?? []);
 	const shownCustom = $derived(
 		customEmojis.filter((e) => e.name.includes(normalizeEmojiName(filter)))
 	);
