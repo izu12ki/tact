@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { command, form, query } from '$app/server';
+import { command, form, query, requested } from '$app/server';
 import { attachmentUrl, isSafeImage } from '#lib/attachment-rules.ts';
 import { existingCustomValues } from '#lib/custom-fields.ts';
 import { can } from '#lib/server/authz.ts';
@@ -14,10 +14,10 @@ import {
 	addComment,
 	deleteComment,
 	editComment,
-	getCommentRows,
+	getRecentCommentRows,
 	toggleReaction
 } from '#lib/server/services/comments.ts';
-import { getIssueDetailRows } from '#lib/server/services/issue-detail.ts';
+import { getActivityRows, getIssueDetailRows } from '#lib/server/services/issue-detail.ts';
 import {
 	readDescriptionDiff,
 	listParentCandidates,
@@ -56,7 +56,7 @@ interface WriteState {
 	issue: { deletedAt: Date | null };
 }
 
-type CommentRows = Awaited<ReturnType<typeof getCommentRows>>['comments'];
+type CommentRows = Awaited<ReturnType<typeof getActivityRows>>['comments'];
 type AttachmentRows = Awaited<ReturnType<typeof getAttachmentRows>>['attachments'];
 
 /** 画面に出すコメント（自分が編集・削除できるか付き）。課題の詳細と getComments で同じ形にする */
@@ -90,7 +90,8 @@ function attachmentViews(
 /**
  * 課題の詳細。コメント・変更履歴・添付も同じリクエスト（同じ batch）で返す。リクエストを分けると、Workers の
  * リクエスト数とアクセス権の確認の読み取りがその数だけかかる。コメントの投稿などのあとは getComments・getAttachments
- * だけを取り直す（画面は届いた値をそれらの query に入れて使う）
+ * だけを取り直す（画面は届いた値をそれらの query に入れて使う）。
+ * コメントと変更履歴は新しいものだけを返す（RECENT_ACTIVITY_COUNT。それより前は画面で開いたときに getAllActivity で取る）
  */
 export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
@@ -110,6 +111,8 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 				unreadCounts,
 				comments,
 				changes,
+				commentTotal,
+				changeTotal,
 				attachments
 			},
 			projectKeys
@@ -139,8 +142,12 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 			/** 開いたときに既読にするものがあるか。なければ画面は既読のリクエストを送らず、unreadCounts でサイドバーを更新する */
 			unread,
 			unreadCounts,
+			/** 新しいコメント（古い順）と、コメントの件数（返さなかったものも含む） */
 			comments: commentViews(ctx, state, comments),
+			commentTotal,
+			/** 新しい変更履歴（古い順）と、変更履歴の件数 */
 			changes,
+			changeTotal,
 			attachments: attachmentViews(ctx, state, attachments),
 			perms: {
 				writable,
@@ -163,6 +170,7 @@ export const getParentCandidates = query(IssueRef, ({ key, number }) => {
 });
 
 /**
+ * 新しいコメント（課題の詳細と同じ件数、古い順）とコメントの件数。
  * コメントは Markdown のまま返し、ブラウザで HTML にする（IssueView）。サーバーで変換すると
  * 件数に比例して CPU 時間がかかり、コメントの多い課題で Workers Free の 10ms を超えるため。
  * 開いたときは課題の詳細と一緒に届くので、これはコメントの投稿・編集・削除・リアクションのあとに取り直すときに使う
@@ -170,10 +178,32 @@ export const getParentCandidates = query(IssueRef, ({ key, number }) => {
 export const getComments = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
 	return runQuery(async () => {
-		const { comments, ...state } = await getCommentRows(ctx, key, number);
-		return commentViews(ctx, state, comments);
+		const { comments, commentTotal, ...state } = await getRecentCommentRows(ctx, key, number);
+		return { items: commentViews(ctx, state, comments), total: commentTotal };
 	});
 });
+
+/**
+ * すべてのコメントと変更履歴（古い順）。画面で「以前の◯件を表示」を押したとき・リンク先のコメントが
+ * 新しいものに入っていないときに取る。開いている間は、コメントの投稿などのあとに画面が求めたら取り直す（refreshRequestedActivity）
+ */
+export const getAllActivity = query(IssueRef, ({ key, number }) => {
+	const ctx = remoteContext();
+	return runQuery(async () => {
+		const { comments, changes, ...state } = await getActivityRows(ctx, key, number);
+		return { comments: commentViews(ctx, state, comments), changes };
+	});
+});
+
+/**
+ * 画面が getAllActivity を開いていて取り直しを求めたら（.updates）、同じ課題のものだけ同じ応答で返す。
+ * 引数の検証（valibot）が非同期なので for await で回す
+ */
+async function refreshRequestedActivity(key: string, number: number) {
+	for await (const { arg, query } of requested(getAllActivity, 1)) {
+		if (arg.key === key && arg.number === number) void query.refresh();
+	}
+}
 
 /** 履歴の本文の変更前後（圧縮して残してあるので、差分を開いたときに 1 件だけ読む） */
 export const getDescriptionDiff = query(
@@ -232,6 +262,7 @@ export const postComment = form(
 			await addComment(remoteContext(), key, number, { body });
 			void getComments({ key, number }).refresh();
 			void getAttachments({ key, number }).refresh();
+			await refreshRequestedActivity(key, number);
 		})
 );
 
@@ -242,6 +273,7 @@ export const updateComment = form(
 			await editComment(remoteContext(), key, number, commentId, { body });
 			void getComments({ key, number }).refresh();
 			void getAttachments({ key, number }).refresh();
+			await refreshRequestedActivity(key, number);
 		})
 );
 
@@ -251,6 +283,7 @@ export const removeComment = command(
 		runCommand(async () => {
 			await deleteComment(remoteContext(), key, number, commentId);
 			void getComments({ key, number }).refresh();
+			await refreshRequestedActivity(key, number);
 		})
 );
 
@@ -260,6 +293,7 @@ export const reactToComment = command(
 		runCommand(async () => {
 			await toggleReaction(remoteContext(), key, number, commentId, { emoji });
 			void getComments({ key, number }).refresh();
+			await refreshRequestedActivity(key, number);
 		})
 );
 

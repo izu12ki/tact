@@ -5,8 +5,10 @@ import {
 	$createParagraphNode,
 	$createTextNode,
 	$getRoot,
+	$getSelection,
 	$isElementNode,
 	$isLineBreakNode,
+	$isRangeSelection,
 	type ElementNode
 } from 'lexical';
 import { renderMarkdown } from '#lib/markdown/render.ts';
@@ -179,5 +181,35 @@ describe('createMarkdownEditor', () => {
 			discrete: true
 		});
 		expect(h.getMarkdown()).toBe('a');
+	});
+});
+
+describe('appendMarkdown', () => {
+	/** 今のキャレットに文字を打つ */
+	const type = (h: ReturnType<typeof createMarkdownEditor>, text: string) =>
+		h.editor.update(
+			() => {
+				const sel = $getSelection();
+				if ($isRangeSelection(sel)) sel.insertText(text);
+			},
+			{ discrete: true }
+		);
+
+	it('空の入力欄に引用を入れ、続けて打つ文字は引用の外に入る', () => {
+		const h = createMarkdownEditor({});
+		h.setMarkdown('');
+		h.appendMarkdown('> 1. a\n> 2. b');
+		// 下の空の段落は空の行になる（コメントは前後の空白を除いて保存する）
+		expect(h.getMarkdown().trimEnd()).toBe('> 1. a\n> 2. b');
+		type(h, '返信');
+		expect(h.getMarkdown()).toBe('> 1. a\n> 2. b\n\n返信');
+	});
+
+	it('書きかけの文の後ろに足す', () => {
+		const h = createMarkdownEditor({});
+		h.setMarkdown('書きかけ');
+		h.appendMarkdown('> 引用');
+		type(h, '続き');
+		expect(h.getMarkdown()).toBe('書きかけ\n\n> 引用\n\n続き');
 	});
 });

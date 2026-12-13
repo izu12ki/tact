@@ -686,6 +686,16 @@ test('招待 → ゲスト起票 → 担当割り当て → カンバン移動 �
 	await expect(editBox).toBeHidden();
 	await expect(myComment.locator('.markdown .mention')).toHaveText('@顧客 太郎');
 	await expect(myComment.locator('.markdown')).toHaveText('@顧客 太郎 確認お願いします');
+	// 「引用」で、コメントを Markdown の引用にして入力欄に入れる（メンションは文字にして、通知し直さない）。続けて打つと引用の外に入る
+	await myComment.getByRole('button', { name: '引用' }).click();
+	await expect(mentionBox).toBeFocused();
+	await expect(mentionBox.locator('blockquote')).toHaveText('@顧客 太郎 確認お願いします');
+	await page.keyboard.type('了解です');
+	await expect(commentSource).toHaveValue('> @顧客 太郎 確認お願いします\n\n了解です');
+	// 投稿せずに消す
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await expect(commentSource).toHaveValue('');
 	// 絵文字でリアクションし、ホバーで誰が付けたかを出す。もう一度押すと外れる
 	await myComment.getByLabel('リアクションを追加').first().click();
 	// 画面は保存を待たずに先に表示を変えるので、再読み込みの前に保存の応答を待つ（遠い環境では再読み込みが送信を打ち切る）
@@ -2733,4 +2743,112 @@ test('課題の詳細の「新規課題」から、一覧へ戻らずにその�
 	await page.goto('/projects/ARCHIVED/issues/1');
 	await expect(page.getByRole('heading', { name: 'アーカイブ前の課題' })).toBeVisible();
 	await expect(newIssue).toHaveCount(0);
+});
+
+// コメント・変更履歴は新しいものだけが課題の詳細と一緒に届く（それぞれ 21 件。コメントの多い課題でも、開くたびの
+// D1 の読み取りと CPU 時間が増えない）。件数は数えて出し、以前のものは開いたとき・リンク先が以前のものにあるときに取る
+test('コメントの多い課題は新しいものだけを取り、以前のものは開いたときに取る', async ({ page }) => {
+	await login(page, 'admin@example.com');
+	await page.goto('/projects/ACME/issues/new');
+	await page.getByLabel('タイトル').fill('コメントの多い課題');
+	await page.getByRole('button', { name: '起票する' }).first().click();
+	await expect(page.getByRole('heading', { name: 'コメントの多い課題' })).toBeVisible();
+	const path = new URL(page.url()).pathname;
+	const number = Number(path.split('/').at(-1));
+	const [{ id: issueId }] = d1Local(
+		`select i.id from issue i join project p on p.id = i.project_id where p.key = 'ACME' and i.number = ${number}`
+	);
+	const [{ id: adminId }] = d1Local("select id from user where email = 'admin@example.com'");
+	// 1 時間前から 1 分ずつ、コメント 30 件と変更履歴 25 件
+	const start = Date.now() - 3_600_000;
+	const at = (i: number) => start + i * 60_000;
+	const pad = (i: number) => String(i).padStart(2, '0');
+	d1Local(
+		`insert into comment (id, issue_id, author_id, body, created_at, updated_at) values ${Array.from(
+			{ length: 30 },
+			(_, i) =>
+				`('e2e-old-${pad(i + 1)}', '${issueId}', '${adminId}', '古いコメント ${pad(i + 1)}', ${at(2 * i + 1)}, ${at(2 * i + 1)})`
+		).join(',')}`
+	);
+	d1Local(
+		`insert into issue_change (id, issue_id, actor_id, changes, created_at) values ${Array.from(
+			{ length: 25 },
+			(_, i) =>
+				`('e2e-change-${pad(i + 1)}', '${issueId}', '${adminId}', '[{"field":"title","from":"旧 ${pad(i + 1)}","to":"新 ${pad(i + 1)}"}]', ${at(2 * i)})`
+		).join(',')}`
+	);
+
+	// 再読み込みでは HTML は静的な枠で、課題の詳細は getIssueDetail の 1 回で届く
+	const detailResponse = page.waitForResponse((r) =>
+		new URL(r.url()).pathname.endsWith('/getIssueDetail')
+	);
+	await page.reload();
+	const activity = page.locator('.activity');
+	await expect(activity.getByText('古いコメント 30')).toBeVisible();
+	// 件数はすべての数。出すのは新しい 20 件（コメント 30〜18 と変更履歴 25〜19）
+	await expect(activity.locator('.activity-count')).toHaveText('(30)');
+	await expect(activity.locator('.entry')).toHaveCount(20);
+	await expect(activity.getByText('古いコメント 18')).toBeVisible();
+	await expect(activity.getByText('古いコメント 17')).toHaveCount(0);
+	await expect(activity.getByRole('button', { name: '以前の 35 件を表示' })).toBeVisible();
+	// 課題の詳細で届いたのは新しい 21 件ずつだけ
+	const detailBody = await (await detailResponse).text();
+	expect(detailBody).toContain('e2e-old-10');
+	expect(detailBody).not.toContain('e2e-old-09');
+	expect(detailBody).toContain('e2e-change-05');
+	expect(detailBody).not.toContain('e2e-change-04');
+	await page.getByRole('button', { name: 'コメントのみ表示' }).click();
+	await expect(activity.getByRole('button', { name: '以前の 10 件を表示' })).toBeVisible();
+	await page.getByRole('button', { name: 'すべて表示' }).click();
+
+	// 開くと 1 回だけ取り、すべて出す
+	const allRequests: string[] = [];
+	page.on('request', (r) => {
+		if (new URL(r.url()).pathname.endsWith('/getAllActivity')) allRequests.push(r.method());
+	});
+	await activity.getByRole('button', { name: '以前の 35 件を表示' }).click();
+	await expect(activity.getByText('古いコメント 01')).toBeVisible();
+	await expect(activity.locator('.entry')).toHaveCount(55);
+	expect(allRequests).toEqual(['GET']);
+
+	// 開いたまま投稿すると、投稿の応答ですべてを取り直す（別のリクエストを送らない。以前のものも出たまま）
+	await page.getByRole('textbox', { name: 'コメントを追加' }).fill('開いたまま投稿');
+	await page.getByRole('button', { name: 'コメントする' }).click();
+	await expect(activity.locator('.markdown').getByText('開いたまま投稿')).toBeVisible();
+	await expect(activity.locator('.activity-count')).toHaveText('(31)');
+	await expect(activity.locator('.entry')).toHaveCount(56);
+	expect(allRequests).toEqual(['GET']);
+
+	// 以前のコメントへのリアクションも、応答で取り直した後まで残る
+	const oldComment = page.locator('#comment-e2e-old-01');
+	await oldComment.getByLabel('リアクションを追加').first().click();
+	const reacted = page.waitForResponse((r) => r.url().includes('/reactToComment'));
+	await oldComment
+		.getByRole('group', { name: 'リアクション' })
+		.getByRole('button', { name: '🎉' })
+		.click();
+	await reacted;
+	const party = oldComment.locator('button.reaction', { hasText: '🎉' });
+	await expect(party).toHaveAttribute('aria-pressed', 'true');
+	await page.waitForTimeout(300);
+	await expect(party).toHaveAttribute('aria-pressed', 'true');
+	expect(allRequests).toEqual(['GET']);
+
+	// コメントの「…」→「URLをコピー」で、課題のページ + #comment-<ID> をコピーする
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+	const second = page.locator('#comment-e2e-old-02');
+	await second.getByLabel('コメントの操作').click();
+	await second.getByRole('button', { name: 'URLをコピー' }).click();
+	await expect(page.getByText('コピーしました')).toBeVisible();
+	const copied = await page.evaluate(() => navigator.clipboard.readText());
+	expect(copied).toBe(`${ORIGIN}${path}#comment-e2e-old-02`);
+
+	// 通知などのリンク先が以前のものなら、すべてを取ってからそこへスクロールする
+	await page.goto('/projects/ACME');
+	allRequests.length = 0;
+	await page.goto(copied);
+	const target = page.locator('#comment-e2e-old-02');
+	await expect(target).toBeInViewport();
+	await expect(target.getByText('古いコメント 02')).toBeVisible();
+	expect(allRequests).toEqual(['GET']);
 });

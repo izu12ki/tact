@@ -34,6 +34,7 @@
 		Plus,
 		Shapes,
 		Tag,
+		TextQuote,
 		Timer,
 		Trash2,
 		UsersRound
@@ -42,6 +43,7 @@
 	import type { Attachment } from 'svelte/attachments';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { formatBytes } from '#lib/attachment-rules.ts';
+	import CommentMenu from '#lib/components/CommentMenu.svelte';
 	import CommentReactions from '#lib/components/CommentReactions.svelte';
 	import CustomFieldInputs from '#lib/components/CustomFieldInputs.svelte';
 	import DraftBanner from '#lib/components/DraftBanner.svelte';
@@ -80,10 +82,13 @@
 		customFieldsFromForm,
 		visibleCustomValues
 	} from '#lib/custom-fields.ts';
+	import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
+	import { quoteComment } from '#lib/comment-quote.ts';
 	import { toggleReactionIn } from '#lib/reactions.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { downloadUrl } from '#lib/download.ts';
 	import {
+		getAllActivity,
 		getAttachments,
 		getComments,
 		getDescriptionDiff,
@@ -160,8 +165,9 @@
 		shownDetails.add(loaded);
 	});
 	const detail = $derived(await detailQuery);
-	// コメント・変更履歴・添付は詳細と同じリクエストで届く。コメントの投稿・リアクションや添付の削除のあとは
-	// getComments・getAttachments だけを取り直す（課題側を取り直さない）ので、届いた値をそれらの query に入れて使う。
+	// コメント・変更履歴・添付は詳細と同じリクエストで届く（コメントと変更履歴は新しいものだけ）。コメントの投稿・
+	// リアクションや添付の削除のあとは getComments・getAttachments だけを取り直す（課題側を取り直さない）ので、
+	// 届いた値をそれらの query に入れて使う。
 	// 値を入れる前に query の値を読むと取りにいく（リクエストが増える）ので、入れた詳細（seeded）が今の詳細のときだけ読む。
 	// query は詳細を取った引数で作る（表示中の詳細と別の課題の query を読まない）
 	const commentsQuery = $derived(getComments(detail.ref));
@@ -171,14 +177,19 @@
 	$effect.pre(() => {
 		const d = detail;
 		untrack(() => {
-			commentsQuery.set(d.comments);
+			commentsQuery.set({ items: d.comments, total: d.commentTotal });
 			attachmentsQuery.set(d.attachments);
 		});
 		seeded = d;
 	});
 	const fromQueries = $derived(seeded === detail);
-	const comments = $derived((fromQueries ? commentsQuery.current : undefined) ?? detail.comments);
-	const changes = $derived(detail.changes);
+	/** 新しいコメントと、コメントの件数（届いていないものも含む） */
+	const recentComments = $derived(
+		(fromQueries ? commentsQuery.current : undefined) ?? {
+			items: detail.comments,
+			total: detail.commentTotal
+		}
+	);
 	const attachments = $derived(
 		(fromQueries ? attachmentsQuery.current : undefined) ?? detail.attachments
 	);
@@ -208,13 +219,15 @@
 			return html;
 		};
 	});
-	// コメントと編集履歴を時刻順に並べる
-	const activity = $derived(
-		[
-			...comments.map((c) => ({ kind: 'comment' as const, id: c.id, at: c.createdAt, c })),
-			...changes.map((h) => ({ kind: 'change' as const, id: h.id, at: h.createdAt, h }))
-		].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id))
-	);
+	type CommentView = (typeof detail.comments)[number];
+	type ChangeView = (typeof detail.changes)[number];
+	/** コメントと編集履歴を時刻順に並べる */
+	function mergeActivity(cs: CommentView[], hs: ChangeView[]) {
+		return [
+			...cs.map((c) => ({ kind: 'comment' as const, id: c.id, at: c.createdAt, c })),
+			...hs.map((h) => ({ kind: 'change' as const, id: h.id, at: h.createdAt, h }))
+		].sort((a, b) => a.at.getTime() - b.at.getTime() || a.id.localeCompare(b.id));
+	}
 	// 「コメントのみ表示」にすると編集履歴を隠す。選んだ表示はブラウザごとに覚える
 	const COMMENTS_ONLY_KEY = 'issue-comments-only';
 	let commentsOnly = $state(false);
@@ -223,17 +236,6 @@
 			commentsOnly = localStorage.getItem(COMMENTS_ONLY_KEY) === '1';
 		} catch {
 			// localStorage が使えない環境ではすべて表示のまま
-		}
-	});
-	// リンク先のコメント（URL の #）は、コメントをブラウザで取った後に描かれるので、
-	// ブラウザのスクロールでは届かない。最初に読み込めたときに改めてスクロールする
-	let scrolledToHash = false;
-	$effect(() => {
-		if (!activityLoaded || scrolledToHash) return;
-		scrolledToHash = true;
-		const target = location.hash.slice(1);
-		if (/^(comment|change)-/.test(target)) {
-			void tick().then(() => document.getElementById(target)?.scrollIntoView());
 		}
 	});
 	function setCommentsOnly(value: boolean) {
@@ -245,29 +247,78 @@
 			// 覚えられなくても切り替えはできる
 		}
 	}
-	const shownActivity = $derived(
-		commentsOnly ? activity.filter((e) => e.kind === 'comment') : activity
-	);
+	/** 「コメントのみ表示」なら編集履歴を除く */
+	const onlyShown = <T extends { kind: 'comment' | 'change' }>(list: T[]) =>
+		commentsOnly ? list.filter((e) => e.kind === 'comment') : list;
 	// 件数が多いときは新しい 20 件だけを出し、それより前は「以前の◯件を表示」で開く。
 	// 開いた状態は課題ごと（シートで別の課題に切り替えたら閉じる）
-	const RECENT_COUNT = 20;
 	let expandedFor = $state<string | null>(null);
 	const issueKey = $derived(`${projectKey}-${number}`);
 	/** 親課題の候補を取った課題（親課題の欄にフォーカスしたとき） */
 	let parentOptionsFor = $state<string | null>(null);
+	/** 届いた新しいコメントと変更履歴 */
+	const windowActivity = $derived(mergeActivity(recentComments.items, detail.changes));
+	/** 届いていないコメント・変更履歴がある（それより前は、開いたときに getAllActivity で取る） */
+	const windowPartial = $derived(
+		recentComments.total > recentComments.items.length || detail.changeTotal > detail.changes.length
+	);
+	/** 通知などのリンク先（URL の #） */
+	const hashTarget = $derived(page.url.hash.slice(1));
+	const isTarget = (e: { kind: string; id: string }) => `${e.kind}-${e.id}` === hashTarget;
+	/** リンク先が、届いた新しいもののうち最初に出す分に入っていない（以前のものを取らないと出せない） */
+	const targetOlder = $derived(
+		windowPartial &&
+			/^(comment|change)-/.test(hashTarget) &&
+			!(commentsOnly && hashTarget.startsWith('change-')) &&
+			!onlyShown(windowActivity).slice(-RECENT_ACTIVITY_COUNT).some(isTarget)
+	);
+	/** すべてのコメントと変更履歴。以前のものを開いたとき・リンク先が以前のものにあるときだけ取る */
+	const allQuery = $derived(
+		windowPartial && (expandedFor === issueKey || targetOlder)
+			? getAllActivity(detail.ref)
+			: undefined
+	);
+	const all = $derived(allQuery?.current);
+	const comments = $derived(all?.comments ?? recentComments.items);
+	// すべてを取った後に属性を保存して増えた変更履歴は、課題の詳細（新しいもの）にある。変更履歴は書き換わらないので足すだけでよい
+	const changes = $derived.by(() => {
+		if (!all) return detail.changes;
+		const ids = new Set(all.changes.map((h) => h.id));
+		return [...all.changes, ...detail.changes.filter((h) => !ids.has(h.id))];
+	});
+	const commentTotal = $derived(all ? all.comments.length : recentComments.total);
+	const changeTotal = $derived(all ? changes.length : detail.changeTotal);
+	/** 出しているのが新しいものだけ（すべてがまだ届いていない） */
+	const partial = $derived(windowPartial && !all);
+	const loadingAll = $derived(allQuery !== undefined && !all);
+	const activity = $derived(all ? mergeActivity(comments, changes) : windowActivity);
+	const shownActivity = $derived(onlyShown(activity));
 	const hiddenCount = $derived.by(() => {
-		const hidden = shownActivity.length - RECENT_COUNT;
+		const total = commentsOnly ? commentTotal : commentTotal + changeTotal;
+		const hidden = total - RECENT_ACTIVITY_COUNT;
 		if (hidden <= 0 || expandedFor === issueKey) return 0;
-		// 通知などのリンクで開いたコメントが隠れる位置にあるときは折りたたまない
-		const target = page.url.hash.slice(1);
-		if (target && shownActivity.slice(0, hidden).some((e) => `${e.kind}-${e.id}` === target)) {
-			return 0;
-		}
+		// 通知などのリンクで開いたコメントが隠れる位置にあるときは折りたたまない（届いていなければ、すべてを取ってから）
+		if (!partial && hashTarget && shownActivity.slice(0, hidden).some(isTarget)) return 0;
 		return hidden;
 	});
+	// 新しいものだけのうちは、最初に出す分だけを出す（それより前は、届いた分だけでは途中が抜ける）
 	const visibleActivity = $derived(
-		hiddenCount > 0 ? shownActivity.slice(hiddenCount) : shownActivity
+		hiddenCount > 0 || partial ? shownActivity.slice(-RECENT_ACTIVITY_COUNT) : shownActivity
 	);
+	/** コメントを変えるコマンドで、すべてのコメント・変更履歴を開いていれば同じ応答で取り直してもらう */
+	const activityUpdates = () => (allQuery ? [allQuery] : []);
+	// リンク先のコメント（URL の #）は、コメントをブラウザで取った後に描かれるので、
+	// ブラウザのスクロールでは届かない。読み込めたときに改めてスクロールする（以前のものなら、すべてが届いてから）。
+	// 開いたまま # だけを変えたとき（コピーした URL を同じタブで開いたときなど）も、そのコメントへ移る
+	let scrolledTo: string | null = null;
+	$effect(() => {
+		const target = hashTarget;
+		if (!activityLoaded || loadingAll || target === scrolledTo) return;
+		scrolledTo = target;
+		if (/^(comment|change)-/.test(target)) {
+			void tick().then(() => document.getElementById(target)?.scrollIntoView());
+		}
+	});
 	const mentionCandidates = $derived(
 		detail.assignees.filter((u) => !u.disabled).map(({ id, name }) => ({ id, name }))
 	);
@@ -472,6 +523,10 @@
 		if (commentTarget) clearDraft(commentTarget);
 		commentDraft = null;
 	}
+	/** コメントを引用して、新しいコメントの欄の末尾に入れる（Backlog の「引用」） */
+	function quote(body: string) {
+		commentEditor?.appendMarkdown(quoteComment(body));
+	}
 	/** 帯のボタンは消えるので、コメントの欄にフォーカスを移す（エディタが復元した本文を読み込んでから） */
 	async function focusCommentEditor() {
 		await tick();
@@ -538,7 +593,7 @@
 
 	async function deleteComment(commentId: string) {
 		try {
-			await removeComment({ ...ref, commentId });
+			await removeComment({ ...ref, commentId }).updates(...activityUpdates());
 		} catch {
 			failed();
 		}
@@ -548,13 +603,21 @@
 	async function react(commentId: string, emoji: string) {
 		if (!me) return;
 		const user = { id: me.id, name: me.name };
+		const toggle = (list: CommentView[]) =>
+			list.map((c) =>
+				c.id === commentId ? { ...c, reactions: toggleReactionIn(c.reactions, emoji, user) } : c
+			);
+		const opened = allQuery;
 		try {
 			await reactToComment({ ...ref, commentId, emoji }).updates(
-				commentsQuery.withOverride((list) =>
-					list.map((c) =>
-						c.id === commentId ? { ...c, reactions: toggleReactionIn(c.reactions, emoji, user) } : c
-					)
-				)
+				commentsQuery.withOverride((w) => ({ ...w, items: toggle(w.items) })),
+				...(opened
+					? [
+							opened.current
+								? opened.withOverride((a) => ({ ...a, comments: toggle(a.comments) }))
+								: opened
+						]
+					: [])
 			);
 		} catch {
 			failed();
@@ -595,7 +658,7 @@
 			element.reset();
 			let ok = false;
 			try {
-				ok = await submit();
+				ok = await submit().updates(...activityUpdates());
 			} catch {
 				failed();
 			} finally {
@@ -1095,9 +1158,9 @@
 				<div class="activity-head">
 					<h2 class="card-title" id={`activity-title-${variant}`}>
 						コメント
-						{#if comments}<span class="activity-count">({comments.length})</span>{/if}
+						<span class="activity-count">({commentTotal})</span>
 					</h2>
-					{#if changes && changes.length > 0}
+					{#if changeTotal > 0}
 						<div class="view-toggle" role="group" aria-label="コメント欄の表示">
 							<span class="view-toggle-label" aria-hidden="true">表示:</span>
 							<button
@@ -1125,7 +1188,13 @@
 								: '読み込み中…'}
 						</p>
 					{/if}
-					{#if hiddenCount > 0}
+					{#if loadingAll}
+						<p class="activity-empty" role="status">
+							{allQuery?.error
+								? '以前のコメント・変更履歴を読み込めませんでした。再読み込みしてください'
+								: '以前のコメント・変更履歴を読み込み中…'}
+						</p>
+					{:else if hiddenCount > 0}
 						<button type="button" class="show-older" onclick={() => (expandedFor = issueKey)}>
 							以前の {hiddenCount} 件を表示
 						</button>
@@ -1221,6 +1290,15 @@
 														.map((g) => g.emoji)}
 													onpick={(emoji) => react(c.id, emoji)}
 												/>
+												<button
+													type="button"
+													class="icon-btn"
+													aria-label="引用"
+													title="引用"
+													onclick={() => quote(c.body)}
+												>
+													<TextQuote />
+												</button>
 											{/if}
 											{#if c.canModify}
 												<button
@@ -1244,6 +1322,7 @@
 													{#snippet trigger()}<Trash2 />{/snippet}
 												</ConfirmAction>
 											{/if}
+											<CommentMenu url={`${page.url.origin}${issueHref(number)}#comment-${c.id}`} />
 										</div>
 									</div>
 									{#if editingComment === c.id}
@@ -1252,7 +1331,7 @@
 											class="grid gap-2"
 											{...edit.enhance(async ({ submit }) => {
 												try {
-													if (await submit()) editingComment = null;
+													if (await submit().updates(...activityUpdates())) editingComment = null;
 												} catch {
 													failed();
 												}

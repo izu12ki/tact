@@ -9,6 +9,7 @@ import {
 	PASTE_COMMAND,
 	TextNode
 } from 'lexical';
+import { runFormat } from './commands';
 import { createMarkdownEditor } from './create-editor';
 import { $isRawMarkdownNode } from './nodes';
 
@@ -159,5 +160,33 @@ describe('文字のまま貼り付けた Markdown', () => {
 	it('HTML に表があるときは HTML の表を取り込む', () => {
 		const h = pastePlain(table, '<table><tr><td>1</td><td>2</td></tr></table>');
 		expect(h.getMarkdown()).toBe('| 1 | 2 |\n| --- | --- |');
+	});
+
+	// 表示したコメントをコピーして貼り、全体を選んで「引用」を押す。リストの番号やコードブロックを崩さない
+	it.each([
+		[
+			'<p>確認しました。</p><ol><li>課題一覧を開く</li><li>次のページへ進む</li></ol><p>2 で 0 件になります。</p>',
+			'確認しました。\n\n課題一覧を開く\n次のページへ進む\n\n2 で 0 件になります。',
+			'> 確認しました。\n>\n> 1. 課題一覧を開く\n> 2. 次のページへ進む\n>\n> 2 で 0 件になります。'
+		],
+		[
+			'<p>原因は <code>listIssues</code> でした。</p><pre><code class="language-sql">ORDER BY id DESC\n</code></pre>',
+			'原因は listIssues でした。\n\nORDER BY id DESC',
+			'> 原因は `listIssues` でした。\n>\n> ```sql\n> ORDER BY id DESC\n> ```'
+		]
+	])('表示したコメントを貼って引用にしても Markdown のまま: %s', async (html, text, quoted) => {
+		const h = pastePlain(text, html);
+		h.editor.update(
+			() => {
+				const texts = $getRoot().getAllTextNodes();
+				const last = texts.at(-1)!;
+				const sel = texts[0].select(0, 0);
+				sel.focus.set(last.getKey(), last.getTextContentSize(), 'text');
+			},
+			{ discrete: true }
+		);
+		runFormat(h.editor, 'quote');
+		await new Promise((r) => setTimeout(r, 0));
+		expect(h.getMarkdown()).toBe(quoted);
 	});
 });

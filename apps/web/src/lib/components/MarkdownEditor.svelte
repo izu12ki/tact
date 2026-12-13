@@ -101,6 +101,25 @@
 		else textarea?.focus();
 	}
 
+	/**
+	 * Markdown を末尾に足し、続けて書けるようにその下へキャレットを置いてフォーカスする（コメントの「引用」）。
+	 * 外から bind:this で呼ぶ
+	 */
+	export function appendMarkdown(md: string) {
+		if (rich && handle) {
+			handle.appendMarkdown(md);
+			handle.editor.focus();
+			return;
+		}
+		const el = textarea;
+		if (!el) return;
+		const current = el.value.replace(/\s+$/, '');
+		el.value = `${current ? `${current}\n\n` : ''}${md}\n\n`;
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+		el.focus();
+		el.setSelectionRange(el.value.length, el.value.length);
+	}
+
 	onMount(() => {
 		try {
 			if (localStorage.getItem(MODE_KEY) === 'source') mode = 'source';

@@ -12,9 +12,9 @@ import {
 	seedProject,
 	seedUser
 } from '../test-utils';
-import { getIssueDetailRows } from './issue-detail';
+import { getActivityRows, getIssueDetailRows } from './issue-detail';
 import { listAttachments } from './attachments';
-import { addComment, listComments, toggleReaction } from './comments';
+import { addComment, getRecentCommentRows, listComments, toggleReaction } from './comments';
 import { createCategory, createMilestone, listCategories, listMilestones } from './issue-fields';
 import {
 	createIssue,
@@ -110,6 +110,79 @@ describe('getIssueDetailRows', () => {
 		expect(got.changes).toEqual(await listIssueChanges(ctx, 'ACME', 1));
 		expect(got.changes).toHaveLength(1);
 		expect(got.attachments).toEqual(await listAttachments(ctx, 'ACME', 1));
+		expect([got.commentTotal, got.changeTotal]).toEqual([2, 1]);
+	});
+
+	describe('コメント・変更履歴の多い課題', () => {
+		/** コメント comments 件と変更履歴 changes 件の課題。最も古いコメントと最も新しいコメントにリアクションを付ける */
+		async function seedActivity(comments: number, changes: number) {
+			await createIssue(as(member), 'ACME', { title: 'A' });
+			for (let i = 1; i <= changes; i++) {
+				await updateIssue(as(member), 'ACME', 1, { title: `A${i}` });
+			}
+			const ids: string[] = [];
+			for (let i = 1; i <= comments; i++) {
+				ids.push((await addComment(as(member), 'ACME', 1, { body: `c${i}` })).id);
+			}
+			await toggleReaction(as(guest), 'ACME', 1, ids[0], { emoji: '👍' });
+			await toggleReaction(as(guest), 'ACME', 1, ids.at(-1)!, { emoji: '🎉' });
+			await addComment(as(outsider), 'OTHER', 1, { body: '別プロジェクト' });
+		}
+
+		it('新しいもの 21 件ずつ（古い順）と件数を返し、件数は 2 往復目で数える', async () => {
+			await seedActivity(23, 22);
+			const ctx = as(member);
+			const before = roundTrips(db);
+			const got = await getIssueDetailRows(ctx, 'ACME', 1);
+			expect(roundTrips(db) - before).toBe(2);
+			const allComments = await listComments(ctx, 'ACME', 1);
+			expect(got.comments).toEqual(allComments.slice(-21));
+			expect(got.comments.map((c) => c.body)).toEqual(
+				Array.from({ length: 21 }, (_, i) => `c${i + 3}`)
+			);
+			// 返さなかったコメントのリアクションは付けない（読まない）
+			expect(got.comments.at(-1)!.reactions.map((r) => r.emoji)).toEqual(['🎉']);
+			expect(got.changes).toEqual((await listIssueChanges(ctx, 'ACME', 1)).slice(-21));
+			expect([got.commentTotal, got.changeTotal]).toEqual([23, 22]);
+		});
+
+		it('上限ちょうどでも数え、上限より少なければ数えない', async () => {
+			await seedActivity(21, 0);
+			let before = roundTrips(db);
+			let got = await getIssueDetailRows(as(member), 'ACME', 1);
+			expect(roundTrips(db) - before).toBe(2);
+			expect([got.comments.length, got.commentTotal, got.changeTotal]).toEqual([21, 21, 0]);
+
+			await createIssue(as(member), 'ACME', { title: 'B' });
+			for (let i = 0; i < 20; i++) await addComment(as(member), 'ACME', 2, { body: `b${i}` });
+			before = roundTrips(db);
+			got = await getIssueDetailRows(as(member), 'ACME', 2);
+			expect(roundTrips(db) - before).toBe(1);
+			expect([got.comments.length, got.commentTotal]).toEqual([20, 20]);
+		});
+
+		it('コメントの取り直し（getRecentCommentRows）も新しい 21 件と件数を返す', async () => {
+			await seedActivity(23, 0);
+			const ctx = as(member);
+			const got = await getRecentCommentRows(ctx, 'ACME', 1);
+			expect(got.comments).toEqual((await listComments(ctx, 'ACME', 1)).slice(-21));
+			expect(got.commentTotal).toBe(23);
+		});
+
+		it('すべて（getActivityRows）は個別の取得と同じ内容を 1 往復で返す', async () => {
+			await seedActivity(23, 22);
+			const ctx = as(member);
+			const before = roundTrips(db);
+			const got = await getActivityRows(ctx, 'ACME', 1);
+			expect(roundTrips(db) - before).toBe(1);
+			expect(got.comments).toEqual(await listComments(ctx, 'ACME', 1));
+			expect(got.comments[0].reactions.map((r) => r.emoji)).toEqual(['👍']);
+			expect(got.changes).toEqual(await listIssueChanges(ctx, 'ACME', 1));
+			await expect(getActivityRows(as(outsider), 'ACME', 1)).rejects.toMatchObject({
+				code: 'not_found'
+			});
+			await expect(getActivityRows(ctx, 'ACME', 9)).rejects.toMatchObject({ code: 'not_found' });
+		});
 	});
 
 	it('子課題の親は番号で引くので、別プロジェクトの同じ番号の課題の子は混ざらない', async () => {

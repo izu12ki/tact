@@ -1,10 +1,11 @@
-import { and, asc, eq, type Placeholder } from 'drizzle-orm';
+import { and, asc, desc, eq, sql, type Placeholder } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
 import { cachedRead } from '../db/cached-read';
+import { inList } from '../db/limits';
 import { customEmojiName } from '../../custom-emoji';
 import { REACTION_EMOJIS, type ReactionGroup } from '../../reactions';
 import { comment, commentReaction, issue as issueTable, user } from '../db/schema';
@@ -14,7 +15,7 @@ import { dispatchWebhooks } from '../webhooks/dispatch';
 import { parse } from '../validation';
 import { linkAttachments } from './attachment-links';
 import { findCustomEmojiByName } from './custom-emojis';
-import { assertNotDeleted, getIssue, issueStateQuery } from './issues';
+import { RECENT_ACTIVITY_LIMIT, assertNotDeleted, getIssue, issueStateQuery } from './issues';
 import {
 	byProjectId,
 	checkProjectAccess,
@@ -38,7 +39,7 @@ const BodyInput = v.object({
 const ofIssue = (of: ProjectCond, number: number | Placeholder) =>
 	and(of(issueTable.projectId), eq(issueTable.number, number));
 
-function commentsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+function commentsSelect(db: DB) {
 	return db
 		.select({
 			id: comment.id,
@@ -50,9 +51,21 @@ function commentsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
 		})
 		.from(comment)
 		.innerJoin(user, eq(user.id, comment.authorId))
-		.innerJoin(issueTable, eq(issueTable.id, comment.issueId))
+		.innerJoin(issueTable, eq(issueTable.id, comment.issueId));
+}
+
+function commentsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+	return commentsSelect(db)
 		.where(ofIssue(of, number))
 		.orderBy(asc(comment.createdAt), asc(comment.id));
+}
+
+/** 新しいコメント RECENT_ACTIVITY_LIMIT 件（新しい順）。索引 comment_issue_created_idx の順なので、この件数だけ読んで止まる */
+function recentCommentsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+	return commentsSelect(db)
+		.where(ofIssue(of, number))
+		.orderBy(desc(comment.createdAt), desc(comment.id))
+		.limit(RECENT_ACTIVITY_LIMIT);
 }
 
 function reactionsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
@@ -68,6 +81,32 @@ function reactionsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
 		.innerJoin(comment, eq(comment.id, commentReaction.commentId))
 		.innerJoin(issueTable, eq(issueTable.id, comment.issueId))
 		.where(ofIssue(of, number))
+		.orderBy(asc(commentReaction.createdAt), asc(commentReaction.userId));
+}
+
+/** recentCommentsQuery のコメントに付いたリアクション（同じ並びで ID を選ぶ） */
+function recentReactionsQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+	return db
+		.select({
+			commentId: commentReaction.commentId,
+			emoji: commentReaction.emoji,
+			userId: user.id,
+			userName: user.name
+		})
+		.from(commentReaction)
+		.innerJoin(user, eq(user.id, commentReaction.userId))
+		.where(
+			inList(
+				commentReaction.commentId,
+				db
+					.select({ id: comment.id })
+					.from(comment)
+					.innerJoin(issueTable, eq(issueTable.id, comment.issueId))
+					.where(ofIssue(of, number))
+					.orderBy(desc(comment.createdAt), desc(comment.id))
+					.limit(RECENT_ACTIVITY_LIMIT)
+			)
+		)
 		.orderBy(asc(commentReaction.createdAt), asc(commentReaction.userId));
 }
 
@@ -95,6 +134,18 @@ export const commentRowsRead = cachedRead(['key', 'number'], (db, p) =>
 export const reactionRowsRead = cachedRead(['key', 'number'], (db, p) =>
 	reactionsQuery(db, ofProject(db, p.key), p.number)
 );
+/** 新しいコメント RECENT_ACTIVITY_LIMIT 件（新しい順）。ctx.readBatch 用。課題の詳細の batch でも引く */
+export const recentCommentRowsRead = cachedRead(['key', 'number'], (db, p) =>
+	recentCommentsQuery(db, ofProject(db, p.key), p.number)
+);
+/** recentCommentRowsRead のコメントに付いたリアクション。ctx.readBatch 用 */
+export const recentReactionRowsRead = cachedRead(['key', 'number'], (db, p) =>
+	recentReactionsQuery(db, ofProject(db, p.key), p.number)
+);
+
+/** 課題のコメントの件数（索引だけを数える）。sql の select の項目に使う */
+export const commentCountOf = (issueId: string) =>
+	sql<number>`(select count(*) from ${comment} where ${comment.issueId} = ${issueId})`;
 
 /** 課題が存在しない場合は空配列（課題の存在確認は getIssue で行う）。 */
 export async function listComments(ctx: AppContext, key: string, number: number) {
@@ -108,7 +159,7 @@ export async function listComments(ctx: AppContext, key: string, number: number)
 }
 
 /**
- * 課題の詳細画面のコメント欄に要るもの（プロジェクト・課題の削除日時・コメント）。1 回の batch（D1 への 1 往復）で引く。
+ * 課題のすべてのコメントと、プロジェクト・課題の削除日時（API のコメント一覧）。1 回の batch（D1 への 1 往復）で引く。
  * 参加していないプロジェクト・無い課題は not_found
  */
 export async function getCommentRows(ctx: AppContext, key: string, number: number) {
@@ -123,6 +174,37 @@ export async function getCommentRows(ctx: AppContext, key: string, number: numbe
 	const [issue] = issues;
 	if (!issue) throw new AppError('not_found', '課題が見つかりません');
 	return { project, issue, comments: withReactions(rows, reactions) };
+}
+
+/**
+ * 課題の詳細のコメント欄で、コメントの投稿などのあとに取り直すもの。新しいコメント RECENT_ACTIVITY_LIMIT 件（古い順）と
+ * コメントの件数。読んだ件数が上限に届いたとき（それより前がある）だけ、件数を数えるもう 1 往復を送る
+ */
+export async function getRecentCommentRows(ctx: AppContext, key: string, number: number) {
+	const of = ofProject(ctx.db, key);
+	const [access, issues, rows, reactions] = await ctx.readBatch([
+		projectAccessRead(ctx, key),
+		issueStateQuery(ctx.db, of, number),
+		recentCommentRowsRead(ctx.db, { key, number }),
+		recentReactionRowsRead(ctx.db, { key, number })
+	]);
+	const project = checkProjectAccess(ctx, access);
+	const [issue] = issues;
+	if (!issue) throw new AppError('not_found', '課題が見つかりません');
+	let total = rows.length;
+	if (rows.length >= RECENT_ACTIVITY_LIMIT) {
+		const [counted] = await ctx.db
+			.select({ comments: commentCountOf(issue.id) })
+			.from(issueTable)
+			.where(eq(issueTable.id, issue.id));
+		total = counted?.comments ?? total;
+	}
+	return {
+		project,
+		issue,
+		comments: withReactions(rows.toReversed(), reactions),
+		commentTotal: total
+	};
 }
 
 /**
