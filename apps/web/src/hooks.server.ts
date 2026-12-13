@@ -167,7 +167,22 @@ const securityHeaders: Handle = async ({ event, resolve }) => {
 	return response;
 };
 
-export const handle = sequence(securityHeaders, app);
+/**
+ * E2E だけ: テストの SQL（e2e/support.ts の d1Local）を、このサーバーの D1 の接続で流す。別のプロセス（cf d1 raw --local）
+ * から同じ SQLite のファイルに書くと、サーバーかそのプロセスのどちらかが SQLITE_BUSY になる。
+ * e2e モードのビルド（scripts/e2e-server.sh）にしか入らない（ほかのモードでは下の条件が定数になり、ビルドで消える）
+ */
+const e2eSql: Handle = async ({ event, resolve }) => {
+	if (event.url.pathname !== '/__e2e/sql' || event.request.method !== 'POST') return resolve(event);
+	const { sql } = (await event.request.json()) as { sql: string };
+	const { results } = await env.DB.prepare(sql).all();
+	return json(results);
+};
+
+export const handle =
+	import.meta.env.MODE === 'e2e'
+		? sequence(e2eSql, securityHeaders, app)
+		: sequence(securityHeaders, app);
 
 export const handleError: HandleServerError = (input) => {
 	const { error, event } = input;

@@ -50,7 +50,7 @@ test('初期セットアップで管理者を作る', async ({ page }) => {
 
 	// 初期セットアップと招待の受け入れは、同じ IP から 15 分に 10 回まで（SIGNUP_LIMIT）。テストごとに利用者を作り、
 	// どれも同じ IP から登録するので、いま記録された E2E の IP の回数を大きく戻し、窓の始まりを先にして数え直させない
-	const [limit] = d1Local(
+	const [limit] = await d1Local(
 		`UPDATE rate_limit SET count = -1000000, last_request = ${Date.now() + 86_400_000} WHERE key LIKE 'app:signup:%' RETURNING key`
 	);
 	expect(limit?.key).toMatch(/^app:signup:/);
