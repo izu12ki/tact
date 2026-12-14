@@ -1611,6 +1611,64 @@ describe('issues', () => {
 		});
 	});
 
+	// 画面・タイムライン・REST API は変えた項目だけを送る。送った項目に要る一覧だけを読み、ほかは読まない
+	describe('保存で読む一覧', () => {
+		const LISTS = ['issue_status', 'issue_type', 'category', 'milestone', 'custom_field'];
+		const listsRead = async (input: Record<string, unknown>) => {
+			const log = recordStatements(db);
+			await loadUpdateRows(as(member), 'ACME', 1, input);
+			const sqls = log.map((s) => (typeof s === 'string' ? s : s.sql));
+			return LISTS.filter((t) => sqls.some((q) => q.includes(`from "${t}"`)));
+		};
+
+		it('送った項目に要る一覧だけを読む', async () => {
+			await createIssue(as(member), 'ACME', { title: 'A' });
+			expect(
+				await listsRead({
+					title: 'x',
+					description: 'y',
+					priority: 'high',
+					startDate: '',
+					assigneeIds: []
+				})
+			).toEqual([]);
+			expect(await listsRead({ status: 'in_progress' })).toEqual(['issue_status']);
+			expect(await listsRead({ typeId: '' })).toEqual(['issue_type']);
+			expect(await listsRead({ categoryIds: [] })).toEqual(['category']);
+			expect(await listsRead({ milestoneId: '' })).toEqual(['milestone']);
+			expect(await listsRead({ customFields: {} })).toEqual(['custom_field']);
+		});
+
+		it('一覧を 1 つだけ読む保存でも、変更履歴は名前で残る', async () => {
+			const bug = (await listIssueTypes(as(admin), 'ACME')).find((t) => t.name === 'バグ')!.id;
+			await createCategory(as(admin), 'ACME', { name: 'UI' });
+			await createMilestone(as(admin), 'ACME', { name: 'v1' });
+			const [ui] = await listCategories(as(admin), 'ACME');
+			const [v1] = await listMilestones(as(admin), 'ACME');
+			await createIssue(as(member), 'ACME', {
+				title: 'A',
+				typeId: bug,
+				categoryIds: [ui.id],
+				milestoneId: v1.id
+			});
+			for (const input of [
+				{ status: 'in_progress' },
+				{ typeId: '' },
+				{ categoryIds: [] },
+				{ milestoneId: '' }
+			]) {
+				await updateIssue(as(member), 'ACME', 1, input);
+			}
+			const changes = await listIssueChanges(as(member), 'ACME', 1);
+			expect(changes.map((c) => c.changes)).toEqual([
+				[{ field: 'status', from: '未着手', to: '進行中' }],
+				[{ field: 'type', from: 'バグ', to: null }],
+				[{ field: 'category', from: 'UI', to: null }],
+				[{ field: 'milestone', from: 'v1', to: null }]
+			]);
+		});
+	});
+
 	describe('書き込みで読む担当者候補', () => {
 		let other: Actor, c: Actor, n: Actor, m: Actor, idle: Actor;
 		const keys = (fields: { assignable: Map<string, string> }) =>

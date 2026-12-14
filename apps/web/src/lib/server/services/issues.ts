@@ -1416,7 +1416,8 @@ export async function updateIssue(
 				},
 				names: fields.assignable,
 				priority: patch.priority ?? cur.priority,
-				statuses: fields.statuses
+				// ステータスの一覧は、ステータスを送ったときだけ読んでいる（ほかの保存ではステータスの変更の通知もない）
+				statuses: patch.status !== undefined ? fields.statuses : undefined
 			}
 		);
 	}
