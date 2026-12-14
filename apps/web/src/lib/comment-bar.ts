@@ -18,6 +18,14 @@ export const BAR_FIELDS = [
 type BarField = (typeof BAR_FIELDS)[number];
 
 /**
+ * 送った入力に下の欄の属性（BAR_FIELDS と担当者）の項目が 1 つでもあるか。値が今と同じでも、キーがあれば true。
+ * 画面は変えていない属性を送らないので、false ならコメントだけの送信（コメントの投稿と同じ読み取りで済ませる）
+ */
+export function hasBarAttributes(input: Record<string, unknown>): boolean {
+	return [...BAR_FIELDS, 'assigneeIds'].some((k) => input[k] !== undefined);
+}
+
+/**
  * 下の欄の送信のうち、今の値と同じで送らない項目の name。変えた項目だけを送る（右の属性カードの dropUnchanged と同じ考え方。
  * 全項目を送ると、開いた後にボードやほかの人が変えた項目を、欄に残っていた古い値で上書きしてしまう）。
  * 担当者は、選んだ ID の集まり（全員外したときの空の値は除く）が今と同じなら含める。送っていない項目（権限がなく無効）は含めない

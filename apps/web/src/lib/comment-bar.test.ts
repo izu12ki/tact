@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BAR_FIELDS, unchangedBarNames } from './comment-bar';
+import { BAR_FIELDS, hasBarAttributes, unchangedBarNames } from './comment-bar';
 
 /** 画面の欄の name（remote form が作るものと同じく、項目名の後ろにフォームの ID が付く） */
 const names = Object.fromEntries(BAR_FIELDS.map((f) => [f, `${f}/bar`])) as Record<
@@ -66,5 +66,17 @@ describe('unchangedBarNames', () => {
 		const out = unchangedBarNames(formData({}, ['u1', 'u2']), names, shown, assignee);
 		expect(out).not.toContain('body/bar');
 		expect(out).not.toContain('key/bar');
+	});
+});
+
+describe('hasBarAttributes', () => {
+	it('属性の項目がなければ false（本文だけでも false）', () => {
+		expect(hasBarAttributes({})).toBe(false);
+		expect(hasBarAttributes({ body: 'x', status: undefined })).toBe(false);
+	});
+
+	it('どれか 1 つでもあれば true（空の担当者・空文字も）', () => {
+		for (const f of BAR_FIELDS) expect(hasBarAttributes({ [f]: '' })).toBe(true);
+		expect(hasBarAttributes({ assigneeIds: [] })).toBe(true);
 	});
 });

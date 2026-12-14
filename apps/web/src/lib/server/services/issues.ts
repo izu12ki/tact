@@ -1387,7 +1387,7 @@ const WithCommentInput = v.object({ body: v.optional(CommentBodySchema, '') });
 
 /**
  * 課題の詳細の下の欄の登録。updateIssue と同じ項目と、コメントの本文（body）を 1 回で送る。
- * 変えた属性もコメントもなければ validation。返すのは変えた項目と、作ったコメントの ID（コメントがなければ null）
+ * 変えた属性もコメントもなければ validation。属性の項目がないコメントだけの送信は、画面側（postActivity）が addComment に回す。返すのは変えた項目と、作ったコメントの ID（コメントがなければ null）
  */
 export async function updateIssueWithComment(
 	ctx: AppContext,
