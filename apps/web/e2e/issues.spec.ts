@@ -221,6 +221,8 @@ test('担当・ウォッチ・メンション → ゲストへの通知 → カ�
 		.click();
 	await expect(page).toHaveURL(/\/projects\/NOTICE$/);
 	await admin.goto('/projects/NOTICE/issues/1');
+	// 読み込み（hydration）の前に入力すると、入力が消えて送られないことがある
+	await expect(admin.locator('.markdown').getByText('@顧客 太郎 確認お願いします')).toBeVisible();
 	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('開き直しの確認');
 	await admin.getByRole('button', { name: 'コメントする' }).click();
 	await expect(admin.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
