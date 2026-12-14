@@ -1549,3 +1549,26 @@ test('本文に添付を足して保存すると、添付の一覧に出る', as
 	await expect(attachments).toContainText('添付ファイル数: 1');
 	await expect(attachments.getByRole('link', { name: 'layout.png' })).toBeVisible();
 });
+
+// カンバンでシートを開いたままカードを動かすと、シートの課題と変更履歴も取り直す（getIssueCore）
+test('カンバンのシートを開いたままカードを動かすと、シートのステータスと変更履歴が変わる', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'BDSHT', '若芽システム');
+	await createIssue(page, 'BDSHT', '検索が遅い');
+	await page.goto('/projects/BDSHT/board');
+	const sheet = page.getByRole('complementary', { name: 'BDSHT-1' });
+	await page.getByTestId('card-1').click();
+	await expect(sheet.getByLabel('ステータス').locator('option:checked')).toHaveText('未着手');
+	await expect(sheet.locator('.change-field', { hasText: 'ステータス' })).toHaveCount(0);
+	const moved = savedResponse(page);
+	await dragTo(
+		page,
+		page.getByTestId('card-1'),
+		page.getByTestId('column-in_progress').locator('ul')
+	);
+	await moved;
+	await expect(sheet.getByLabel('ステータス').locator('option:checked')).toHaveText('進行中');
+	await expect(sheet.locator('.change-field', { hasText: 'ステータス' })).toBeVisible();
+});
