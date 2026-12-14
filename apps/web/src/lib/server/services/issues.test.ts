@@ -1604,7 +1604,9 @@ describe('issues', () => {
 			// 読み取り・書き込み・通知の書き込み（ステータスの変更はメールで送らない）
 			expect(roundTrips(db) - before).toBe(3);
 			for (const a of [guest, guest2]) {
-				expect((await listNotifications(as(a))).items.map((n) => n.type)).toContain('status_changed');
+				expect((await listNotifications(as(a))).items.map((n) => n.type)).toContain(
+					'status_changed'
+				);
 			}
 			const { columns } = await listBoard(as(member), 'ACME');
 			expect(columns.in_progress.map((i) => i.number)).toEqual([1]);

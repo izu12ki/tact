@@ -161,6 +161,8 @@ export interface NotificationPage {
 	items: NotificationItem[];
 	/** items より古い通知がまだあるか（「さらに表示」を出す） */
 	hasMore: boolean;
+	/** 1 ページ目は、自分に見える未読の通知があるか（未読数の行。読み込んでいない分も含む）。続きのページは items に未読があるか */
+	hasUnread: boolean;
 }
 
 /**
@@ -240,9 +242,20 @@ export async function listNotifications(
 		opts.before === undefined
 			? pruneUserNotifications(db, [me], ctx.notificationRetentionDays, { limit: PRUNE_ON_OPEN })
 			: null;
-	const [rows, assignableRows, projectRows] = prune
-		? (await db.batch([prune, list, assignable, projects.query])).slice(1)
-		: await db.batch([list, assignable, projects.query]);
+	// 1 ページ目は未読数の行も読む（「すべて既読にする」を、読み込んでいない通知の未読でも押せるようにする。1 行）
+	const [rows, assignableRows, projectRows, unreadRows] = prune
+		? (
+				await db.batch([
+					prune,
+					list,
+					assignable,
+					projects.query,
+					unreadCountsRead(db, { actorId: me })
+				])
+			).slice(1)
+		: opts.before === undefined
+			? await db.batch([list, assignable, projects.query, unreadCountsRead(db, { actorId: me })])
+			: await db.batch([list, assignable, projects.query]);
 	const page = (rows as Awaited<typeof list>).slice(0, NOTIFICATION_PAGE_SIZE);
 	const actorRef = (actorId: string) => ({
 		typeId: null,
@@ -291,7 +304,11 @@ export async function listNotifications(
 			}
 		];
 	});
-	return { items, hasMore: rows.length > NOTIFICATION_PAGE_SIZE };
+	const hasUnread = unreadRows
+		? toUnreadCounts((unreadRows as { notifications: number; watching: number }[])[0])
+				.notifications > 0
+		: items.some((n) => !n.read);
+	return { items, hasMore: rows.length > NOTIFICATION_PAGE_SIZE, hasUnread };
 }
 
 // 未読数はどの画面でもサイドバーが引くので、組み立てを使い回す（db/cached-read.ts）

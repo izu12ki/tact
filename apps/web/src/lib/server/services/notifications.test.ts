@@ -1,10 +1,11 @@
 import type { Client, InArgs } from '@libsql/client';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { UUID, uuidv7 } from 'uuidv7';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mentionToken } from '#lib/mentions.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
+import { inList } from '../db/limits';
 import { issue, notification, user, userUnread } from '../db/schema';
 import { bulkNotificationId, notifyBulk } from '../notifications';
 import {
@@ -332,6 +333,20 @@ describe('notifications service', () => {
 		const ids = [...first.items, ...next.items].map((n) => n.id);
 		expect(new Set(ids).size).toBe(30);
 		expect(ids).toEqual([...ids].sort().reverse());
+	});
+
+	it('1 ページ目は、読み込んでいない分も含めて自分に未読があるかを返す', async () => {
+		await addAssigned(28);
+		const shown = (await listNotifications(as(guest))).items.map((n) => n.id);
+		await db
+			.update(notification)
+			.set({ readAt: new Date() })
+			.where(and(eq(notification.userId, guest.id), inList(notification.id, shown)));
+		const first = await listNotifications(as(guest));
+		expect(first.items.every((n) => n.read)).toBe(true);
+		expect(first.hasUnread).toBe(true);
+		await markAllRead(as(guest));
+		expect((await listNotifications(as(guest))).hasUnread).toBe(false);
 	});
 
 	it('ちょうど 25 件なら hasMore は false', async () => {

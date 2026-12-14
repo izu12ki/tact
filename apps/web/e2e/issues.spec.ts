@@ -1570,3 +1570,64 @@ test('カンバンのシートを開いたままカードを動かすと、シ�
 	await expect(sheet.getByLabel('ステータス').locator('option:checked')).toHaveText('進行中');
 	await expect(sheet.locator('.change-field', { hasText: 'ステータス' })).toBeVisible();
 });
+
+// 通知の画面は 25 件ずつ出し、続きは「さらに表示」を押したときだけ読む（D1 の読み取りを抑える）。
+// まとめ通知（件数が要約に出る）を D1 に直接入れ、行の文面で順番と重複を確かめる
+test('通知は 25 件ずつ出し、「さらに表示」で続きを出す。すべて既読にすると読み込んだ分も既読', async ({
+	page,
+	newPage
+}) => {
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'MORE', '楢システム');
+	await acceptInvite(
+		page,
+		await invite(admin, 'more@example.com', 'member', '楢システム'),
+		'続き 次郎'
+	);
+	const uuidAt = (ms: number) => {
+		const h = ms.toString(16).padStart(12, '0');
+		return `${h.slice(0, 8)}-${h.slice(8, 12)}-7000-8000-${String(ms % 1e12).padStart(12, '0')}`;
+	};
+	// count が要約の件数（「n 件の課題を更新しました」）。新しいものほど大きい
+	const insert = (rows: { count: number; ms: number }[]) =>
+		d1Local(
+			`insert into notification (id, user_id, actor_id, project_id, type, count, created_at) values ${rows
+				.map(
+					(r) =>
+						`('${uuidAt(r.ms)}', (select id from user where email = 'more@example.com'), (select id from user where email = '${ADMIN}'), (select id from project where key = 'MORE'), 'bulk_updated', ${r.count}, ${r.ms})`
+				)
+				.join(', ')}`
+		);
+	const now = Date.now();
+	await insert(
+		Array.from({ length: 30 }, (_, k) => ({ count: 30 - k, ms: now - 3_600_000 - k * 60_000 }))
+	);
+	const rows = page.locator('ul.notif-list > li');
+	const summaries = async () =>
+		(await rows.allInnerTexts()).map((t) => t.match(/(\d+) 件の課題/)?.[1]);
+
+	await page.getByRole('link', { name: /通知/ }).click();
+	await expect(page).toHaveURL(/\/notifications$/);
+	await expect(rows).toHaveCount(25);
+	expect((await summaries()).slice(0, 2)).toEqual(['30', '29']);
+
+	// 押したときだけ、続きの 1 ページを読む（読んだ分を読み直さない）
+	const listRequests: string[] = [];
+	page.on('request', (r) => {
+		if (r.url().includes('/getNotifications')) listRequests.push(r.url());
+	});
+	await page.getByRole('button', { name: 'さらに表示' }).click();
+	await expect(rows).toHaveCount(30);
+	expect(listRequests).toHaveLength(1);
+	expect((await summaries()).at(-1)).toBe('1');
+	await expect(page.getByRole('button', { name: 'さらに表示' })).toHaveCount(0);
+
+	// 新しい通知が届いた後に「すべて既読にする」と 1 ページ目の境目がずれるが、重複も抜けもなく、読み込んだ分も既読になる
+	await insert([{ count: 31, ms: Date.now() }]);
+	await page.getByRole('button', { name: 'すべて既読にする' }).click();
+	await expect(rows).toHaveCount(31);
+	await expect(page.getByLabel('未読', { exact: true })).toHaveCount(0);
+	expect(await summaries()).toEqual(Array.from({ length: 31 }, (_, k) => String(31 - k)));
+	await expect(page.getByRole('button', { name: 'すべて既読にする' })).toBeDisabled();
+});
