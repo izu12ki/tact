@@ -1446,3 +1446,70 @@ test('カスタム絵文字の一覧は、取得中にガベージコレクシ�
 		/^\/emoji\/[0-9a-f-]{36}$/
 	);
 });
+
+// 保存の後は課題と変更履歴（getIssueCore）だけを取り直し、選択肢の一覧は開いたときのまま。
+// 開いた後にほかの人が新しいマイルストーンを付けると、取り直した値が一覧にない。そのままだと欄が「未設定」になり、
+// 次の保存で（変えたと見なされて）マイルストーンを消してしまうので、画面は詳細をまるごと取り直す
+test('開いた後にほかの人が付けたマイルストーンは、別の項目を保存しても消えない', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'MSAFE', '若葉システム');
+	await createIssue(page, 'MSAFE', '請求書の金額がずれる');
+	// 1 つ目のタブで開いた時点では、マイルストーンはまだない
+	await page.goto('/projects/MSAFE/issues/1');
+	await expect(page.getByLabel('優先度')).toBeVisible();
+
+	const other = await page.context().newPage();
+	await addMilestone(other, 'MSAFE');
+	await other.goto('/projects/MSAFE/issues/1');
+	await other.getByLabel('マイルストーン').selectOption({ label: 'v1.0（11/30 リリース）' });
+	await other.getByRole('button', { name: '保存', exact: true }).first().click();
+	await expect(other.getByText('保存しました')).toBeVisible();
+	await other.close();
+
+	const save = async () => {
+		await page.getByRole('button', { name: '保存', exact: true }).first().click();
+		await expect(page.getByText('保存しました').first()).toBeVisible();
+	};
+	await page.getByLabel('優先度').selectOption({ label: '高' });
+	await save();
+	await expect(page.getByLabel('マイルストーン').locator('option:checked')).toHaveText(
+		'v1.0（11/30 リリース）'
+	);
+	await page.getByLabel('優先度').selectOption({ label: '低' });
+	await save();
+	await page.reload();
+	await expect(page.getByLabel('優先度').locator('option:checked')).toHaveText('低');
+	await expect(page.getByLabel('マイルストーン').locator('option:checked')).toHaveText(
+		'v1.0（11/30 リリース）'
+	);
+});
+
+// kit は使わなくなった query の値を少しの間（GC まで）持つ。保存した課題に戻ったとき、残っている保存前の詳細の値を
+// 出さない（詳細の取り直しを止めている間も、保存した値が出る）。詳細が GC で消えていれば、取り直しが届くまで画面は出ない
+test('保存した課題に戻ると、詳細の取り直しを待たずに保存後の値が出る', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'BACKS', '小石システム');
+	await createIssue(page, 'BACKS', '帳票が出ない');
+	await page.goto('/projects/BACKS/issues/1');
+	await page.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await page.getByRole('button', { name: '保存', exact: true }).first().click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	// アプリ内で課題一覧へ移り、ブラウザの「戻る」で課題に戻る
+	await page
+		.locator('aside')
+		.getByRole('link', { name: /小石システム/ })
+		.click();
+	await expect(page).toHaveURL(/\/projects\/BACKS$/);
+	const held = await holdRequests(page, /getIssueDetail/);
+	await page.goBack();
+	await held.requested;
+	const status = page.getByLabel('ステータス');
+	// 詳細が残っていれば、取り直しを止めている間も保存した値が出る
+	if (await status.isVisible()) {
+		await expect(status.locator('option:checked')).toHaveText('進行中');
+	}
+	await held.release();
+	await expect(status.locator('option:checked')).toHaveText('進行中');
+});

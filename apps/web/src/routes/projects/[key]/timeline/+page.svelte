@@ -17,7 +17,7 @@
 	} from '#lib/timeline.ts';
 	import MeFilterButton from '#lib/components/MeFilterButton.svelte';
 	import IssueSheet from '../IssueSheet.svelte';
-	import { getIssueDetail } from '../issues/[number=int]/issue.remote';
+	import { getIssueCore } from '../issues/[number=int]/issue.remote';
 	import TimelineGrid from './TimelineGrid.svelte';
 	import { getTimeline, setIssueDates } from './timeline.remote';
 	import type { PageProps } from './$types';
@@ -88,9 +88,9 @@
 				startDate: next.startDate ?? '',
 				dueDate: next.dueDate ?? ''
 			});
-			// シートで開いている課題なら、表示中の日付と履歴も取り直す（履歴は詳細と一緒に届く）
+			// シートで開いている課題なら、表示中の日付と履歴も取り直す（変わるのは課題と変更履歴だけ）
 			if (item.number === opened) {
-				getIssueDetail({ key: params.key, number: item.number })
+				getIssueCore({ key: params.key, number: item.number })
 					.refresh()
 					.catch(() => {});
 			}
