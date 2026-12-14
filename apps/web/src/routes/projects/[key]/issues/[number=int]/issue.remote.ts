@@ -17,7 +17,11 @@ import {
 	getRecentCommentRows,
 	toggleReaction
 } from '#lib/server/services/comments.ts';
-import { getActivityRows, getIssueDetailRows } from '#lib/server/services/issue-detail.ts';
+import {
+	getActivityRows,
+	getIssueCoreRows,
+	getIssueDetailRows
+} from '#lib/server/services/issue-detail.ts';
 import {
 	readDescriptionDiff,
 	listParentCandidates,
@@ -87,6 +91,18 @@ function attachmentViews(
 	}));
 }
 
+type IssueRow = Awaited<ReturnType<typeof getIssueCoreRows>>['issue'];
+type CustomFieldDefs = Awaited<ReturnType<typeof getIssueCoreRows>>['customFields'];
+
+/** 画面に渡す課題（詳細と getIssueCore で同じ形）。消した属性・選択肢の値は送らず、本文は HTML にして付ける */
+function issueView(issue: IssueRow, customFields: CustomFieldDefs, projectKeys: Set<string>) {
+	return {
+		...issue,
+		customValues: existingCustomValues(customFields, issue.customValues),
+		descriptionHtml: renderMarkdown(issue.description, { projectKeys })
+	};
+}
+
 /**
  * 課題の詳細。コメント・変更履歴・添付も同じリクエスト（同じ batch）で返す。リクエストを分けると、Workers の
  * リクエスト数とアクセス権の確認の読み取りがその数だけかかる。コメントの投稿などのあとは getComments・getAttachments
@@ -124,12 +140,7 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 		return {
 			/** この詳細を取った引数。コメント・添付の query をこれで作る（届いた値を入れる先） */
 			ref: { key, number },
-			issue: {
-				...issue,
-				// 消した属性・選択肢の値は送らない
-				customValues: existingCustomValues(customFields, issue.customValues),
-				descriptionHtml: renderMarkdown(issue.description, { projectKeys })
-			},
+			issue: issueView(issue, customFields, projectKeys),
 			// コメントの Markdown はブラウザで HTML にする（IssueView）。課題キーをリンクにするのに使う
 			projectKeys: [...projectKeys],
 			assignees,
@@ -160,6 +171,22 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 				watch: writable && can(ctx.actor, 'issue:watch')
 			}
 		};
+	});
+});
+
+/**
+ * 課題と新しい変更履歴（詳細と同じ形）。保存の後に取り直す（保存で変わるのはこれだけ）。開いたときは詳細と一緒に届くので、
+ * 画面は届いた詳細の値をこの query に入れて使う（IssueView）。カンバン・タイムラインでシートの課題を動かしたあとも取り直す
+ */
+export const getIssueCore = query(IssueRef, ({ key, number }) => {
+	const ctx = remoteContext();
+	return runQuery(async () => {
+		// 同時に呼んで、同じ読み取りの batch（DB への 1 往復）に入れる
+		const [{ issue, customFields, changes, changeTotal }, projectKeys] = await Promise.all([
+			getIssueCoreRows(ctx, key, number),
+			visibleProjectKeys(ctx)
+		]);
+		return { issue: issueView(issue, customFields, projectKeys), changes, changeTotal };
 	});
 });
 
@@ -247,10 +274,12 @@ export const saveIssue = form(
 	({ key, number, customFields, ...rest }) =>
 		runForm(async () => {
 			const input = { ...rest, customFields: parseCustomFieldsJson(customFields) };
-			await updateIssue(remoteContext(), key, number, input);
-			// 取り直した詳細を同じ応答で返す（変更履歴と、本文で参照して紐付いた添付も入っている）。
+			const changed = await updateIssue(remoteContext(), key, number, input);
+			// 保存で変わる課題と変更履歴だけを取り直し、同じ応答で返す（コメント・選択肢の一覧などは変わらないので読まない）。
 			// 何も変わらなくても返す。1 つも取り直さないと、ブラウザは画面のすべての query を取り直す
-			void getIssueDetail({ key, number }).refresh();
+			void getIssueCore({ key, number }).refresh();
+			// 本文で参照した添付は、保存で課題に紐付く
+			if (changed.includes('description')) void getAttachments({ key, number }).refresh();
 			return { saved: true };
 		})
 );
