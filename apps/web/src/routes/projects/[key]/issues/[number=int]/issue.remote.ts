@@ -340,6 +340,8 @@ export const removeComment = command(
 		runCommand(async () => {
 			await deleteComment(remoteContext(), key, number, commentId);
 			void getComments({ key, number }).refresh();
+			// 一緒に登録した属性の変更は、コメントを消すと変更履歴の項目として残る
+			void getIssueCore({ key, number }).refresh();
 			await refreshRequestedActivity(key, number);
 		})
 );

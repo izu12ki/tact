@@ -812,6 +812,72 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	await expect(barA.getByRole('textbox', { name: 'コメントを追加' })).toHaveText('A の書きかけ');
 });
 
+// 下の欄でコメントと属性の変更を一緒に登録すると、コメントの項目 1 つに変更の一覧も出る
+test('コメントと属性の変更は 1 つの項目で出て、消すと変更だけが残る', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'ONE', '若松システム');
+	await createIssue(page, 'ONE', '一覧が崩れる');
+	await page.goto('/projects/ONE/issues/1');
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+	const bar = page.locator('form.new-comment');
+	const box = bar.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	const comments = page.locator('article.entry.comment:not(.pending)');
+	const changes = page.locator('article.entry.change');
+	// 先に属性だけを変えて、変更だけの項目を 1 つ作る（「コメントのみ表示」の切り替えは変更履歴があるときに出る）
+	await box.click();
+	await bar.getByLabel('ステータス').selectOption({ label: 'レビュー' });
+	await bar.getByRole('button', { name: '登録', exact: true }).click();
+	await expect(changes).toHaveCount(1);
+	await box.click();
+	await bar.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await box.click();
+	await page.keyboard.type('着手します');
+	await bar.getByRole('button', { name: '登録', exact: true }).click();
+
+	// コメントの項目が 1 つ増え、変更の一覧と本文が入っている。変更だけの項目は増えない
+	const entry = comments.filter({ hasText: '着手します' });
+	await expect(entry).toHaveCount(1);
+	await expect(entry.locator('ul.change-list')).toContainText('ステータス');
+	await expect(entry.locator('ul.change-list')).toContainText('進行中');
+	await expect(changes).toHaveCount(1);
+
+	// 「コメントのみ表示」でも変更の一覧が出る
+	await page.getByRole('button', { name: 'コメントのみ表示' }).click();
+	await expect(changes).toHaveCount(0);
+	await expect(entry.locator('ul.change-list')).toContainText('ステータス');
+	await page.getByRole('button', { name: 'すべて表示' }).click();
+
+	// リアクション・引用・URLのコピーが使える
+	await entry.getByLabel('リアクションを追加').first().click();
+	const reacted = page.waitForResponse((r) => r.url().includes('/reactToComment'));
+	await entry
+		.getByRole('group', { name: 'リアクション' })
+		.getByRole('button', { name: '🎉' })
+		.click();
+	await reacted;
+	await expect(entry.locator('button.reaction', { hasText: '🎉' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await entry.getByRole('button', { name: '引用' }).click();
+	await expect(box).toContainText('着手します');
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await entry.getByLabel('コメントの操作').click();
+	await entry.getByRole('button', { name: 'URLをコピー' }).click();
+	await expect(page.getByText('コピーしました')).toBeVisible();
+
+	// 消すと、同じ位置に変更だけの項目が残る
+	await entry.getByRole('button', { name: 'コメントを削除' }).click();
+	await page.getByRole('button', { name: 'コメントを削除する' }).click();
+	await expect(comments.filter({ hasText: '着手します' })).toHaveCount(0);
+	await expect(changes).toHaveCount(2);
+	await expect(changes.nth(1).locator('ul.change-list')).toContainText('ステータス');
+	await expect(changes.nth(1).locator('ul.change-list')).toContainText('進行中');
+});
+
 // 保存していないタイトル・本文の入力はブラウザ（localStorage）に残し、次に開いたときに帯で復元を勧める
 test('タイトル・本文の編集は保存せずに離れても、次に開いたときに復元できる', async ({ page }) => {
 	await login(page, ADMIN);

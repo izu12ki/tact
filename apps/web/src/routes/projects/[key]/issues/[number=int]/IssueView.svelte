@@ -822,6 +822,72 @@
 	}}
 />
 
+<!-- 変更の一覧。変更の項目と、変更を一緒に登録したコメントの項目で使う -->
+{#snippet changeList(
+	id: string,
+	createdAt: Date,
+	items: NonNullable<CommentView['changes']>,
+	hasDescriptionDiff: boolean
+)}
+	<ul class="change-list">
+		{#each items as ch (ch.customFieldId ?? ch.field)}
+			<li class:full={ch.field === 'description'}>
+				{#if ch.field === 'description' && ch.from !== null && ch.to !== null}
+					{@const before = ch.from}
+					{@const after = ch.to}
+					<details
+						class="desc-diff"
+						ontoggle={(e) => (e.currentTarget.open ? openDiffs.add(id) : openDiffs.delete(id))}
+					>
+						<summary>本文を変更しました（差分を表示）</summary>
+						{#if openDiffs.has(id)}
+							{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
+								<DescriptionDiff {before} {after} />
+							{/await}
+						{/if}
+					</details>
+				{:else if ch.field === 'description' && hasDescriptionDiff}
+					<!-- 差分は圧縮して別の列にあり、開いたときに取り寄せる -->
+					<details
+						class="desc-diff"
+						ontoggle={(e) => (e.currentTarget.open ? openDiffs.add(id) : openDiffs.delete(id))}
+					>
+						<summary>本文を変更しました（差分を表示）</summary>
+						{#if openDiffs.has(id)}
+							{@const diffQuery = getDescriptionDiff({
+								key: projectKey,
+								number,
+								changeId: id,
+								createdAt: createdAt.getTime()
+							})}
+							{#if diffQuery.current}
+								{@const { before, after } = diffQuery.current}
+								{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
+									<DescriptionDiff {before} {after} />
+								{/await}
+							{:else}
+								<p class="activity-empty" role="status">
+									{diffQuery.error ? '差分を読み込めませんでした' : '読み込み中…'}
+								</p>
+							{/if}
+						{/if}
+					</details>
+				{:else if ch.field === 'description'}
+					<!-- 差分の保存を始める前の履歴 -->
+					<span>本文を変更しました</span>
+				{:else}
+					<span class="change-field">
+						{ch.label ?? ISSUE_CHANGE_FIELD_LABEL[ch.field]}
+					</span>
+					<span class="change-value">{ch.from ?? '未設定'}</span>
+					<span class="change-arrow" aria-label="から">→</span>
+					<span class="change-value">{ch.to ?? '未設定'}</span>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
 {#snippet attributes()}
 	<form
 		id={attrFormId}
@@ -1363,65 +1429,7 @@
 											<span class="entry-time">{formatDateTime(h.createdAt)}</span>
 										</div>
 									</div>
-									<ul class="change-list">
-										{#each h.changes as ch (ch.customFieldId ?? ch.field)}
-											<li class:full={ch.field === 'description'}>
-												{#if ch.field === 'description' && ch.from !== null && ch.to !== null}
-													{@const before = ch.from}
-													{@const after = ch.to}
-													<details
-														class="desc-diff"
-														ontoggle={(e) =>
-															e.currentTarget.open ? openDiffs.add(h.id) : openDiffs.delete(h.id)}
-													>
-														<summary>本文を変更しました（差分を表示）</summary>
-														{#if openDiffs.has(h.id)}
-															{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
-																<DescriptionDiff {before} {after} />
-															{/await}
-														{/if}
-													</details>
-												{:else if ch.field === 'description' && h.hasDescriptionDiff}
-													<!-- 差分は圧縮して別の列にあり、開いたときに取り寄せる -->
-													<details
-														class="desc-diff"
-														ontoggle={(e) =>
-															e.currentTarget.open ? openDiffs.add(h.id) : openDiffs.delete(h.id)}
-													>
-														<summary>本文を変更しました（差分を表示）</summary>
-														{#if openDiffs.has(h.id)}
-															{@const diffQuery = getDescriptionDiff({
-																key: projectKey,
-																number,
-																changeId: h.id,
-																createdAt: h.createdAt.getTime()
-															})}
-															{#if diffQuery.current}
-																{@const { before, after } = diffQuery.current}
-																{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
-																	<DescriptionDiff {before} {after} />
-																{/await}
-															{:else}
-																<p class="activity-empty" role="status">
-																	{diffQuery.error ? '差分を読み込めませんでした' : '読み込み中…'}
-																</p>
-															{/if}
-														{/if}
-													</details>
-												{:else if ch.field === 'description'}
-													<!-- 差分の保存を始める前の履歴 -->
-													<span>本文を変更しました</span>
-												{:else}
-													<span class="change-field">
-														{ch.label ?? ISSUE_CHANGE_FIELD_LABEL[ch.field]}
-													</span>
-													<span class="change-value">{ch.from ?? '未設定'}</span>
-													<span class="change-arrow" aria-label="から">→</span>
-													<span class="change-value">{ch.to ?? '未設定'}</span>
-												{/if}
-											</li>
-										{/each}
-									</ul>
+									{@render changeList(h.id, h.createdAt, h.changes, h.hasDescriptionDiff)}
 								</div>
 							</article>
 						{:else}
@@ -1524,6 +1532,10 @@
 											</div>
 										</form>
 									{:else}
+										{#if c.changes?.length}
+											<!-- 下の欄で一緒に登録した属性の変更（本文の変更は入らない） -->
+											{@render changeList(c.id, c.createdAt, c.changes, false)}
+										{/if}
 										<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown（生の HTML は文字のまま出す）で生成した HTML -->
 										<div class="markdown">{@html commentHtml(c.body)}</div>
 									{/if}
