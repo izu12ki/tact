@@ -20,8 +20,10 @@
 	type IssueCore = NonNullable<ReturnType<typeof getIssueCore>['current']>;
 	/**
 	 * 課題ごとの、最後に見た getIssueCore の値（キーは「プロジェクトキー-番号」）。保存した課題に戻ったとき、kit に残っている
-	 * 保存前の詳細でこの値を上書きしない（newerCore）
+	 * 保存前の詳細でこの値を上書きしない（newerCore）。effect で書き、値を入れる effect で読むだけの控えなので、
+	 * 変更を通知しない Map にする（通知すると、書くたびに値を入れ直す）
 	 */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const latestCore = new Map<string, IssueCore>();
 </script>
 
