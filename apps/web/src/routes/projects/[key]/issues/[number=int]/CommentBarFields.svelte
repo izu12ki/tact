@@ -82,6 +82,7 @@
 				selected={[...assigneeIds]}
 				placeholder="未割当"
 				disabled={!perms.assign}
+				placement="above"
 			/>
 		</div>
 	</div>

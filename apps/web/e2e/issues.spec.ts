@@ -627,6 +627,32 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	await expect(cardStatus).toHaveText('レビュー');
 	await expect(barStatus).toHaveCount(0);
 
+	// 5b. ⌘+Enter で送っている間に打ち始めた次のコメントは消さず、欄も開いたまま
+	const held = await holdRequests(page, /\/postActivity$/);
+	await box.click();
+	await page.keyboard.type('送っている間に打つ前');
+	await box.press('ControlOrMeta+Enter');
+	await held.requested;
+	await page.keyboard.type('次のコメント');
+	await held.release();
+	await expect(posted('送っている間に打つ前')).toBeVisible();
+	await expect(box).toHaveText('次のコメント');
+	await expect(register).toBeVisible();
+	// ⌘+Enter で送ってたたんだ欄は、フォーカスが残ったままでも、クリックで広がる
+	await box.press('ControlOrMeta+Enter');
+	await expect(posted('次のコメント')).toBeVisible();
+	await expect(register).toHaveCount(0);
+	await expect(box).toBeFocused();
+	await box.click();
+	await expect(register).toBeVisible();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	// たたんだ欄の添付ボタンは、押して離したときに欄が広がっても押せる
+	const chooser = page.waitForEvent('filechooser');
+	await bar.getByRole('button', { name: 'ファイルを添付' }).click();
+	await chooser;
+	await expect(register).toBeVisible();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+
 	// 6. 開いたまま右の属性カードで保存した値を、下の欄が戻さない（欄の属性は今の値から始め直す）
 	await box.click();
 	await barStatus.selectOption({ label: '完了' });
@@ -679,6 +705,75 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	await register.click();
 	await expect(posted('届かなかったコメント')).toBeVisible();
 	await expect(cardStatus).toHaveText('進行中');
+	// 送っている間に打ち足して失敗したら、送ったコメントをエディタに戻し、打ち足した分も残す
+	let cut!: () => void;
+	const cutting = new Promise<void>((r) => (cut = r));
+	const sending = page.waitForRequest(/\/postActivity$/);
+	await page.route(/\/postActivity$/, (route) => cutting.then(() => route.abort('failed')), {
+		times: 1
+	});
+	await box.click();
+	await page.keyboard.type('切れたコメント');
+	await box.press('ControlOrMeta+Enter');
+	await sending;
+	await page.keyboard.type('打ち足した分');
+	cut();
+	await expect(page.locator('article.comment.pending')).toHaveCount(0);
+	await expect(box).toContainText('切れたコメント');
+	await expect(box).toContainText('打ち足した分');
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await expect(box).toHaveText('');
+	await bar.getByRole('button', { name: '閉じる' }).click();
+
+	// 8b. 低い画面でも、広げた欄（長いコメント）は画面に収まり、担当者とメンションの候補は画面の中に出る。
+	// 属性をエディタの下に並べる幅（1280）と、右に並べる幅（1600）で確かめる
+	const mentionMenu = page.getByRole('listbox', { name: 'メンションする人' });
+	const mentionOption = mentionMenu.getByRole('option', { name: '管理者' });
+	/**
+	 * 長いコメントを打って @ の候補を出し、候補・欄・担当者の選択肢が画面に収まることを確かめる。
+	 * 候補はこのプロジェクトでは 1 人で短いので、下に入りきらない向きに出さないこと（上に出すこと）も確かめる
+	 */
+	const expectBarFits = async (form: typeof bar, editor: typeof box, assigneeId: string) => {
+		await editor.click();
+		for (let i = 1; i <= 12; i++) {
+			await page.keyboard.type(`${i} 行目`);
+			await page.keyboard.press('Enter');
+		}
+		await page.keyboard.type('@管理');
+		await expect(mentionOption).toBeInViewport({ ratio: 1 });
+		// 打っている行の下に候補の最大の高さ（260px）が入らなければ、行の上に出す
+		const line = (await editor.getByText('@管理').boundingBox())!;
+		const menu = (await mentionMenu.boundingBox())!;
+		if (700 - (line.y + line.height) < 268) {
+			expect(menu.y + menu.height).toBeLessThanOrEqual(line.y + 1);
+		} else {
+			expect(menu.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+		}
+		await page.keyboard.press('Escape');
+		await expect(mentionOption).toHaveCount(0);
+		// 上のバー（高さ 48px）の下から画面の下まで（sticky の位置は小数になるので 1px 未満のずれは許す）
+		const b = (await form.boundingBox())!;
+		expect(b.y).toBeGreaterThanOrEqual(48);
+		expect(b.y + b.height).toBeLessThanOrEqual(700 + 1);
+		const assignee = form.locator('summary', { has: page.locator(`#${assigneeId}-value`) });
+		await assignee.click();
+		const option = form.getByRole('checkbox', { name: '管理者', exact: true });
+		await expect(option).toBeInViewport({ ratio: 1 });
+		// 欄は画面の下にあるので、担当者の選択肢は上に開く
+		expect((await option.boundingBox())!.y).toBeLessThan((await assignee.boundingBox())!.y);
+		await assignee.click();
+		await editor.click();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.press('Backspace');
+		await expect(editor).toHaveText('');
+	};
+	for (const width of [1280, 1600]) {
+		await page.setViewportSize({ width, height: 700 });
+		await expectBarFits(bar, box, 'bar-page-assignee');
+		await bar.getByRole('button', { name: '閉じる' }).click();
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
 
 	// 9. ボードのシート: 課題 A（BAR-2）に書きかけて B（BAR-3）に切り替えると、B の欄は B の値から始まり、
 	// A の書きかけは A の下書きに残る。シートで登録すると、ボードのカードも動く（onsaved）
@@ -702,6 +797,10 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	await expect(barB.getByLabel('ステータス')).toHaveCount(0);
 	await boxB.click();
 	await expect(barB.getByLabel('ステータス').locator('option:checked')).toHaveText('未着手');
+	// シートでも、低い画面で欄が収まり、メンションと担当者の候補は画面の中に出る
+	await page.setViewportSize({ width: 1280, height: 700 });
+	await expectBarFits(barB, boxB, 'bar-sheet-assignee');
+	await page.setViewportSize({ width: 1280, height: 800 });
 	await barB.getByLabel('ステータス').selectOption({ label: '進行中' });
 	await barB.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(page.getByTestId('column-in_progress').getByTestId('card-3')).toBeVisible();

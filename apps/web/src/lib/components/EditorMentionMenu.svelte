@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { LexicalEditor } from 'lexical';
-	import { filterCandidates, type MentionCandidate } from '#lib/mentions.ts';
+	import { filterCandidates, mentionMenuPlacement, type MentionCandidate } from '#lib/mentions.ts';
 
 	// Lexical の実体は props で受け取る（このコンポーネントから静的に import しない）
 	let {
@@ -15,7 +15,7 @@
 
 	let open = $state<string | null>(null);
 	let active = $state(0);
-	let pos = $state({ left: 0, top: 0 });
+	let pos = $state<{ left: number; top?: number; bottom?: number }>({ left: 0, top: 0 });
 	const items = $derived(open !== null ? filterCandidates(candidates, open) : []);
 	const listId = `mention-${Math.random().toString(36).slice(2)}`;
 
@@ -28,10 +28,10 @@
 		if (open !== q.query) active = 0;
 		open = q.query;
 		if (q.rect) {
-			pos = {
-				left: Math.max(8, Math.min(q.rect.left, window.innerWidth - 248)),
-				top: q.rect.bottom + 4
-			};
+			pos = mentionMenuPlacement(q.rect, {
+				width: window.innerWidth,
+				height: window.innerHeight
+			});
 		}
 	}
 
@@ -78,7 +78,8 @@
 		role="listbox"
 		aria-label="メンションする人"
 		style:left="{pos.left}px"
-		style:top="{pos.top}px"
+		style:top={pos.top === undefined ? undefined : `${pos.top}px`}
+		style:bottom={pos.bottom === undefined ? undefined : `${pos.bottom}px`}
 	>
 		{#each items as c, i (c.id)}
 			<!-- mousedown で選ぶ（click だと先にエディタの blur で閉じる） -->

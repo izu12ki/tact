@@ -489,8 +489,9 @@
 		background: transparent;
 		color: var(--foreground);
 		line-height: 1.7;
-		/* 高さは autosize で内容に合わせる。.editor-body と同じ上限を超えたらスクロールする */
-		max-height: 60vh;
+		/* 高さは autosize で内容に合わせる。.editor-body と同じ上限を超えたらスクロールする
+		   （上限は置く側が --editor-max-height で変えられる。画面の下に固定した欄では、欄が画面に収まる高さにする） */
+		max-height: var(--editor-max-height, 60vh);
 		overflow-y: auto;
 		resize: none;
 		outline: none;
@@ -512,7 +513,7 @@
 	.editor-body {
 		min-height: calc(var(--rows) * 1.7em + 20px);
 		/* 今の .textarea.autosize と同じ上限。超えたらスクロールする */
-		max-height: 60vh;
+		max-height: var(--editor-max-height, 60vh);
 		overflow-y: auto;
 		padding: 10px 12px;
 		line-height: 1.7;

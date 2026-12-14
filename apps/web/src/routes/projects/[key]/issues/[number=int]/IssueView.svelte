@@ -789,13 +789,20 @@
 				if (pending) pendingComments = pendingComments.filter((c) => c.id !== pending.id);
 			}
 			if (!ok) {
-				// 失敗したら開いたまま入力を残す。本文は戻す（戻すときの input で改めてバックアップされる）
-				if (body && !textarea.value) setBarBody(textarea, body);
+				// 失敗したら開いたまま入力を残す。本文は戻す（戻すときの input で改めてバックアップされる）。
+				// 送っている間に打ち足していたら、送った本文の後ろに続ける
+				if (body) {
+					const typed = textarea.value.trim();
+					setBarBody(textarea, typed ? `${body}\n\n${typed}` : body);
+				}
 				return;
 			}
-			if (body) discardCommentBackup();
-			element.reset();
-			closeBar();
+			// 送っている間に次のコメントを打ち始めていたら（⌘+Enter で送るとフォーカスは欄に残る）、消さずに開いたままにする。
+			// そのバックアップは打ったときに書き直されている
+			if (!textarea.value.trim()) {
+				if (body) discardCommentBackup();
+				closeBar();
+			}
 			if (sendsAttributes) {
 				// 右の属性カードを、今の保存と同じく作り直して新しい値を出す（編集中のタイトル・本文は残す）
 				keepEditedTitleBody();
@@ -1584,9 +1591,16 @@
 					/>{/each}
 				{#if barOpen && barError}<FormAlert message={barError} />{/if}
 				<div class="bar-main">
-					<!-- フォーカスがエディタに入ったら広げる。欄のほかのボタン（帯の「復元する」など）では広げない
-					     （押している間に欄の形が変わると、離した位置がずれてボタンが押されない） -->
-					<div class="min-w-0" onfocusin={openBar}>
+					<!-- フォーカスがエディタに入ったとき・エディタを押して離したときに広げる（登録の後はフォーカスが
+					     たたんだエディタに残るので、押しても focusin が起きない）。欄のほかのボタン（帯の「復元する」など）
+					     では広げない（押している間に欄の形が変わると、離した位置がずれてボタンが押されない）。
+					     中のエディタから上がってくるイベントを受けるだけなので presentation（キーボードでは入力で広がる） -->
+					<div
+						class="bar-editor min-w-0"
+						role="presentation"
+						onfocusin={openBar}
+						onpointerup={openBar}
+					>
 						<label class="sr-only" for="new-comment">コメントを追加</label>
 						<!-- たたんでも同じエディタのまま（1 行の高さにするだけ）。入力・キャレット・下書きはそのまま -->
 						<MarkdownEditor
@@ -1927,14 +1941,16 @@
 		background: var(--card);
 		box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
 	}
-	/* 広げた欄は画面の高さを超えない（上のバーと余白を除いた高さで、中でスクロールする） */
+	/* 広げた欄は画面の高さを超えない。欄ごとスクロールすると担当者・メンションの選択肢が欄の中で切れるので、
+	   エディタの高さに上限を付け（中でスクロールする）、欄の残り（属性・ボタン・下書きの帯）と上のバーが入る高さにする */
 	.new-comment.open {
-		max-height: calc(100dvh - 64px);
-		overflow-y: auto;
 		padding: 14px 16px;
 	}
-	.sheet .new-comment.open {
-		max-height: calc(100dvh - 88px);
+	.new-comment.open .bar-editor {
+		--editor-max-height: max(5.1em + 20px, 100dvh - 460px);
+	}
+	.sheet .new-comment.open .bar-editor {
+		--editor-max-height: max(5.1em + 20px, 100dvh - 520px);
 	}
 	.bar-main {
 		display: grid;

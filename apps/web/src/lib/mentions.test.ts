@@ -3,6 +3,7 @@ import {
 	extractMentionIds,
 	filterCandidates,
 	findMentionQuery,
+	mentionMenuPlacement,
 	mentionToken,
 	mentionsToPlain
 } from './mentions';
@@ -68,5 +69,40 @@ describe('filterCandidates', () => {
 		expect(filterCandidates(cands, 'user')).toHaveLength(8);
 		expect(filterCandidates(cands, 'R3').map((c) => c.id)).toEqual(['3']);
 		expect(filterCandidates([{ id: 'x', name: '顧客 太郎' }], '太郎')).toHaveLength(1);
+	});
+});
+
+describe('mentionMenuPlacement', () => {
+	const viewport = { width: 1280, height: 800 };
+
+	it('下に入りきればキャレットの下に出す', () => {
+		expect(mentionMenuPlacement({ left: 100, top: 300, bottom: 320 }, viewport)).toEqual({
+			left: 100,
+			top: 324
+		});
+	});
+
+	it('下に入りきらず上のほうが広ければ、キャレットの上に出す（画面の下に固定したコメント欄）', () => {
+		expect(mentionMenuPlacement({ left: 100, top: 700, bottom: 720 }, viewport)).toEqual({
+			left: 100,
+			bottom: 104
+		});
+	});
+
+	it('上下どちらにも入りきらなければ、広いほうに出す', () => {
+		const small = { width: 1280, height: 400 };
+		expect(mentionMenuPlacement({ left: 100, top: 150, bottom: 170 }, small)).toEqual({
+			left: 100,
+			top: 174
+		});
+		expect(mentionMenuPlacement({ left: 100, top: 250, bottom: 270 }, small)).toEqual({
+			left: 100,
+			bottom: 154
+		});
+	});
+
+	it('横は画面の中に収める', () => {
+		expect(mentionMenuPlacement({ left: 1200, top: 300, bottom: 320 }, viewport).left).toBe(1032);
+		expect(mentionMenuPlacement({ left: 2, top: 300, bottom: 320 }, viewport).left).toBe(8);
 	});
 });
