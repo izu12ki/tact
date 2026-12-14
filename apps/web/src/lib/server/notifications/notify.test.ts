@@ -5,7 +5,8 @@ import { uuidv7 } from 'uuidv7';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
 import { comment, issue, notification, user, userIntegration } from '../db/schema';
-import { createIssue } from '../services/issues';
+import { createStatus, listStatusesOf } from '../services/issue-fields';
+import { createIssue, updateIssue } from '../services/issues';
 import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
 import { eventUserIds, notify, notifyBulk, type NotifyInput } from '.';
 
@@ -202,6 +203,20 @@ describe('notify (slack dm)', () => {
 		};
 		expect(dm.channel).toBe('U_MEMBER');
 		expect(dm.blocks[1].elements![0].text).toBe('優先度: 高');
+	});
+
+	// 保存はステータスを送ったときだけステータスの一覧を読み、その一覧を通知に渡す（通知で読み直さない）
+	it('ステータスだけを保存すると、2 行目は足したステータスも名前で出る', async () => {
+		await createStatus(as(admin), 'ACME', { name: '検証待ち', color: 'teal' });
+		const added = (await listStatusesOf(db, input.project.id)).find((s) => s.name === '検証待ち')!;
+		await updateIssue(as(member), 'ACME', 1, { status: added.key });
+		await Promise.all(base.pending);
+		const dm = base.fetched.find((f) => f.url.endsWith('chat.postMessage'))!.body as {
+			channel: string;
+			blocks: { elements?: { text: string }[] }[];
+		};
+		expect(dm.channel).toBe('U_GUEST');
+		expect(dm.blocks[1].elements![0].text).toBe('未着手 → 検証待ち');
 	});
 
 	it('トークン未設定なら送らない（アプリ内通知は作る）', async () => {
