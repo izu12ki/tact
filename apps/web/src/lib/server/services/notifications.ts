@@ -99,15 +99,20 @@ function summaryOf(r: {
 	count: number | null;
 }): string {
 	const body = r.commentBody ? excerpt(r.commentBody, 80) : '';
+	const from = r.fromStatus ? (r.fromStatusName ?? statusName([], r.fromStatus)) : null;
+	const to = r.toStatus ? (r.toStatusName ?? statusName([], r.toStatus)) : null;
+	// 1 回の保存でステータスも変わったとき（status_changed 以外の通知に前後が付く）
+	const withStatus = (text: string) =>
+		from && to ? `${text}（ステータス: ${from} → ${to}）` : text;
 	switch (r.type) {
 		case 'assigned':
-			return '担当者に設定しました';
+			return withStatus('担当者に設定しました');
 		case 'commented':
-			return `コメントしました: ${body}`;
+			return withStatus(`コメントしました: ${body}`);
 		case 'status_changed':
 			return `${r.fromStatusName ?? statusName([], r.fromStatus!)} → ${r.toStatusName ?? statusName([], r.toStatus!)}`;
 		case 'mentioned':
-			return r.commentId ? `メンションしました: ${body}` : '説明でメンションしました';
+			return withStatus(r.commentId ? `メンションしました: ${body}` : '説明でメンションしました');
 		case 'bulk_assigned':
 			return `${r.count} 件の課題であなたを担当者に設定しました`;
 		case 'bulk_mentioned':

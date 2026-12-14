@@ -23,9 +23,9 @@ export interface PlannedNotification {
 }
 
 const PRIORITY: Record<NotificationType, number> = {
-	assigned: 3,
-	mentioned: 2,
-	commented: 1,
+	assigned: 4,
+	mentioned: 3,
+	commented: 2,
 	status_changed: 1,
 	// まとめ通知は notifyBulk が作る。planNotifications は出さない
 	bulk_assigned: 0,
@@ -68,6 +68,14 @@ export function planNotifications(input: {
 			case 'mentioned':
 				for (const u of c.userIds) offer(u, { ...none, type: 'mentioned', commentId: c.commentId });
 				break;
+		}
+	}
+	// 同じ操作でステータスも変わっていれば、どの種類の通知にも前後を載せる（commentId は種類のまま）
+	const status = changes.find((c) => c.kind === 'status_changed');
+	if (status) {
+		for (const n of best.values()) {
+			n.fromStatus = status.from;
+			n.toStatus = status.to;
 		}
 	}
 	return [...best.values()];

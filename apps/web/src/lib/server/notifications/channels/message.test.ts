@@ -70,6 +70,39 @@ describe('toDirectMessage', () => {
 		expect(headline(m)).toBe('花子さんが ステータスを変更 しました。');
 	});
 
+	it('commented にステータスの変更があれば、抜粋の後ろにステータスの行を足す', () => {
+		const m = toDirectMessage(src, {
+			userId: 'u',
+			type: 'commented',
+			commentId: 'c1',
+			fromStatus: 'todo',
+			toStatus: 'done'
+		});
+		expect(m.detail).toBe('確認お願いします\nステータス: 未着手 → 完了');
+	});
+
+	it('assigned にステータスの変更があれば、優先度の後ろにステータスの行を足す', () => {
+		const m = toDirectMessage(src, {
+			userId: 'u',
+			type: 'assigned',
+			commentId: null,
+			fromStatus: 'todo',
+			toStatus: 'done'
+		});
+		expect(m.detail).toBe('優先度: 高\nステータス: 未着手 → 完了');
+	});
+
+	it('detail が空でもステータスの行は出す', () => {
+		const m = toDirectMessage(src, {
+			userId: 'u',
+			type: 'commented',
+			commentId: 'zz',
+			fromStatus: 'todo',
+			toStatus: 'done'
+		});
+		expect(m.detail).toBe('ステータス: 未着手 → 完了');
+	});
+
 	it('本文が見つからなければ detail は空', () => {
 		const m = toDirectMessage(src, { userId: 'u', type: 'commented', ...none, commentId: 'zz' });
 		expect(m.detail).toBe('');

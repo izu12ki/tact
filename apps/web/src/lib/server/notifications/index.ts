@@ -224,7 +224,7 @@ async function sendExternal(
 	if (!target && mailUsers.length === 0) return;
 	// ステータス名は Slack の DM にだけ使う（ステータスの変更はメールで送らない）
 	const statuses =
-		target && planned.some((n) => n.type === 'status_changed')
+		target && planned.some((n) => n.fromStatus !== null)
 			? (facts.statuses ?? (await listStatusesOf(ctx.db, input.project.id)))
 			: [];
 	const byUser = new Map(planned.map((n) => [n.userId, n]));
