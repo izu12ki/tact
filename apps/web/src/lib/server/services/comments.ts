@@ -8,7 +8,7 @@ import { cachedRead } from '../db/cached-read';
 import { inList } from '../db/limits';
 import { customEmojiName } from '../../custom-emoji';
 import { REACTION_EMOJIS, type ReactionGroup } from '../../reactions';
-import { comment, commentReaction, issue as issueTable, user } from '../db/schema';
+import { comment, commentReaction, issue as issueTable, issueChange, user } from '../db/schema';
 import { AppError } from '../errors';
 import { notify } from '../notifications';
 import { dispatchWebhooks } from '../webhooks/dispatch';
@@ -44,6 +44,7 @@ function commentsSelect(db: DB) {
 		.select({
 			id: comment.id,
 			body: comment.body,
+			changes: comment.changes,
 			authorId: comment.authorId,
 			authorName: user.name,
 			createdAt: comment.createdAt,
@@ -288,7 +289,22 @@ export async function deleteComment(
 	commentId: string
 ): Promise<void> {
 	const c = await findOwnedComment(ctx, key, number, commentId);
-	await ctx.db.delete(comment).where(eq(comment.id, c.id));
+	const remove = ctx.db.delete(comment).where(eq(comment.id, c.id));
+	if (!c.changes?.length) {
+		await remove;
+		return;
+	}
+	// 一緒に登録した属性の変更は残す。同じ ID・作成日時・作者で変更履歴に移す
+	await ctx.db.batch([
+		ctx.db.insert(issueChange).values({
+			id: c.id,
+			issueId: c.issueId,
+			actorId: c.authorId,
+			changes: c.changes,
+			createdAt: c.createdAt
+		}),
+		remove
+	]);
 }
 
 const ReactionInput = v.object({ emoji: v.string() });

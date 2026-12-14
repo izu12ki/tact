@@ -541,6 +541,8 @@ export const comment = sqliteTable(
 			.notNull()
 			.references(() => user.id),
 		body: text().notNull(),
+		/** コメントと一緒に登録した属性の変更。null は普通のコメント。コメントを消すと issue_change に移る */
+		changes: text({ mode: 'json' }).$type<IssueChangeItem[]>(),
 		createdAt: createdAt(),
 		updatedAt: updatedAt()
 	},
