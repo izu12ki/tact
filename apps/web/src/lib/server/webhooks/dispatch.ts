@@ -59,7 +59,8 @@ type Hook = WebhookTarget;
 
 /**
  * 1 件の課題を API の課題詳細と同じ列で（削除した課題も読む）。batch にも入れられる。
- * guard を渡すと、その条件が偽のときは課題を読まない（SQLite は表によらない条件を先に評価する）
+ * guard を渡すと、その条件が偽のときは課題の行を読まない（SQLite は表によらない条件を先に評価する。条件を確かめる
+ * 分の読み取りは残る）
  */
 function issueDetailQuery(db: DB, projectId: string, number: number, guard?: SQL) {
 	return selectIssueList(db, { description: issue.description }).where(

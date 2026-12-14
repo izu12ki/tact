@@ -186,4 +186,4 @@ function doPost(e) {
 
 Workers の無料プランでは、1 回のリクエストで外部へ呼び出せる回数が 50 回までです。Webhook の送信は、Slack の DM・通知メールの送信と、この回数を分け合います。1 つの操作で Webhook を 5 本すべてに送り、同時に多くの人へ Slack の DM やメールを送ると、上限を超えた分は送られません。
 
-Webhook を設定したプロジェクトでは、課題を書き込むたびに、操作の結果を返した後で Webhook の設定（5 本まで）と課題を読み直します（[Workers のプランと上限](/guides/workers-plan/)）。
+Webhook を設定したプロジェクトでは、課題を書き込むたびに Webhook の設定（5 本まで）を読み、操作の結果を返した後で送る課題を読み直します（[Workers のプランと上限](/guides/workers-plan/)）。
