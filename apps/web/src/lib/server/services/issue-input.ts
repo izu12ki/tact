@@ -340,20 +340,23 @@ export async function loadCreateRows(ctx: AppContext, key: string, input: unknow
 		...fieldReads(ctx, key),
 		assignable: involvedForCreateRead(ctx.db, { key, ids: JSON.stringify(rawInvolvedIds(input)) }),
 		parent: parentNumber === undefined ? null : issueRefRead(ctx.db, { key, number: parentNumber }),
-		tail: tailRead(ctx.db, { key, status: rawStatus(input) ?? INITIAL_STATUS })
+		tail: tailRead(ctx.db, { key, status: rawStatus(input) ?? INITIAL_STATUS }),
+		// Webhook の送り先。dispatchWebhooks に渡して、送り先がなければ書き込みの後に読まない
+		hooks: webhooksQuery(ctx.db, ofProject(ctx.db, key))
 	});
 	const project = checkProjectAccess(ctx, rows.access);
 	return {
 		project,
 		fields: toFieldSets(rows, (rows.parent ?? []).map(toRef), new Set()),
-		tail: rows.tail[0]?.max ?? null
+		tail: rows.tail[0]?.max ?? null,
+		hooks: rows.hooks
 	};
 }
 
 /**
  * 1 件の更新に要る行を 1 往復で読む。fields の課題は、親に指定した課題・今の親課題と、子課題があればこの課題の ID
  * （preparePatch・describeChanges に足りる）。tail は入力にステータスがあれば、その列の末尾の位置。
- * commenterIds はこの課題にコメントした人（通知に使う）。
+ * commenterIds はこの課題にコメントした人（通知に使う）、hooks はプロジェクトの webhook（dispatchWebhooks に渡す）。
  * プロジェクト・課題が見つからなければ not_found
  */
 export async function loadUpdateRows(ctx: AppContext, key: string, number: number, input: unknown) {
@@ -371,7 +374,9 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 		parent: parentNumber === undefined ? null : issueRefRead(db, { key, number: parentNumber }),
 		child: childRead(db, { key, number }),
 		commenters: commentersRead(db, { key, number }),
-		tail: status === undefined ? null : tailRead(db, { key, status })
+		tail: status === undefined ? null : tailRead(db, { key, status }),
+		// Webhook の送り先。dispatchWebhooks に渡して、送り先がなければ書き込みの後に読まない
+		hooks: webhooksQuery(db, ofProject(db, key))
 	});
 	const project = checkProjectAccess(ctx, rows.access);
 	const [row] = rows.issue;
@@ -393,7 +398,8 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 		cur,
 		fields: toFieldSets(rows, refs, new Set(rows.child.length > 0 ? [cur.id] : [])),
 		tail: rows.tail?.[0]?.max ?? null,
-		commenterIds: rows.commenters.map((c) => c.id)
+		commenterIds: rows.commenters.map((c) => c.id),
+		hooks: rows.hooks
 	};
 }
 

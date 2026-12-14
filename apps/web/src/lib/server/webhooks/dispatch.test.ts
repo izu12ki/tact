@@ -374,6 +374,39 @@ describe('dispatchWebhooks', () => {
 		expect(posts).toEqual([]);
 	});
 
+	it('保存で、出来事を選んだ webhook がなければ課題を読み直さない', async () => {
+		await seedIssues('x');
+		await db.delete(webhook);
+		await addHook(acme.id, { events: ['commented'] });
+		const before = roundTrips(db);
+		await updateIssue(as(member), 'ACME', 1, { title: 'y' });
+		await flush();
+		// 読み取り（webhook も一緒に読む）・書き込み
+		expect(roundTrips(db) - before).toBe(2);
+		expect(posts).toEqual([]);
+	});
+
+	it('保存で webhook があれば、課題を 1 往復で読んで送る', async () => {
+		await seedIssues('x');
+		const before = roundTrips(db);
+		await updateIssue(as(member), 'ACME', 1, { title: 'y' });
+		await flush();
+		// 読み取り・書き込み・送る課題の読み取り
+		expect(roundTrips(db) - before).toBe(3);
+		expect(posts).toHaveLength(1);
+		expect(posts[0].body.issue).toMatchObject({ key: 'ACME-1', title: 'y' });
+	});
+
+	it('起票で webhook がなければ課題を読まない', async () => {
+		await db.delete(webhook);
+		const before = roundTrips(db);
+		await createIssue(as(member), 'ACME', { title: 'x' });
+		await flush();
+		// 読み取り・書き込み
+		expect(roundTrips(db) - before).toBe(2);
+		expect(posts).toEqual([]);
+	});
+
 	it('送信に失敗しても保存は成功し、失敗が残る', async () => {
 		await seedIssues('x');
 		status = 500;

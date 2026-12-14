@@ -1,14 +1,15 @@
 // 課題の書き込みが確定した後に、プロジェクトの Webhook へ送る。
-// 保存の経路に読み取りを足さないよう、webhook の読み取りから送信まですべてレスポンスの後（waitUntil）で行う。
-// 設定のないプロジェクトでは webhook の 1 回の読み取りだけで終わる
-import { and, asc, eq } from 'drizzle-orm';
+// 送る課題の読み取りから送信まで、すべてレスポンスの後（waitUntil）で行う。
+// 起票・保存は送り先（webhook の一覧）を書き込み前の読み取りで一緒に読んで渡すので、設定のないプロジェクトでは
+// DB に触れずに終わる。それ以外の出来事は webhook と課題を 1 回で読み、webhook がなければ課題はほぼ読まない
+import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import type { IssueChangeItem } from '#lib/labels.ts';
 import { apiUser } from '../api';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
 import { inList } from '../db/limits';
-import { issue, type WebhookEventKind } from '../db/schema';
+import { issue, webhook, type WebhookEventKind } from '../db/schema';
 import type { CustomFieldDef } from '#lib/custom-fields.ts';
 import { apiIssue, projectUrl } from '../services/api-views';
 import { customFieldsQuery, toCustomFieldDef } from '../services/custom-fields';
@@ -56,12 +57,19 @@ type SingleTrigger = Extract<WebhookTrigger, { number: number }>;
 type BulkTrigger = Exclude<WebhookTrigger, SingleTrigger>;
 type Hook = WebhookTarget;
 
-/** 1 件の課題を API の課題詳細と同じ列で（削除した課題も読む）。batch にも入れられる */
-function issueDetailQuery(db: DB, projectId: string, number: number) {
+/**
+ * 1 件の課題を API の課題詳細と同じ列で（削除した課題も読む）。batch にも入れられる。
+ * guard を渡すと、その条件が偽のときは課題を読まない（SQLite は表によらない条件を先に評価する）
+ */
+function issueDetailQuery(db: DB, projectId: string, number: number, guard?: SQL) {
 	return selectIssueList(db, { description: issue.description }).where(
-		and(eq(issue.projectId, projectId), eq(issue.number, number))
+		and(eq(issue.projectId, projectId), eq(issue.number, number), guard)
 	);
 }
+
+/** プロジェクトに webhook が 1 本でもあれば真 */
+const hasWebhooks = (projectId: string) =>
+	sql`exists (select 1 from ${webhook} where ${webhook.projectId} = ${projectId})`;
 
 function singleBody(
 	ctx: AppContext,
@@ -172,14 +180,31 @@ async function run(
 	const selected = (hooks: Hook[]) =>
 		hooks.filter((h) => kinds === null || kinds.some((k) => h.events.includes(k)));
 	if ('number' in trigger) {
-		// 1 件の出来事は、webhook と課題を同じ batch（D1 への 1 往復）で読む。D1 の往復ごとに CPU 時間が
-		// かかるので（本番の計測で、読み直しの 3 往復を含む送信で保存が 8ms → 11〜15ms）、webhook がなくても
-		// 課題の 1 行を一緒に読み、往復を増やさない
+		// 送り先を先に読んであれば（起票・保存）、送り先がないときは DB に触れない。あれば課題と、本文の customFields に
+		// 要る定義を 1 往復で読む
+		if (preloaded) {
+			const targets = selected(preloaded);
+			if (targets.length === 0) return;
+			const [[row], fieldRows] = await ctx.db.batch([
+				issueDetailQuery(ctx.db, project.id, trigger.number),
+				customFieldsQuery(ctx.db, byProjectId(project.id))
+			]);
+			if (!row) return;
+			await send(
+				ctx,
+				targets,
+				singleBody(ctx, project, trigger, row, fieldRows.map(toCustomFieldDef))
+			);
+			return;
+		}
+		// 読んでいなければ、webhook と課題を同じ batch（D1 への 1 往復）で読む。D1 の往復ごとに CPU 時間が
+		// かかるので（本番の計測で、読み直しの 3 往復を含む送信で保存が 8ms → 11〜15ms）、往復は増やさない。
+		// 課題と定義は webhook があるときだけ読む（ないプロジェクトの読み取りを増やさない）
+		const guard = hasWebhooks(project.id);
 		const [hooks, [row], fieldRows] = await ctx.db.batch([
 			projectWebhooksQuery(ctx.db, project.id),
-			issueDetailQuery(ctx.db, project.id, trigger.number),
-			// 本文の customFields に要る定義も同じ往復で読む
-			customFieldsQuery(ctx.db, byProjectId(project.id))
+			issueDetailQuery(ctx.db, project.id, trigger.number, guard),
+			customFieldsQuery(ctx.db, (col) => sql`${col} = ${project.id} and ${guard}`)
 		]);
 		const targets = selected(hooks);
 		if (targets.length === 0 || !row) return;
@@ -198,7 +223,7 @@ async function run(
 
 /**
  * 書き込みの確定後に呼ぶ。中身はすべて ctx.waitUntil の中で行い、例外を投げない。
- * hooks は呼び出し側が先に読んだ webhook（一括のときだけ使う。画面のまとめて操作は最初の読み取りに入れて往復を減らす）
+ * hooks は呼び出し側が書き込み前の読み取りで一緒に読んだ webhook（起票・保存・画面のまとめて操作。往復を減らす）
  */
 export function dispatchWebhooks(
 	ctx: AppContext,
