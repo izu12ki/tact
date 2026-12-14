@@ -714,6 +714,8 @@
 	let barWidth = $state(0);
 	/** 送らずに止めたときに欄に出す文（コメントも属性の変更もないとき） */
 	let barError = $state<string | null>(null);
+	/** たたんだ後にフォーカスだけ戻すとき、その focusin で欄を開き直さない（押して開くのは pointerup） */
+	let quietFocus = false;
 	function openBar() {
 		if (barOpen) return;
 		barOpenFor = issueKey;
@@ -722,6 +724,14 @@
 	function closeBar() {
 		barOpenFor = null;
 		barError = null;
+	}
+	/** 押した「閉じる」「登録」は消えてフォーカスが body に落ちるので、たたんだエディタに戻す（欄は開かない） */
+	async function focusCollapsedEditor() {
+		await tick();
+		quietFocus = true;
+		commentEditor?.focus();
+		// エディタは少し遅れてフォーカスを受けるので、focusin が過ぎるまで待ってから戻す
+		setTimeout(() => (quietFocus = false), 150);
 	}
 	const barBodyName = $derived(post.fields.body.as('text').name);
 	const barNames = $derived(
@@ -802,8 +812,11 @@
 			if (!textarea.value.trim()) {
 				if (body) discardCommentBackup();
 				closeBar();
+				await tick();
+				if (!element.contains(document.activeElement)) await focusCollapsedEditor();
 			}
-			if (sendsAttributes) {
+			// サーバーが実際に変えたときだけ（送った属性が今の値と同じなら、何も変わっていない）
+			if ((post.result?.changed.length ?? 0) > 0) {
 				// 右の属性カードを、今の保存と同じく作り直して新しい値を出す（編集中のタイトル・本文は残す）
 				keepEditedTitleBody();
 				pickedType = undefined;
@@ -1598,9 +1611,11 @@
 						}}
 					/>
 				{/if}
-				{#each post.fields.allIssues() ?? [] as i (i.message)}<FormAlert
-						message={i.message}
-					/>{/each}
+				{#if barOpen}
+					{#each post.fields.allIssues() ?? [] as i (i.message)}<FormAlert
+							message={i.message}
+						/>{/each}
+				{/if}
 				{#if barOpen && barError}<FormAlert message={barError} />{/if}
 				<div class="bar-main">
 					<!-- フォーカスがエディタに入ったとき・エディタを押して離したときに広げる（登録の後はフォーカスが
@@ -1610,7 +1625,7 @@
 					<div
 						class="bar-editor min-w-0"
 						role="presentation"
-						onfocusin={openBar}
+						onfocusin={() => !quietFocus && openBar()}
 						onpointerup={openBar}
 					>
 						<label class="sr-only" for="new-comment">コメントを追加</label>
@@ -1649,7 +1664,16 @@
 				</div>
 				{#if barOpen}
 					<div class="flex items-center justify-end gap-2">
-						<button type="button" class="btn btn-outline" onclick={closeBar}>閉じる</button>
+						<button
+							type="button"
+							class="btn btn-outline"
+							onclick={() => {
+								closeBar();
+								focusCollapsedEditor();
+							}}
+						>
+							閉じる
+						</button>
 						<button
 							type="submit"
 							class="btn btn-primary"

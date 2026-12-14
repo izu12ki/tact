@@ -8,6 +8,7 @@ import { renderMarkdown } from '#lib/markdown/render.ts';
 import { getUnreadCount } from '#lib/notifications.remote.ts';
 import { AppError } from '#lib/server/errors.ts';
 import type { AppContext } from '#lib/server/context.ts';
+import type { IssuePatch } from '#lib/server/services/issue-input.ts';
 import { remoteContext, runCommand, runForm, runQuery } from '#lib/server/remote-helpers.ts';
 import type { ProjectRow } from '#lib/server/services/projects.ts';
 import { deleteAttachment, getAttachmentRows } from '#lib/server/services/attachments.ts';
@@ -312,7 +313,7 @@ export const postActivity = form(
 			const { changed, commentId } =
 				!hasBarAttributes(input) && input.body?.trim()
 					? {
-							changed: [] as (keyof typeof input)[],
+							changed: [] as (keyof IssuePatch)[],
 							commentId: (await addComment(remoteContext(), key, number, { body: input.body })).id
 						}
 					: await updateIssueWithComment(remoteContext(), key, number, input);

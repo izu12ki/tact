@@ -582,6 +582,9 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	await bar.getByRole('button', { name: '閉じる' }).click();
 	await expect(barStatus).toHaveCount(0);
 	await expect(register).toHaveCount(0);
+	// たたんでもフォーカスは欄の中に残り、欄は開き直さない
+	await expect(bar.locator(':focus')).toHaveCount(1);
+	await expect(barStatus).toHaveCount(0);
 
 	// 3. どちらも空で「登録」すると、送らずに欄で知らせる
 	await box.click();
