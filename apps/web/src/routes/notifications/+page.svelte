@@ -17,23 +17,23 @@
 	/** 「さらに表示」で読み込んだページの数 */
 	let extra = $state(0);
 	/**
-	 * 続きのページの query。各ページは前のページの最後の通知より古い 25 件で、前のページが届いてから作る。
-	 * 1 ページ目を取り直して最後の通知が変わると（新しい通知が届いていた）、続きのページも新しい境目から取り直すので、
-	 * 重複も抜けも出ない。query は $derived で持つ（その場で .current を読むだけだと、取得中に捨てられることがある）
+	 * 続きのページ（境目 before と query）。各ページは前のページの境目（nextBefore）より古い 25 件で、前のページが届いてから作る。
+	 * 1 ページ目を取り直して境目が変わると（新しい通知が届いていた）、続きのページも新しい境目から取り直すので、
+	 * 重複も抜けも出ない。query は $derived で持つ（その場で .current を読むだけだと、取得中に捨てられることがある）。
+	 * getNotifications は呼ぶたびに別のオブジェクトを返すので、画面の行は境目で見分ける（作り直さない）
 	 */
-	const olderQueries = $derived.by(() => {
-		const queries: ReturnType<typeof getNotifications>[] = [];
-		let prev = first;
-		while (queries.length < extra && prev.hasMore) {
-			const last = prev.items.at(-1);
-			if (!last) break;
-			const query = getNotifications({ before: last.id });
-			queries.push(query);
+	const olderPages = $derived.by(() => {
+		const pages: { before: string; query: ReturnType<typeof getNotifications> }[] = [];
+		let next = first.nextBefore;
+		while (pages.length < extra && next !== null) {
+			const query = getNotifications({ before: next });
+			pages.push({ before: next, query });
 			if (!query.current) break;
-			prev = query.current;
+			next = query.current.nextBefore;
 		}
-		return queries;
+		return pages;
 	});
+	const olderQueries = $derived(olderPages.map((p) => p.query));
 	const failed = $derived(olderQueries.find((q) => q.error));
 	const loadingMore = $derived(!failed && olderQueries.some((q) => !q.current));
 	const lastPage = $derived(olderQueries.length > 0 ? olderQueries.at(-1)!.current : first);
@@ -53,6 +53,18 @@
 	async function open(id: string) {
 		try {
 			const { href } = await openNotification({ id });
+			// 続きのページの通知は、手元の値も既読にしておく（サーバーが取り直すのは 1 ページ目だけ。戻ってきて同じページを
+			// 出したとき、読み込んだ値が残っていると未読に見える）。閲覧者の通知は既読にならないので変えない
+			if (canMarkRead) {
+				for (const q of olderQueries) {
+					const cur = q.current;
+					if (cur?.items.some((n) => n.id === id))
+						q.set({
+							...cur,
+							items: cur.items.map((n) => (n.id === id ? { ...n, read: true } : n))
+						});
+				}
+			}
 			await goto(href);
 		} catch {
 			toast.error('通知を開けませんでした');
@@ -98,19 +110,22 @@
 			</button>
 		{/if}
 	</div>
-	{#if first.items.length === 0}
+	{#if first.items.length === 0 && !first.hasMore}
 		<p class="card m-0 text-muted-foreground">通知はありません</p>
 	{:else}
 		<ul class="card list notif-list">
 			{#each first.items as n (n.id)}{@render row(n)}{/each}
-			{#each olderQueries as query (query)}
+			{#each olderPages as { before, query } (before)}
 				{#each query.current?.items ?? [] as n (n.id)}{@render row(n)}{/each}
 			{/each}
 		</ul>
 		{#if failed}
 			<p class="m-0 text-center text-sm text-muted-foreground">
 				続きを読み込めませんでした。
-				<button type="button" class="more" onclick={more}>もう一度読み込む</button>
+				<!-- 読み直している間も error は残る（届くまで）ので、loading で読み込み中を出す -->
+				<button type="button" class="more" disabled={failed.loading} onclick={more}>
+					{failed.loading ? '読み込み中…' : 'もう一度読み込む'}
+				</button>
 			</p>
 		{:else if loadingMore || canLoadMore}
 			<button type="button" class="more" disabled={loadingMore} onclick={more}>

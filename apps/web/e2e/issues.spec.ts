@@ -1644,3 +1644,69 @@ test('通知は 25 件ずつ出し、「さらに表示」で続きを出す。�
 	expect(await summaries()).toEqual(Array.from({ length: 32 }, (_, k) => String(32 - k)));
 	await expect(page.getByRole('button', { name: 'すべて既読にする' })).toBeDisabled();
 });
+
+// 続きのページ: 読み込んだ行は、さらに読み込んでも作り直さない。続きのページから開いた通知は、戻っても既読のまま。
+// 続きの読み込みに失敗したら「もう一度読み込む」で読み直せ、その間は読み込み中と出す
+test('通知の続きのページは作り直さず、開いた通知は戻っても既読、失敗したらもう一度読み込める', async ({
+	page,
+	newPage
+}) => {
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'MORE2', '樅システム');
+	await acceptInvite(
+		page,
+		await invite(admin, 'more2@example.com', 'member', '樅システム'),
+		'続き 三郎'
+	);
+	const uuidAt = (ms: number) => {
+		const h = ms.toString(16).padStart(12, '0');
+		return `${h.slice(0, 8)}-${h.slice(8, 12)}-7000-8000-${String(ms % 1e12).padStart(12, '0')}`;
+	};
+	const now = Date.now();
+	await d1Local(
+		`insert into notification (id, user_id, actor_id, project_id, type, count, created_at) values ${Array.from(
+			{ length: 55 },
+			(_, k) => {
+				const ms = now - 3_600_000 - k * 60_000;
+				return `('${uuidAt(ms)}', (select id from user where email = 'more2@example.com'), (select id from user where email = '${ADMIN}'), (select id from project where key = 'MORE2'), 'bulk_updated', ${55 - k}, ${ms})`;
+			}
+		).join(', ')}`
+	);
+	const rows = page.locator('ul.notif-list > li');
+	await page.getByRole('link', { name: /通知/ }).click();
+	await expect(rows).toHaveCount(25);
+
+	// 失敗 → もう一度読み込む（読み込み中は押せない）→ 続きが出る
+	// 通信が切れたことにする（5xx の応答は E2E の見張りが問題として数える）
+	await page.route(/\/getNotifications/, (route) => route.abort('failed'), { times: 1 });
+	await page.getByRole('button', { name: 'さらに表示' }).click();
+	await expect(page.getByText('続きを読み込めませんでした')).toBeVisible();
+	const held = await holdRequests(page, /\/getNotifications/);
+	await page.getByRole('button', { name: 'もう一度読み込む' }).click();
+	await held.requested;
+	await expect(page.getByRole('button', { name: '読み込み中…' })).toBeDisabled();
+	await held.release();
+	await expect(rows).toHaveCount(50);
+
+	// さらに読み込んでも、読み込んだ行（2 ページ目の 30 件目）は同じ要素のまま
+	await rows.nth(29).evaluate((el) => (el.dataset.mark = 'kept'));
+	await page.getByRole('button', { name: 'さらに表示' }).click();
+	await expect(rows).toHaveCount(55);
+	await expect(rows.nth(29)).toHaveAttribute('data-mark', 'kept');
+
+	// 2 ページ目の通知を開いて戻り、もう一度続きを出しても、その通知は既読
+	const opened = rows.filter({ hasText: '26 件の課題を更新しました' });
+	await expect(opened.getByLabel('未読', { exact: true })).toHaveCount(1);
+	await opened.getByRole('button').click();
+	await expect(page).toHaveURL(/\/projects\/MORE2$/);
+	await page.goBack();
+	await expect(page).toHaveURL(/\/notifications$/);
+	await expect(rows).toHaveCount(25);
+	await page.getByRole('button', { name: 'さらに表示' }).click();
+	await expect(rows).toHaveCount(50);
+	await expect(opened.getByLabel('未読', { exact: true })).toHaveCount(0);
+	await expect(
+		rows.filter({ hasText: '27 件の課題を更新しました' }).getByLabel('未読', { exact: true })
+	).toHaveCount(1);
+});
