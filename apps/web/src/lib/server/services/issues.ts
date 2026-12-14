@@ -1190,7 +1190,7 @@ export async function createIssue(
 	key: string,
 	input: unknown
 ): Promise<{ number: number }> {
-	const { project: p, fields, tail } = await loadCreateRows(ctx, key, input);
+	const { project: p, fields, tail, hooks } = await loadCreateRows(ctx, key, input);
 	assertWritable(p);
 	const values = prepareCreate(ctx.actor, fields, input);
 	const { id } = values;
@@ -1232,7 +1232,7 @@ export async function createIssue(
 			statuses: fields.statuses
 		}
 	);
-	dispatchWebhooks(ctx, p, { kind: 'issue_created', number: row.number });
+	dispatchWebhooks(ctx, p, { kind: 'issue_created', number: row.number }, hooks);
 	return { number: row.number };
 }
 
@@ -1382,7 +1382,8 @@ export async function updateIssue(
 		cur,
 		fields,
 		tail,
-		commenterIds
+		commenterIds,
+		hooks
 	} = await loadUpdateRows(ctx, key, number, input);
 	assertWritable(p);
 	assertNotDeleted(cur);
@@ -1415,12 +1416,13 @@ export async function updateIssue(
 				},
 				names: fields.assignable,
 				priority: patch.priority ?? cur.priority,
-				statuses: fields.statuses
+				// ステータスの一覧は、ステータスを送ったときだけ読んでいる（ほかの保存ではステータスの変更の通知もない）
+				statuses: patch.status !== undefined ? fields.statuses : undefined
 			}
 		);
 	}
 	if (changes.length > 0)
-		dispatchWebhooks(ctx, p, { kind: 'issue_updated', number: cur.number, changes });
+		dispatchWebhooks(ctx, p, { kind: 'issue_updated', number: cur.number, changes }, hooks);
 	return changed;
 }
 

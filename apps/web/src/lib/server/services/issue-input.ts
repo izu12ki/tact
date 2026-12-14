@@ -276,42 +276,78 @@ async function readNamed<T extends Record<string, unknown>>(
 	return Object.fromEntries(keys.map((k, i) => [k, results[i]])) as never;
 }
 
-function fieldReads(ctx: AppContext, key: string) {
-	const { db } = ctx;
+/** 読む一覧（プロジェクトの分類項目）。false の一覧は読まない */
+export type FieldNeeds = {
+	statuses: boolean;
+	types: boolean;
+	categories: boolean;
+	milestones: boolean;
+	customFields: boolean;
+};
+
+const ALL_FIELDS: FieldNeeds = {
+	statuses: true,
+	types: true,
+	categories: true,
+	milestones: true,
+	customFields: true
+};
+
+/**
+ * 保存の入力（検証前）が送った項目に要る一覧。画面・タイムライン・REST API は変えた項目だけを送るので、
+ * 送っていない項目の一覧は読まない（検証・変更履歴の名前・通知に使うのは送った項目の一覧だけ）。
+ * 値が空でも読む（空にするときも、元の名前を変更履歴に残すため）
+ */
+export function fieldNeedsOf(input: unknown): FieldNeeds {
+	const sent = (k: string) => (input as Record<string, unknown> | null)?.[k] !== undefined;
 	return {
-		access: projectAccessRead(ctx, key),
-		statuses: statusesOf(db, key),
-		types: issueTypesOf(db, key),
-		categories: categoriesOf(db, key),
-		milestones: milestonesOf(db, key),
-		customFields: customFieldsOf(db, key)
+		statuses: sent('status'),
+		types: sent('typeId'),
+		categories: sent('categoryIds'),
+		milestones: sent('milestoneId'),
+		customFields: sent('customFields')
 	};
 }
 
+function fieldReads(ctx: AppContext, key: string, need: FieldNeeds = ALL_FIELDS) {
+	const { db } = ctx;
+	return {
+		access: projectAccessRead(ctx, key),
+		statuses: need.statuses ? statusesOf(db, key) : null,
+		types: need.types ? issueTypesOf(db, key) : null,
+		categories: need.categories ? categoriesOf(db, key) : null,
+		milestones: need.milestones ? milestonesOf(db, key) : null,
+		customFields: need.customFields ? customFieldsOf(db, key) : null
+	};
+}
+
+/** 読まなかった一覧（readNamed の型では null も含む）は空として扱う */
 function toFieldSets(
 	rows: {
-		statuses: StatusDef[];
-		types: { id: string; name: string }[];
-		categories: { id: string; name: string }[];
-		milestones: { id: string; name: string; completedAt: Date | null }[];
+		statuses?: StatusDef[] | null;
+		types?: { id: string; name: string }[] | null;
+		categories?: { id: string; name: string }[] | null;
+		milestones?: { id: string; name: string; completedAt: Date | null }[] | null;
 		assignable: { id: string; name: string }[];
-		customFields: Parameters<typeof toCustomFieldDef>[0][];
+		customFields?: Parameters<typeof toCustomFieldDef>[0][] | null;
 	},
 	refs: IssueRef[],
 	parentIds: Set<string>
 ): FieldSets {
-	const toMap = (rows: { id: string; name: string }[]) => new Map(rows.map((r) => [r.id, r.name]));
+	const toMap = (rows: { id: string; name: string }[] | null = []) =>
+		new Map((rows ?? []).map((r) => [r.id, r.name]));
+	const milestones = rows.milestones ?? [];
 	return {
-		statuses: rows.statuses,
+		statuses: rows.statuses ?? [],
 		typeIds: toMap(rows.types),
 		categoryIds: toMap(rows.categories),
-		milestoneIds: toMap(rows.milestones),
-		completedMilestoneIds: new Set(rows.milestones.filter((m) => m.completedAt).map((m) => m.id)),
+		milestoneIds: toMap(milestones),
+		completedMilestoneIds: new Set(milestones.filter((m) => m.completedAt).map((m) => m.id)),
 		assignable: toMap(rows.assignable),
 		issuesByNumber: new Map(refs.map((r) => [r.number, r])),
 		issuesById: new Map(refs.map((r) => [r.id, r])),
 		parentIds,
-		customFields: rows.customFields.map(toCustomFieldDef)
+		customFields: (rows.customFields ?? []).map(toCustomFieldDef)
 	};
 }
 
@@ -340,20 +376,24 @@ export async function loadCreateRows(ctx: AppContext, key: string, input: unknow
 		...fieldReads(ctx, key),
 		assignable: involvedForCreateRead(ctx.db, { key, ids: JSON.stringify(rawInvolvedIds(input)) }),
 		parent: parentNumber === undefined ? null : issueRefRead(ctx.db, { key, number: parentNumber }),
-		tail: tailRead(ctx.db, { key, status: rawStatus(input) ?? INITIAL_STATUS })
+		tail: tailRead(ctx.db, { key, status: rawStatus(input) ?? INITIAL_STATUS }),
+		// Webhook の送り先。dispatchWebhooks に渡して、送り先がなければ書き込みの後に読まない
+		hooks: webhooksQuery(ctx.db, ofProject(ctx.db, key))
 	});
 	const project = checkProjectAccess(ctx, rows.access);
 	return {
 		project,
 		fields: toFieldSets(rows, (rows.parent ?? []).map(toRef), new Set()),
-		tail: rows.tail[0]?.max ?? null
+		tail: rows.tail[0]?.max ?? null,
+		hooks: rows.hooks
 	};
 }
 
 /**
- * 1 件の更新に要る行を 1 往復で読む。fields の課題は、親に指定した課題・今の親課題と、子課題があればこの課題の ID
+ * 1 件の更新に要る行を 1 往復で読む。fields の一覧は入力が送った項目の分だけ（fieldNeedsOf。ほかは空）。
+ * fields の課題は、親に指定した課題・今の親課題と、子課題があればこの課題の ID
  * （preparePatch・describeChanges に足りる）。tail は入力にステータスがあれば、その列の末尾の位置。
- * commenterIds はこの課題にコメントした人（通知に使う）。
+ * commenterIds はこの課題にコメントした人（通知に使う）、hooks はプロジェクトの webhook（dispatchWebhooks に渡す）。
  * プロジェクト・課題が見つからなければ not_found
  */
 export async function loadUpdateRows(ctx: AppContext, key: string, number: number, input: unknown) {
@@ -361,7 +401,7 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 	const parentNumber = rawParentNumber(input);
 	const status = rawStatus(input);
 	const rows = await readNamed(ctx, {
-		...fieldReads(ctx, key),
+		...fieldReads(ctx, key, fieldNeedsOf(input)),
 		assignable: involvedForUpdateRead(db, {
 			key,
 			number,
@@ -371,7 +411,9 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 		parent: parentNumber === undefined ? null : issueRefRead(db, { key, number: parentNumber }),
 		child: childRead(db, { key, number }),
 		commenters: commentersRead(db, { key, number }),
-		tail: status === undefined ? null : tailRead(db, { key, status })
+		tail: status === undefined ? null : tailRead(db, { key, status }),
+		// Webhook の送り先。dispatchWebhooks に渡して、送り先がなければ書き込みの後に読まない
+		hooks: webhooksQuery(db, ofProject(db, key))
 	});
 	const project = checkProjectAccess(ctx, rows.access);
 	const [row] = rows.issue;
@@ -393,7 +435,8 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 		cur,
 		fields: toFieldSets(rows, refs, new Set(rows.child.length > 0 ? [cur.id] : [])),
 		tail: rows.tail?.[0]?.max ?? null,
-		commenterIds: rows.commenters.map((c) => c.id)
+		commenterIds: rows.commenters.map((c) => c.id),
+		hooks: rows.hooks
 	};
 }
 

@@ -221,6 +221,8 @@ test('担当・ウォッチ・メンション → ゲストへの通知 → カ�
 		.click();
 	await expect(page).toHaveURL(/\/projects\/NOTICE$/);
 	await admin.goto('/projects/NOTICE/issues/1');
+	// 読み込み（hydration）の前に入力すると、入力が消えて送られないことがある
+	await expect(admin.locator('.markdown').getByText('@顧客 太郎 確認お願いします')).toBeVisible();
 	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('開き直しの確認');
 	await admin.getByRole('button', { name: 'コメントする' }).click();
 	await expect(admin.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
@@ -1445,4 +1447,126 @@ test('カスタム絵文字の一覧は、取得中にガベージコレクシ�
 		'src',
 		/^\/emoji\/[0-9a-f-]{36}$/
 	);
+});
+
+// 保存の後は課題と変更履歴（getIssueCore）だけを取り直し、選択肢の一覧は開いたときのまま。
+// 開いた後にほかの人が新しいマイルストーンを付けると、取り直した値が一覧にない。そのままだと欄が「未設定」になり、
+// 次の保存で（変えたと見なされて）マイルストーンを消してしまうので、画面は詳細をまるごと取り直す
+test('開いた後にほかの人が付けたマイルストーンは、別の項目を保存しても消えない', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'MSAFE', '若草システム');
+	await createIssue(page, 'MSAFE', '請求書の金額がずれる');
+	// 1 つ目のタブで開いた時点では、マイルストーンはまだない
+	await page.goto('/projects/MSAFE/issues/1');
+	await expect(page.getByLabel('優先度')).toBeVisible();
+
+	const other = await page.context().newPage();
+	await addMilestone(other, 'MSAFE');
+	await other.goto('/projects/MSAFE/issues/1');
+	await other.getByLabel('マイルストーン').selectOption({ label: 'v1.0（11/30 リリース）' });
+	await other.getByRole('button', { name: '保存', exact: true }).first().click();
+	await expect(other.getByText('保存しました')).toBeVisible();
+	await other.close();
+
+	const save = async () => {
+		await page.getByRole('button', { name: '保存', exact: true }).first().click();
+		await expect(page.getByText('保存しました').first()).toBeVisible();
+	};
+	await page.getByLabel('優先度').selectOption({ label: '高' });
+	await save();
+	await expect(page.getByLabel('マイルストーン').locator('option:checked')).toHaveText(
+		'v1.0（11/30 リリース）'
+	);
+	// 詳細が追いついた後の保存は、保存の 1 リクエストだけ（取り直す課題は保存の応答に入る。詳細は取り直さない）
+	const remote: string[] = [];
+	const onRequest = (r: { url(): string }) => {
+		const m = new URL(r.url()).pathname.match(/\/_app\/remote\/[^/]+\/(\w+)$/);
+		if (m) remote.push(m[1]);
+	};
+	page.on('request', onRequest);
+	await page.getByLabel('優先度').selectOption({ label: '低' });
+	await save();
+	await page.waitForTimeout(300);
+	page.off('request', onRequest);
+	expect(remote).toEqual(['saveIssue']);
+	await page.reload();
+	await expect(page.getByLabel('優先度').locator('option:checked')).toHaveText('低');
+	await expect(page.getByLabel('マイルストーン').locator('option:checked')).toHaveText(
+		'v1.0（11/30 リリース）'
+	);
+});
+
+// kit は使わなくなった query の値を少しの間（GC まで）持つ。保存した課題に戻ったとき、残っている保存前の詳細の値を
+// 出さない（詳細の取り直しを止めている間も、保存した値が出る）
+test('保存した課題に戻ると、詳細の取り直しを待たずに保存後の値が出る', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'BACKS', '小石システム');
+	await createIssue(page, 'BACKS', '帳票が出ない');
+	await page.goto('/projects/BACKS/issues/1');
+	await page.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await page.getByRole('button', { name: '保存', exact: true }).first().click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	// アプリ内で課題一覧へ移り、ブラウザの「戻る」で課題に戻る
+	await page
+		.locator('aside')
+		.getByRole('link', { name: /小石システム/ })
+		.click();
+	await expect(page).toHaveURL(/\/projects\/BACKS$/);
+	const held = await holdRequests(page, /getIssueDetail/);
+	await page.goBack();
+	await held.requested;
+	const status = page.getByLabel('ステータス');
+	// 保存前の詳細は GC まで残っている。取り直しを止めている間も、保存した値が出る
+	await expect(status.locator('option:checked')).toHaveText('進行中');
+	await held.release();
+	await expect(status.locator('option:checked')).toHaveText('進行中');
+});
+
+// 保存の後は課題と変更履歴だけを取り直す。本文を変えたときは添付の一覧も取り直す（本文で参照した添付が一覧に出る）
+test('本文に添付を足して保存すると、添付の一覧に出る', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'ATTSV', '青空システム');
+	await createIssue(page, 'ATTSV', '画面が崩れる');
+	await page.goto('/projects/ATTSV/issues/1');
+	const attachments = page.getByRole('region', { name: '添付ファイル' });
+	await expect(page.getByLabel('優先度')).toBeVisible();
+	await expect(attachments).toBeHidden();
+	const region = page.getByRole('region', { name: 'タイトル・本文の編集' });
+	await page.getByRole('button', { name: '編集', exact: true }).click();
+	const body = region.getByRole('textbox', { name: '本文' });
+	await expect(body).toHaveAttribute('contenteditable', 'true');
+	await body.click();
+	await region
+		.getByTestId('attach-input')
+		.setInputFiles({ name: 'layout.png', mimeType: 'image/png', buffer: PNG });
+	await expect(body.locator('img[alt="layout.png"]')).toBeVisible();
+	await region.getByRole('button', { name: '保存', exact: true }).click();
+	await expect(page.locator('.markdown img[alt="layout.png"]')).toBeVisible();
+	await expect(attachments).toContainText('添付ファイル数: 1');
+	await expect(attachments.getByRole('link', { name: 'layout.png' })).toBeVisible();
+});
+
+// カンバンでシートを開いたままカードを動かすと、シートの課題と変更履歴も取り直す（getIssueCore）
+test('カンバンのシートを開いたままカードを動かすと、シートのステータスと変更履歴が変わる', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'BDSHT', '若芽システム');
+	await createIssue(page, 'BDSHT', '検索が遅い');
+	await page.goto('/projects/BDSHT/board');
+	const sheet = page.getByRole('complementary', { name: 'BDSHT-1' });
+	await page.getByTestId('card-1').click();
+	await expect(sheet.getByLabel('ステータス').locator('option:checked')).toHaveText('未着手');
+	await expect(sheet.locator('.change-field', { hasText: 'ステータス' })).toHaveCount(0);
+	const moved = savedResponse(page);
+	await dragTo(
+		page,
+		page.getByTestId('card-1'),
+		page.getByTestId('column-in_progress').locator('ul')
+	);
+	await moved;
+	await expect(sheet.getByLabel('ステータス').locator('option:checked')).toHaveText('進行中');
+	await expect(sheet.locator('.change-field', { hasText: 'ステータス' })).toBeVisible();
 });

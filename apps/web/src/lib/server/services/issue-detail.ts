@@ -113,6 +113,41 @@ function peopleQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
 		);
 }
 
+/** この課題だけの担当者（子課題の担当者は引かない）。無効化・脱退した人も含む */
+function ownPeopleQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
+	return db
+		.select({ id: user.id, name: user.name })
+		.from(user)
+		.where(
+			sql`${user.id} in (select j.value from ${issue} as ${assigned}, json_each(${assigned.assigneeIds}) as j
+					where ${of(assigned.projectId)} and ${assigned.number} = ${number})`
+		);
+}
+
+type IssueRowWithNames = Awaited<ReturnType<typeof issueRowQuery>>[number];
+
+/** 担当者の ID から名前を付ける関数。名前の分からない人（行がない）は出さない */
+function assigneeNamer(people: { id: string; name: string }[]) {
+	const byId = new Map(people.map((u) => [u.id, u]));
+	return (assigneeIds: string[]): AssigneeRef[] =>
+		assigneeIds.flatMap((id) => {
+			const u = byId.get(id);
+			return u ? [{ id, name: u.name }] : [];
+		});
+}
+
+/** 画面に渡す課題（詳細と、保存の後の取り直しで同じ形） */
+function issueOf(row: IssueRowWithNames, named: (ids: string[]) => AssigneeRef[]) {
+	return {
+		...row.issue,
+		assignees: named(row.issue.assigneeIds),
+		parent:
+			row.parentNumber === null ? null : { number: row.parentNumber, title: row.parentTitle! },
+		reporterName: row.reporterName,
+		deletedByName: row.deletedByName
+	};
+}
+
 /** 自分がこの課題をウォッチしているか（行があれば 1 行） */
 function watchingQuery(
 	db: DB,
@@ -171,6 +206,7 @@ const byKeyAndNumber = <Q>(query: (db: DB, of: ProjectCond, number: Placeholder)
 export const issueRowRead = byKeyAndNumber(issueRowQuery);
 const childrenOf = byKeyAndNumber(childrenQuery);
 const peopleOf = byKeyAndNumber(peopleQuery);
+const ownPeopleOf = byKeyAndNumber(ownPeopleQuery);
 const watchingRead = cachedRead(['key', 'number', 'actorId'], (db, p) =>
 	watchingQuery(db, ofProject(db, p.key), p.number, p.actorId)
 );
@@ -236,11 +272,7 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 
 	// 課題と子課題の担当者の名前。無効化・脱退した人も、担当のままなら名前を出す
 	const byId = new Map(people.map((u) => [u.id, u]));
-	const named = (assigneeIds: string[]): AssigneeRef[] =>
-		assigneeIds.flatMap((id) => {
-			const u = byId.get(id);
-			return u ? [{ id, name: u.name }] : [];
-		});
+	const named = assigneeNamer(people);
 
 	// 無効化・脱退した人が担当のままなら、選択肢に残して外せるようにする
 	const assignees = [
@@ -253,14 +285,7 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 
 	return {
 		project,
-		issue: {
-			...row.issue,
-			assignees: named(row.issue.assigneeIds),
-			parent:
-				row.parentNumber === null ? null : { number: row.parentNumber, title: row.parentTitle! },
-			reporterName: row.reporterName,
-			deletedByName: row.deletedByName
-		},
+		issue: issueOf(row, named),
 		children: children.map((c) => ({ ...c, assignees: named(c.assigneeIds) })),
 		assignees,
 		categories,
@@ -306,6 +331,42 @@ async function activityTotals(
 		.from(issue)
 		.where(eq(issue.id, issueId));
 	return counted ?? { comments, changes };
+}
+
+/**
+ * 保存の後に画面が取り直す、課題と新しい変更履歴（RECENT_ACTIVITY_LIMIT 件、古い順）と変更履歴の件数。
+ * 保存で変わるのはこれだけなので（コメント・選択肢の一覧・子課題・ウォッチ・未読は変わらない）、詳細のように全部は読まない。
+ * 課題の形は getIssueDetailRows の issue と同じ。customFields は画面に出す値を絞るのに使う。1 回の batch（1 往復）で引き、
+ * 変更履歴が上限に届いたときだけ件数を数える往復を足す。参加していないプロジェクト・無い課題は not_found
+ */
+export async function getIssueCoreRows(ctx: AppContext, key: string, number: number) {
+	const { db } = ctx;
+	const [access, issueRows, people, customFields, changes] = await ctx.readBatch([
+		projectAccessRead(ctx, key),
+		issueRowRead(db, key, number),
+		ownPeopleOf(db, key, number),
+		customFieldsOf(db, key),
+		recentIssueChangesRead(db, { key, number })
+	]);
+	const project = checkProjectAccess(ctx, access);
+	const [row] = issueRows;
+	if (!row) throw new AppError('not_found', '課題が見つかりません');
+	let changeTotal = changes.length;
+	if (changes.length >= RECENT_ACTIVITY_LIMIT) {
+		const [counted] = await db
+			.select({ changes: issueChangeCountOf(row.issue.id) })
+			.from(issue)
+			.where(eq(issue.id, row.issue.id));
+		changeTotal = counted?.changes ?? changeTotal;
+	}
+	return {
+		project,
+		issue: issueOf(row, assigneeNamer(people)),
+		customFields: customFields.map(toCustomFieldDef),
+		/** 新しい変更履歴 RECENT_ACTIVITY_LIMIT 件まで（古い順） */
+		changes: changes.toReversed(),
+		changeTotal
+	};
 }
 
 /**

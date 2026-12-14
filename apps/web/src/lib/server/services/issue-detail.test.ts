@@ -8,11 +8,12 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	recordStatements,
 	roundTrips,
 	seedProject,
 	seedUser
 } from '../test-utils';
-import { getActivityRows, getIssueDetailRows } from './issue-detail';
+import { getActivityRows, getIssueCoreRows, getIssueDetailRows } from './issue-detail';
 import { listAttachments } from './attachments';
 import { addComment, getRecentCommentRows, listComments, toggleReaction } from './comments';
 import { createCategory, createMilestone, listCategories, listMilestones } from './issue-fields';
@@ -238,6 +239,74 @@ describe('getIssueDetailRows', () => {
 			message: '課題が見つかりません'
 		});
 		expect((await getIssueDetailRows(as(admin), 'ACME', 1)).issue.title).toBe('A');
+	});
+
+	// 保存の後に取り直すもの。課題と変更履歴だけを読み、コメント・選択肢などは読まない
+	describe('getIssueCoreRows', () => {
+		it('詳細と同じ課題・変更履歴・件数を 1 往復で返す', async () => {
+			await createIssue(as(member), 'ACME', { title: '親' });
+			await createIssue(as(member), 'ACME', {
+				title: 'A',
+				parentNumber: 1,
+				assigneeIds: [member.id, guest.id]
+			});
+			for (const title of ['B', 'C', 'D']) await updateIssue(as(member), 'ACME', 2, { title });
+			await db.update(userTable).set({ disabledAt: new Date() }).where(eq(userTable.id, guest.id));
+			const detail = await getIssueDetailRows(as(member), 'ACME', 2);
+			const before = roundTrips(db);
+			const core = await getIssueCoreRows(as(member), 'ACME', 2);
+			expect(roundTrips(db) - before).toBe(1);
+			expect(core.issue).toEqual(detail.issue);
+			expect(core.issue.assignees.map((a) => a.name)).toEqual(['Member', 'Guest']);
+			expect(core.issue.parent).toEqual({ number: 1, title: '親' });
+			expect(core.changes).toEqual(detail.changes);
+			expect(core.changeTotal).toBe(3);
+		});
+
+		it('変更履歴が 21 件以上なら 2 往復目で件数を数える', async () => {
+			await createIssue(as(member), 'ACME', { title: 'A' });
+			for (let i = 1; i <= 25; i++) await updateIssue(as(member), 'ACME', 1, { title: `A${i}` });
+			const before = roundTrips(db);
+			const core = await getIssueCoreRows(as(member), 'ACME', 1);
+			expect(roundTrips(db) - before).toBe(2);
+			expect(core.changes).toEqual((await listIssueChanges(as(member), 'ACME', 1)).slice(-21));
+			expect(core.changeTotal).toBe(25);
+		});
+
+		it('コメント・子課題・選択肢・ウォッチ・通知・添付を読まない', async () => {
+			await createIssue(as(member), 'ACME', { title: '親', assigneeIds: [member.id] });
+			await createIssue(as(member), 'ACME', { title: '子', parentNumber: 1 });
+			await addComment(as(member), 'ACME', 1, { body: 'c' });
+			const log = recordStatements(db);
+			await getIssueCoreRows(as(member), 'ACME', 1);
+			const sqls = log.map((st) => (typeof st === 'string' ? st : st.sql));
+			for (const table of [
+				'comment',
+				'comment_reaction',
+				'category',
+				'milestone',
+				'project_assignable',
+				'watch',
+				'notification',
+				'attachment',
+				'user_unread'
+			]) {
+				expect(sqls.filter((q) => q.includes(`"${table}"`))).toEqual([]);
+			}
+			// 子課題とその担当者（parent_id で探す文）も読まない
+			expect(sqls.filter((q) => q.includes('"parent_id" in ('))).toEqual([]);
+		});
+
+		it('参加していないプロジェクトの課題は not_found', async () => {
+			await createIssue(as(member), 'ACME', { title: 'A' });
+			await expect(getIssueCoreRows(as(outsider), 'ACME', 1)).rejects.toMatchObject({
+				code: 'not_found'
+			});
+			await expect(getIssueCoreRows(as(member), 'ACME', 9)).rejects.toMatchObject({
+				code: 'not_found',
+				message: '課題が見つかりません'
+			});
+		});
 	});
 
 	describe('自分の未読（課題を開いたときに既読にするか）', () => {

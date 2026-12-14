@@ -1,4 +1,6 @@
 <script module lang="ts">
+	import { getIssueCore } from './issue.remote';
+	import { hasUnknownOptions, newerCore, rememberCore } from './issue-core';
 	type RenderMarkdown = typeof import('#lib/markdown/render.ts').renderMarkdown;
 	let rendererLoad: Promise<RenderMarkdown> | undefined;
 	/**
@@ -14,6 +16,14 @@
 
 	/** 表示した課題の詳細の値（同じ課題を開き直したときに、前の表示の値かどうかを見分ける） */
 	const shownDetails = new WeakSet<object>();
+
+	type IssueCore = NonNullable<ReturnType<typeof getIssueCore>['current']>;
+	/**
+	 * 課題ごとの、詳細より新しい getIssueCore の値（キーは「プロジェクトキー-番号」。rememberCore）。保存した課題に戻ったとき、
+	 * kit に残っている保存前の詳細でこの値を上書きしない（newerCore）。effect で書き、値を入れる effect で読むだけの控えなので、
+	 * 変更を通知しない Map にする（通知すると、書くたびに値を入れ直す）
+	 */
+	const latestCore = new Map<string, IssueCore>();
 </script>
 
 <script lang="ts">
@@ -167,12 +177,13 @@
 	});
 	const detail = $derived(await detailQuery);
 	// コメント・変更履歴・添付は詳細と同じリクエストで届く（コメントと変更履歴は新しいものだけ）。コメントの投稿・
-	// リアクションや添付の削除のあとは getComments・getAttachments だけを取り直す（課題側を取り直さない）ので、
-	// 届いた値をそれらの query に入れて使う。
+	// リアクションや添付の削除のあとは getComments・getAttachments だけを、保存のあとは getIssueCore（課題と変更履歴）だけを
+	// 取り直す（ほかは取り直さない）ので、届いた値をそれらの query に入れて使う。
 	// 値を入れる前に query の値を読むと取りにいく（リクエストが増える）ので、入れた詳細（seeded）が今の詳細のときだけ読む。
 	// query は詳細を取った引数で作る（表示中の詳細と別の課題の query を読まない）
 	const commentsQuery = $derived(getComments(detail.ref));
 	const attachmentsQuery = $derived(getAttachments(detail.ref));
+	const coreQuery = $derived(getIssueCore(detail.ref));
 	// 詳細の値と同じものかを比べるので、proxy にしない（$state だと proxy が入り、詳細の値と一致しない）
 	let seeded = $state.raw<object>();
 	$effect.pre(() => {
@@ -180,6 +191,13 @@
 		untrack(() => {
 			commentsQuery.set({ items: d.comments, total: d.commentTotal });
 			attachmentsQuery.set(d.attachments);
+			coreQuery.set(
+				newerCore(latestCore.get(`${d.ref.key}-${d.ref.number}`), {
+					issue: d.issue,
+					changes: d.changes,
+					changeTotal: d.changeTotal
+				})
+			);
 		});
 		seeded = d;
 	});
@@ -194,6 +212,32 @@
 	const attachments = $derived(
 		(fromQueries ? attachmentsQuery.current : undefined) ?? detail.attachments
 	);
+	/** 課題と新しい変更履歴（保存のあとは取り直した値） */
+	const core = $derived(
+		(fromQueries ? coreQuery.current : undefined) ?? {
+			issue: detail.issue,
+			changes: detail.changes,
+			changeTotal: detail.changeTotal
+		}
+	);
+	// 取り直した課題を覚える（戻ってきたときに保存前の詳細で上書きしない）。取り直した課題が詳細より新しく、
+	// 詳細の選択肢の一覧（開いたときのもの）にない担当者・カテゴリー・マイルストーン・カスタム属性を指していれば、詳細を取り直す
+	// （そのままだと欄が「未設定」などになり、次の保存でほかの人の変更を消してしまう）。取り直した詳細は同じだけ新しいので、
+	// 一覧にない ID が残っても取り直しは繰り返さない
+	$effect(() => {
+		const current = fromQueries ? coreQuery.current : undefined;
+		if (!current) return;
+		const d = detail;
+		untrack(() => {
+			rememberCore(latestCore, `${d.ref.key}-${d.ref.number}`, current, d);
+			if (
+				current.issue.updatedAt.getTime() > d.issue.updatedAt.getTime() &&
+				hasUnknownOptions(current.issue, d)
+			) {
+				void detailQuery.refresh();
+			}
+		});
+	});
 	// コメントの Markdown はサーバーの CPU 時間を使わないよう、ブラウザで HTML にする
 	let renderMarkdown = $state<RenderMarkdown>();
 	let rendererFailed = $state(false);
@@ -258,10 +302,10 @@
 	/** 親課題の候補を取った課題（親課題の欄にフォーカスしたとき） */
 	let parentOptionsFor = $state<string | null>(null);
 	/** 届いた新しいコメントと変更履歴 */
-	const windowActivity = $derived(mergeActivity(recentComments.items, detail.changes));
+	const windowActivity = $derived(mergeActivity(recentComments.items, core.changes));
 	/** 届いていないコメント・変更履歴がある（それより前は、開いたときに getAllActivity で取る） */
 	const windowPartial = $derived(
-		recentComments.total > recentComments.items.length || detail.changeTotal > detail.changes.length
+		recentComments.total > recentComments.items.length || core.changeTotal > core.changes.length
 	);
 	/** 通知などのリンク先（URL の #） */
 	const hashTarget = $derived(page.url.hash.slice(1));
@@ -281,14 +325,14 @@
 	);
 	const all = $derived(allQuery?.current);
 	const comments = $derived(all?.comments ?? recentComments.items);
-	// すべてを取った後に属性を保存して増えた変更履歴は、課題の詳細（新しいもの）にある。変更履歴は書き換わらないので足すだけでよい
+	// すべてを取った後に属性を保存して増えた変更履歴は、取り直した課題（新しいもの）にある。変更履歴は書き換わらないので足すだけでよい
 	const changes = $derived.by(() => {
-		if (!all) return detail.changes;
+		if (!all) return core.changes;
 		const ids = new Set(all.changes.map((h) => h.id));
-		return [...all.changes, ...detail.changes.filter((h) => !ids.has(h.id))];
+		return [...all.changes, ...core.changes.filter((h) => !ids.has(h.id))];
 	});
 	const commentTotal = $derived(all ? all.comments.length : recentComments.total);
-	const changeTotal = $derived(all ? changes.length : detail.changeTotal);
+	const changeTotal = $derived(all ? changes.length : core.changeTotal);
 	/** 出しているのが新しいものだけ（すべてがまだ届いていない） */
 	const partial = $derived(windowPartial && !all);
 	const loadingAll = $derived(allQuery !== undefined && !all);
@@ -331,7 +375,7 @@
 			failed();
 		}
 	}
-	const issue = $derived(detail.issue);
+	const issue = $derived(core.issue);
 	/** 属性フォームの各項目の、表示中の課題での値（入力の初期値と、変えたかどうかの比較に使う） */
 	const shown = $derived({
 		title: issue.title,
