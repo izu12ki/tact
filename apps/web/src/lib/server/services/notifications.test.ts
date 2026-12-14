@@ -22,6 +22,7 @@ import { bulkCreateIssues } from './issue-bulk';
 import { getIssueDetailRows } from './issue-detail';
 import { createIssue, updateIssue } from './issues';
 import {
+	keepsOlderPages,
 	listNotifications,
 	markAllRead,
 	markIssueRead,
@@ -327,9 +328,12 @@ describe('notifications service', () => {
 		const first = await listNotifications(as(guest));
 		expect(first.items).toHaveLength(25);
 		expect(first.hasMore).toBe(true);
-		const next = await listNotifications(as(guest), { before: first.items.at(-1)!.id });
+		// 続きの境目は、読んだ 25 件目の ID（出さなかった行があっても進む）
+		expect(first.nextBefore).toBe(first.items.at(-1)!.id);
+		const next = await listNotifications(as(guest), { before: first.nextBefore! });
 		expect(next.items).toHaveLength(5);
 		expect(next.hasMore).toBe(false);
+		expect(next.nextBefore).toBeNull();
 		const ids = [...first.items, ...next.items].map((n) => n.id);
 		expect(new Set(ids).size).toBe(30);
 		expect(ids).toEqual([...ids].sort().reverse());
@@ -347,6 +351,18 @@ describe('notifications service', () => {
 		expect(first.hasUnread).toBe(true);
 		await markAllRead(as(guest));
 		expect((await listNotifications(as(guest))).hasUnread).toBe(false);
+	});
+
+	it('すべて既読で取り直した 1 ページ目の境目が、読み込んだ続きのページの境目と同じときだけ、続きのページも取り直す', async () => {
+		await addAssigned(58);
+		const first = await listNotifications(as(guest));
+		const second = await listNotifications(as(guest), { before: first.nextBefore! });
+		const befores = [second.nextBefore!, first.nextBefore!];
+		expect(keepsOlderPages(first, befores)).toBe(true);
+		// 新しい通知が届くと 1 ページ目の境目がずれる。画面は新しい境目から取り直すので、古い境目のページは読まない
+		await addAssigned(1, { daysAgo: -1 });
+		expect(keepsOlderPages(await listNotifications(as(guest)), befores)).toBe(false);
+		expect(keepsOlderPages(first, [])).toBe(false);
 	});
 
 	it('ちょうど 25 件なら hasMore は false', async () => {
@@ -389,6 +405,51 @@ describe('notifications service', () => {
 			issueNumber: 1,
 			issueTitle: 'ログイン'
 		});
+	});
+
+	it('管理者は参加していないプロジェクトのまとめ通知も、キーと送り手の名前付きで見られる', async () => {
+		const [i] = await db.select({ projectId: issue.projectId }).from(issue);
+		await db.insert(notification).values({
+			id: uuidv7(),
+			userId: admin.id,
+			actorId: member.id,
+			projectId: i.projectId,
+			type: 'bulk_updated',
+			count: 3
+		});
+		const { items } = await listNotifications(as(admin));
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({
+			summary: '3 件の課題を更新しました',
+			actorName: '花子',
+			projectKey: 'ACME',
+			href: '/projects/ACME'
+		});
+	});
+
+	it('プロジェクトを抜けた送り手の名前も付ける', async () => {
+		await removeMember(as(admin), 'ACME', member.id);
+		const { items } = await listNotifications(as(guest));
+		expect(items.map((n) => n.actorName)).toEqual(['花子', '花子']);
+	});
+
+	it('プロジェクトにないステータスのキーは、既定の名前か「削除されたステータス」で出す', async () => {
+		await updateIssue(as(guest), 'ACME', 1, { status: 'done' });
+		await db
+			.update(notification)
+			.set({ fromStatus: 'gone' })
+			.where(and(eq(notification.userId, member.id), eq(notification.type, 'status_changed')));
+		const { items } = await listNotifications(as(member));
+		expect(items.map((n) => n.summary)).toContain('削除されたステータス → 完了');
+	});
+
+	it('管理者の担当者候補は、プロジェクトの一覧で絞らずにすべて読む（IN の一覧を作らない）', async () => {
+		const log = recordStatements(db);
+		await listNotifications(as(admin));
+		const texts = log.map((st) => (typeof st === 'string' ? st : st.sql));
+		const assignable = texts.filter((t) => /from "project_assignable"/.test(t));
+		expect(assignable).toHaveLength(1);
+		expect(assignable[0]).not.toMatch(/\bwhere\b/);
 	});
 
 	it('一覧の文は、送り手・プロジェクトを通知ごとに引かず、参加は IN の副問い合わせで 1 回だけ確かめる', async () => {

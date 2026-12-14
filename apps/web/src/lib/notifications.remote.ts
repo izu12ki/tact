@@ -2,6 +2,7 @@ import * as v from 'valibot';
 import { command, query, requested } from '$app/server';
 import { remoteContext, runCommand, runQuery } from '#lib/server/remote-helpers.ts';
 import {
+	keepsOlderPages,
 	listNotifications,
 	markAllRead,
 	markRead,
@@ -27,12 +28,31 @@ export const openNotification = command(v.object({ id: v.string() }), ({ id }) =
 
 /**
  * すべて既読にする。画面が読み込んだページ（.updates で渡した getNotifications）を、同じ応答で取り直す。
+ * 1 ページ目を先に読み、その境目が続きのページの境目と同じときだけ続きのページも読む（ずれたときは、画面が新しい
+ * 境目から読み直すので、古い境目のページを読まない。keepsOlderPages）。
  * 引数の検証（valibot）が非同期なので for await で回す
  */
 export const readAllNotifications = command(() =>
 	runCommand(async () => {
-		await markAllRead(remoteContext());
+		const ctx = remoteContext();
+		await markAllRead(ctx);
 		void getUnreadCount().refresh();
-		for await (const { query } of requested(getNotifications, 50)) void query.refresh();
+		const pages = [];
+		for await (const page of requested(getNotifications, 50)) pages.push(page);
+		const firstPage = pages.find((p) => p.arg.before === undefined);
+		const older = pages.filter((p) => p.arg.before !== undefined);
+		if (!firstPage) {
+			for (const p of older) void p.query.refresh();
+			return;
+		}
+		const first = await listNotifications(ctx);
+		firstPage.query.set(first);
+		if (
+			keepsOlderPages(
+				first,
+				older.map((p) => p.arg.before!)
+			)
+		)
+			for (const p of older) void p.query.refresh();
 	})
 );

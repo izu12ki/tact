@@ -161,6 +161,8 @@ export interface NotificationPage {
 	items: NotificationItem[];
 	/** items より古い通知がまだあるか（「さらに表示」を出す） */
 	hasMore: boolean;
+	/** 続きを読むときの before（読んだ 25 件目の ID）。続きがなければ null */
+	nextBefore: string | null;
 	/** 1 ページ目は、自分に見える未読の通知があるか（未読数の行。読み込んでいない分も含む）。続きのページは items に未読があるか */
 	hasUnread: boolean;
 }
@@ -232,10 +234,8 @@ export async function listNotifications(
 		)
 		.orderBy(desc(notification.id))
 		.limit(NOTIFICATION_PAGE_SIZE + 1);
-	const assignable = assignableOfProjects(
-		db,
-		admin ? db.select({ id: project.id }).from(project) : joined
-	);
+	// 管理者はすべてのプロジェクトの候補（行はプロジェクトごとに 1 行）。プロジェクトの一覧の IN で絞ると、その一覧の分も読む
+	const assignable = assignableOfProjects(db, admin ? undefined : joined);
 	const projects = listProjectsRead(ctx);
 	// 一覧より先に、保持期間より前の通知を消す（しばらく開かなかった人の一覧と未読数に出さない）
 	const prune =
@@ -270,11 +270,8 @@ export async function listNotifications(
 			types: [],
 			categories: [],
 			milestones: [],
-			// 自分の名前は候補になくても分かる（自分が送ったまとめ通知などで、名前のために往復を増やさない）
-			users: [
-				{ id: me, name: ctx.actor.name },
-				...mergeAssignable(assignableRows as { users: string }[])
-			]
+			// 送り手は自分以外（通知を作るときに送り手を受け取り手から外す。recipients.ts の planNotifications）
+			users: mergeAssignable(assignableRows as { users: string }[])
 		}
 	);
 	const projectOf = new Map(projects.rows(projectRows).map((p) => [p.id, p]));
@@ -308,7 +305,18 @@ export async function listNotifications(
 		? toUnreadCounts((unreadRows as { notifications: number; watching: number }[])[0])
 				.notifications > 0
 		: items.some((n) => !n.read);
-	return { items, hasMore: rows.length > NOTIFICATION_PAGE_SIZE, hasUnread };
+	const hasMore = rows.length > NOTIFICATION_PAGE_SIZE;
+	return { items, hasMore, nextBefore: hasMore ? page.at(-1)!.id : null, hasUnread };
+}
+
+/**
+ * すべて既読にした後に取り直した 1 ページ目（first）の境目が、画面が読み込んだ続きのページの境目（befores。いちばん新しい
+ * ものが 2 ページ目）と同じなら true。そのときだけ続きのページも同じ応答で取り直す。境目がずれたとき（新しい通知が
+ * 届いていた）は、画面が新しい境目から続きを読み直すので、古い境目のページを読むと D1 の読み取りが無駄になる
+ */
+export function keepsOlderPages(first: NotificationPage, befores: readonly string[]): boolean {
+	if (befores.length === 0 || first.nextBefore === null) return false;
+	return befores.reduce((a, b) => (a > b ? a : b)) === first.nextBefore;
 }
 
 // 未読数はどの画面でもサイドバーが引くので、組み立てを使い回す（db/cached-read.ts）
