@@ -1417,7 +1417,7 @@
 							以前の {hiddenCount} 件を表示
 						</button>
 					{/if}
-					{#each visibleActivity as e (e.id)}
+					{#each visibleActivity as e (`${e.kind}-${e.id}`)}
 						{#if e.kind === 'change'}
 							{@const h = e.h}
 							<article class="entry change" id={`change-${h.id}`}>

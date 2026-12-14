@@ -2068,3 +2068,55 @@ test('通知の続きのページは作り直さず、開いた通知は戻っ�
 		rows.filter({ hasText: '27 件の課題を更新しました' }).getByLabel('未読', { exact: true })
 	).toHaveCount(1);
 });
+
+// 別のタブが変更付きのコメントを消すと、変更が同じ ID の変更履歴に移る。古いコメントを持ったままの画面で属性を保存しても、一覧のキーが重複して画面が落ちない
+test('変更付きのコメントを別のタブが消した後で属性を保存しても、課題の画面は落ちない', async ({
+	page,
+	newPage,
+	problems
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'DUPK', '重複キー');
+	await createIssue(page, 'DUPK', '重複の確認');
+	await page.goto('/projects/DUPK/issues/1');
+	const bar = page.locator('form.new-comment');
+	const box = bar.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.click();
+	await bar.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await box.click();
+	await page.keyboard.type('一緒に送ったコメント');
+	await bar.getByRole('button', { name: '登録', exact: true }).click();
+	const entry = page
+		.locator('article.entry.comment:not(.pending)')
+		.filter({ hasText: '一緒に送ったコメント' });
+	await expect(entry).toHaveCount(1);
+
+	// 同じ課題を開いたもう 1 つのタブ（このタブはコメントを持ったまま）
+	const other = await newPage();
+	await login(other, ADMIN);
+	await other.goto('/projects/DUPK/issues/1');
+	const otherEntry = other
+		.locator('article.entry.comment')
+		.filter({ hasText: '一緒に送ったコメント' });
+	await expect(otherEntry).toHaveCount(1);
+	const errors: string[] = [];
+	other.on('pageerror', (e) => errors.push(e.message));
+	other.on('console', (m) => {
+		if (m.type() === 'error') errors.push(m.text());
+	});
+
+	// 最初のタブがコメントを消す（変更は同じ ID で変更履歴に移る）
+	await entry.getByRole('button', { name: 'コメントを削除' }).click();
+	await page.getByRole('button', { name: 'コメントを削除する' }).click();
+	await expect(entry).toHaveCount(0);
+
+	// もう 1 つのタブは右のカードで保存する（課題だけ読み直し、コメントの一覧は古いまま）
+	const attrs = other.locator('#issue-attributes-page');
+	await attrs.getByLabel('ステータス').selectOption({ label: 'レビュー' });
+	await attrs.getByRole('button', { name: '保存', exact: true }).click();
+	await expect(other.locator('article.entry.change').first()).toBeVisible();
+	await expect(other.getByRole('heading', { name: '重複の確認' })).toBeVisible();
+	expect(errors.filter((m) => m.includes('each_key_duplicate'))).toEqual([]);
+	problems.length = 0;
+});
