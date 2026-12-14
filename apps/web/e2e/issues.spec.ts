@@ -1499,7 +1499,7 @@ test('開いた後にほかの人が付けたマイルストーンは、別の�
 });
 
 // kit は使わなくなった query の値を少しの間（GC まで）持つ。保存した課題に戻ったとき、残っている保存前の詳細の値を
-// 出さない（詳細の取り直しを止めている間も、保存した値が出る）。詳細が GC で消えていれば、取り直しが届くまで画面は出ない
+// 出さない（詳細の取り直しを止めている間も、保存した値が出る）
 test('保存した課題に戻ると、詳細の取り直しを待たずに保存後の値が出る', async ({ page }) => {
 	await login(page, ADMIN);
 	await createProject(page, 'BACKS', '小石システム');
@@ -1518,10 +1518,8 @@ test('保存した課題に戻ると、詳細の取り直しを待たずに保�
 	await page.goBack();
 	await held.requested;
 	const status = page.getByLabel('ステータス');
-	// 詳細が残っていれば、取り直しを止めている間も保存した値が出る
-	if (await status.isVisible()) {
-		await expect(status.locator('option:checked')).toHaveText('進行中');
-	}
+	// 保存前の詳細は GC まで残っている。取り直しを止めている間も、保存した値が出る
+	await expect(status.locator('option:checked')).toHaveText('進行中');
 	await held.release();
 	await expect(status.locator('option:checked')).toHaveText('進行中');
 });
