@@ -15,6 +15,7 @@ import { dispatchWebhooks } from '../webhooks/dispatch';
 import { parse } from '../validation';
 import { linkAttachments } from './attachment-links';
 import { findCustomEmojiByName } from './custom-emojis';
+import { CommentBodySchema } from './issue-input';
 import { RECENT_ACTIVITY_LIMIT, assertNotDeleted, getIssue, issueStateQuery } from './issues';
 import {
 	byProjectId,
@@ -27,12 +28,7 @@ import { assertWritable, requireProject } from './projects';
 import { clearOwnWatchUnread } from './watch-unread';
 
 const BodyInput = v.object({
-	body: v.pipe(
-		v.string(),
-		v.trim(),
-		v.minLength(1, 'コメントを入力してください'),
-		v.maxLength(20_000, 'コメントは20,000文字以内で入力してください')
-	)
+	body: v.pipe(CommentBodySchema, v.minLength(1, 'コメントを入力してください'))
 });
 
 /** 課題を絞る条件（プロジェクトと番号）。プロジェクトは ID でもキーの副問い合わせでもよい */

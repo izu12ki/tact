@@ -233,12 +233,14 @@ function rawStatus(input: unknown): string | undefined {
 /**
  * 入力（検証前）から、1 件の起票・保存に関わる人の ID を取り出す（担当者候補を全員ではなく、この人たちだけ読む）。
  * 担当者は空でない文字列を重複なく MAX_ASSIGNEES 人まで（検証は重複と空文字を除いてから人数を確かめるので、
- * 検証を通る入力の担当者はすべて入る）。メンションは説明が上限の長さ以下のときだけ。形が違えば無視する（検証で弾く）
+ * 検証を通る入力の担当者はすべて入る）。メンションは説明と、コメント付きの保存のコメント（body）が
+ * 上限の長さ以下のときだけ（コメントは検証と同じく前後の空白を除いて数える）。形が違えば無視する（検証で弾く）
  */
 export function rawInvolvedIds(input: unknown): string[] {
-	const { assigneeIds, description } = (input ?? {}) as {
+	const { assigneeIds, description, body } = (input ?? {}) as {
 		assigneeIds?: unknown;
 		description?: unknown;
+		body?: unknown;
 	};
 	const assignees = Array.isArray(assigneeIds)
 		? [...new Set(assigneeIds.filter((id): id is string => typeof id === 'string' && id !== ''))]
@@ -247,7 +249,9 @@ export function rawInvolvedIds(input: unknown): string[] {
 		typeof description === 'string' && description.length <= MAX_DESCRIPTION
 			? extractMentionIds(description)
 			: [];
-	return [...new Set([...assignees.slice(0, MAX_ASSIGNEES), ...mentions])];
+	const commentMentions =
+		typeof body === 'string' && body.trim().length <= MAX_COMMENT ? extractMentionIds(body) : [];
+	return [...new Set([...assignees.slice(0, MAX_ASSIGNEES), ...mentions, ...commentMentions])];
 }
 
 /** 起票に関わる人のうち担当可能な人。ids は rawInvolvedIds の JSON */
@@ -510,6 +514,16 @@ const MAX_DESCRIPTION = 50_000;
 const DescriptionSchema = v.pipe(
 	v.string(),
 	v.maxLength(MAX_DESCRIPTION, '説明は50,000文字以内で入力してください')
+);
+const MAX_COMMENT = 20_000;
+/**
+ * コメントの本文（前後の空白を除く）。コメントの投稿・編集と、コメント付きの保存で共有する。
+ * 空を認めるかは使う側で決める
+ */
+export const CommentBodySchema = v.pipe(
+	v.string(),
+	v.trim(),
+	v.maxLength(MAX_COMMENT, 'コメントは20,000文字以内で入力してください')
 );
 export const StatusSchema = v.pipe(v.string(), v.minLength(1, 'ステータスを選択してください'));
 const ResolutionOrEmpty = v.union(
