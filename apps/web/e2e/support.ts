@@ -357,7 +357,13 @@ export async function dragBy(page: Page, target: Locator, dx: number) {
 }
 
 /** 課題の詳細を開くときに取りにいきうる query */
-const ISSUE_QUERIES = ['getAttachments', 'getComments', 'getCustomEmojis', 'getIssueDetail'];
+const ISSUE_QUERIES = [
+	'getAttachments',
+	'getComments',
+	'getCustomEmojis',
+	'getIssueCore',
+	'getIssueDetail'
+];
 
 /**
  * 課題の詳細を開く操作で取りにいく query が expected だけであること。コメント・変更履歴・添付は詳細と同じ応答で届き、

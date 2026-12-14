@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { getIssueCore } from './issue.remote';
-	import { hasUnknownOptions, newerCore } from './issue-core';
+	import { hasUnknownOptions, newerCore, rememberCore } from './issue-core';
 	type RenderMarkdown = typeof import('#lib/markdown/render.ts').renderMarkdown;
 	let rendererLoad: Promise<RenderMarkdown> | undefined;
 	/**
@@ -19,11 +19,10 @@
 
 	type IssueCore = NonNullable<ReturnType<typeof getIssueCore>['current']>;
 	/**
-	 * 課題ごとの、最後に見た getIssueCore の値（キーは「プロジェクトキー-番号」）。保存した課題に戻ったとき、kit に残っている
-	 * 保存前の詳細でこの値を上書きしない（newerCore）。effect で書き、値を入れる effect で読むだけの控えなので、
+	 * 課題ごとの、詳細より新しい getIssueCore の値（キーは「プロジェクトキー-番号」。rememberCore）。保存した課題に戻ったとき、
+	 * kit に残っている保存前の詳細でこの値を上書きしない（newerCore）。effect で書き、値を入れる effect で読むだけの控えなので、
 	 * 変更を通知しない Map にする（通知すると、書くたびに値を入れ直す）
 	 */
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity
 	const latestCore = new Map<string, IssueCore>();
 </script>
 
@@ -222,7 +221,7 @@
 		}
 	);
 	// 取り直した課題を覚える（戻ってきたときに保存前の詳細で上書きしない）。取り直した課題が詳細より新しく、
-	// 詳細の選択肢の一覧（開いたときのもの）にない担当者・カテゴリー・マイルストーンを指していれば、詳細を取り直す
+	// 詳細の選択肢の一覧（開いたときのもの）にない担当者・カテゴリー・マイルストーン・カスタム属性を指していれば、詳細を取り直す
 	// （そのままだと欄が「未設定」などになり、次の保存でほかの人の変更を消してしまう）。取り直した詳細は同じだけ新しいので、
 	// 一覧にない ID が残っても取り直しは繰り返さない
 	$effect(() => {
@@ -230,7 +229,7 @@
 		if (!current) return;
 		const d = detail;
 		untrack(() => {
-			latestCore.set(`${d.ref.key}-${d.ref.number}`, current);
+			rememberCore(latestCore, `${d.ref.key}-${d.ref.number}`, current, d);
 			if (
 				current.issue.updatedAt.getTime() > d.issue.updatedAt.getTime() &&
 				hasUnknownOptions(current.issue, d)

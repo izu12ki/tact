@@ -1454,7 +1454,7 @@ test('開いた後にほかの人が付けたマイルストーンは、別の�
 	page
 }) => {
 	await login(page, ADMIN);
-	await createProject(page, 'MSAFE', '若葉システム');
+	await createProject(page, 'MSAFE', '若草システム');
 	await createIssue(page, 'MSAFE', '請求書の金額がずれる');
 	// 1 つ目のタブで開いた時点では、マイルストーンはまだない
 	await page.goto('/projects/MSAFE/issues/1');
@@ -1477,8 +1477,18 @@ test('開いた後にほかの人が付けたマイルストーンは、別の�
 	await expect(page.getByLabel('マイルストーン').locator('option:checked')).toHaveText(
 		'v1.0（11/30 リリース）'
 	);
+	// 詳細が追いついた後の保存は、保存の 1 リクエストだけ（取り直す課題は保存の応答に入る。詳細は取り直さない）
+	const remote: string[] = [];
+	const onRequest = (r: { url(): string }) => {
+		const m = new URL(r.url()).pathname.match(/\/_app\/remote\/[^/]+\/(\w+)$/);
+		if (m) remote.push(m[1]);
+	};
+	page.on('request', onRequest);
 	await page.getByLabel('優先度').selectOption({ label: '低' });
 	await save();
+	await page.waitForTimeout(300);
+	page.off('request', onRequest);
+	expect(remote).toEqual(['saveIssue']);
 	await page.reload();
 	await expect(page.getByLabel('優先度').locator('option:checked')).toHaveText('低');
 	await expect(page.getByLabel('マイルストーン').locator('option:checked')).toHaveText(
@@ -1512,4 +1522,28 @@ test('保存した課題に戻ると、詳細の取り直しを待たずに保�
 	}
 	await held.release();
 	await expect(status.locator('option:checked')).toHaveText('進行中');
+});
+
+// 保存の後は課題と変更履歴だけを取り直す。本文を変えたときは添付の一覧も取り直す（本文で参照した添付が一覧に出る）
+test('本文に添付を足して保存すると、添付の一覧に出る', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'ATTSV', '青空システム');
+	await createIssue(page, 'ATTSV', '画面が崩れる');
+	await page.goto('/projects/ATTSV/issues/1');
+	const attachments = page.getByRole('region', { name: '添付ファイル' });
+	await expect(page.getByLabel('優先度')).toBeVisible();
+	await expect(attachments).toBeHidden();
+	const region = page.getByRole('region', { name: 'タイトル・本文の編集' });
+	await page.getByRole('button', { name: '編集', exact: true }).click();
+	const body = region.getByRole('textbox', { name: '本文' });
+	await expect(body).toHaveAttribute('contenteditable', 'true');
+	await body.click();
+	await region
+		.getByTestId('attach-input')
+		.setInputFiles({ name: 'layout.png', mimeType: 'image/png', buffer: PNG });
+	await expect(body.locator('img[alt="layout.png"]')).toBeVisible();
+	await region.getByRole('button', { name: '保存', exact: true }).click();
+	await expect(page.locator('.markdown img[alt="layout.png"]')).toBeVisible();
+	await expect(attachments).toContainText('添付ファイル数: 1');
+	await expect(attachments.getByRole('link', { name: 'layout.png' })).toBeVisible();
 });
