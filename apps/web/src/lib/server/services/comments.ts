@@ -283,12 +283,12 @@ export async function deleteComment(
 	key: string,
 	number: number,
 	commentId: string
-): Promise<void> {
+): Promise<boolean> {
 	const c = await findOwnedComment(ctx, key, number, commentId);
 	const remove = ctx.db.delete(comment).where(eq(comment.id, c.id));
 	if (!c.changes?.length) {
 		await remove;
-		return;
+		return false;
 	}
 	// 一緒に登録した属性の変更は残す。同じ ID・作成日時・作者で変更履歴に移す
 	await ctx.db.batch([
@@ -301,6 +301,7 @@ export async function deleteComment(
 		}),
 		remove
 	]);
+	return true;
 }
 
 const ReactionInput = v.object({ emoji: v.string() });

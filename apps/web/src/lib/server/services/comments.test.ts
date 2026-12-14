@@ -194,7 +194,7 @@ describe('comments', () => {
 			await addComment(as(guest), 'ACME', 1, { body: 'g' });
 			const [c] = await listComments(as(guest), 'ACME', 1);
 			await db.update(commentTable).set({ changes }).where(eq(commentTable.id, c.id));
-			await deleteComment(as(guest), 'ACME', 1, c.id);
+			expect(await deleteComment(as(guest), 'ACME', 1, c.id)).toBe(true);
 			expect(await listComments(as(guest), 'ACME', 1)).toHaveLength(0);
 			const rows = await listIssueChanges(as(guest), 'ACME', 1);
 			const moved = rows.find((r) => r.id === c.id);
@@ -206,7 +206,7 @@ describe('comments', () => {
 			await addComment(as(guest), 'ACME', 1, { body: 'g' });
 			const [c] = await listComments(as(guest), 'ACME', 1);
 			const before = await listIssueChanges(as(guest), 'ACME', 1);
-			await deleteComment(as(guest), 'ACME', 1, c.id);
+			expect(await deleteComment(as(guest), 'ACME', 1, c.id)).toBe(false);
 			expect(await listIssueChanges(as(guest), 'ACME', 1)).toHaveLength(before.length);
 		});
 
