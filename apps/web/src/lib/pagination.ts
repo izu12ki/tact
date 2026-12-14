@@ -1,6 +1,9 @@
 /** 課題一覧・自分の課題の 1 ページの件数。課題が多くても、1 回の表示にかかる CPU 時間が増え続けないようにする */
 export const ISSUE_PAGE_SIZE = 25;
 
+/** 通知の画面で 1 回に出す件数。続きは「さらに表示」で同じ件数ずつ読む */
+export const NOTIFICATION_PAGE_SIZE = 25;
+
 /** URL の ?page= を読む。1 以上の整数でなければ 1 */
 export function parsePage(params: URLSearchParams): number {
 	const raw = params.get('page');

@@ -74,6 +74,22 @@ export async function listProjects(ctx: AppContext): Promise<ProjectRow[]> {
 }
 
 /**
+ * listProjects と同じ文を、書き込みと同じ ctx.db.batch に入れるときに使う（readBatch には書き込みを入れられない）。
+ * rows で、その文の結果を listProjects と同じ形にする。通知の画面は、古い通知の削除と一覧を 1 往復で送る
+ */
+export function listProjectsRead(ctx: AppContext): {
+	query: ReturnType<typeof allProjects> | ReturnType<typeof joinedProjects>;
+	rows: (result: unknown) => ProjectRow[];
+} {
+	if (ctx.actor.role === 'admin')
+		return { query: allProjects(ctx.db, {}), rows: (result) => result as ProjectRow[] };
+	return {
+		query: joinedProjects(ctx.db, { actorId: ctx.actor.id }),
+		rows: (result) => (result as { project: ProjectRow }[]).map((r) => r.project)
+	};
+}
+
+/**
  * 見られるプロジェクトのキー。本文の課題キー（PROJ-12）をリンクにするときに使う。
  * 課題の詳細と同じ読み取りの batch に入るよう、呼び出し側は詳細の読み取りと同時に呼ぶ。
  * 画面の描画中なら、レイアウトが引いた一覧（listProjects）の結果を使い、DB には送らない（db/read-batch.ts）

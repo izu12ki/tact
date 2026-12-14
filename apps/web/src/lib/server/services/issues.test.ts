@@ -1579,7 +1579,7 @@ describe('issues', () => {
 			await createIssue(as(member), 'ACME', { title: 'A', assigneeIds: [guest.id] });
 			// 読み取り・書き込み・通知の書き込み・メールの宛先
 			expect(roundTrips(db) - before).toBe(4);
-			expect((await listNotifications(as(guest))).map((n) => n.type)).toEqual(['assigned']);
+			expect((await listNotifications(as(guest))).items.map((n) => n.type)).toEqual(['assigned']);
 			await Promise.all(base.pending);
 			expect(base.sent.map((m) => m.to)).toEqual([guest.email]);
 		});
@@ -1604,7 +1604,7 @@ describe('issues', () => {
 			// 読み取り・書き込み・通知の書き込み（ステータスの変更はメールで送らない）
 			expect(roundTrips(db) - before).toBe(3);
 			for (const a of [guest, guest2]) {
-				expect((await listNotifications(as(a))).map((n) => n.type)).toContain('status_changed');
+				expect((await listNotifications(as(a))).items.map((n) => n.type)).toContain('status_changed');
 			}
 			const { columns } = await listBoard(as(member), 'ACME');
 			expect(columns.in_progress.map((i) => i.number)).toEqual([1]);

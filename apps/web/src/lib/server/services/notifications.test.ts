@@ -5,13 +5,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mentionToken } from '#lib/mentions.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
-import { issue, notification, userUnread } from '../db/schema';
+import { issue, notification, user, userUnread } from '../db/schema';
 import { bulkNotificationId, notifyBulk } from '../notifications';
 import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
 	recordStatements,
+	roundTrips,
 	seedProject,
 	seedUser
 } from '../test-utils';
@@ -50,7 +51,7 @@ describe('notifications service', () => {
 	});
 
 	it('自分宛てを新しい順に、文面と遷移先付きで返す', async () => {
-		const list = await listNotifications(as(guest));
+		const { items: list } = await listNotifications(as(guest));
 		const [c] = await listComments(as(guest), 'ACME', 1);
 		expect(list.map((n) => [n.type, n.summary, n.href])).toEqual([
 			[
@@ -67,29 +68,31 @@ describe('notifications service', () => {
 			issueTitle: 'ログイン',
 			read: false
 		});
-		expect(await listNotifications(as(member))).toEqual([]);
+		expect((await listNotifications(as(member))).items).toEqual([]);
 	});
 
 	it('status_changed と commented と説明のメンションの文面', async () => {
 		await updateIssue(as(guest), 'ACME', 1, { status: 'done' });
 		await updateIssue(as(guest), 'ACME', 1, { description: mentionToken(member) });
-		const summaries = (await listNotifications(as(member))).map((n) => n.summary);
+		const summaries = (await listNotifications(as(member))).items.map((n) => n.summary);
 		expect(summaries).toEqual(['説明でメンションしました', '進行中 → 完了']);
 		await addComment(as(guest), 'ACME', 1, { body: 'a'.repeat(100) });
-		expect((await listNotifications(as(member)))[0].summary).toBe(
+		expect((await listNotifications(as(member))).items[0].summary).toBe(
 			`コメントしました: ${'a'.repeat(80)}…`
 		);
 	});
 
 	it('未読数と既読化', async () => {
 		expect(await unreadN(guest)).toBe(2);
-		const [first] = await listNotifications(as(guest));
+		const {
+			items: [first]
+		} = await listNotifications(as(guest));
 		expect(await markRead(as(guest), first.id)).toEqual({ href: first.href });
 		expect(await markRead(as(guest), first.id)).toEqual({ href: first.href }); // 2 回目も成功
 		expect(await unreadN(guest)).toBe(1);
 		await markAllRead(as(guest));
 		expect(await unreadN(guest)).toBe(0);
-		expect((await listNotifications(as(guest)))[0].read).toBe(true);
+		expect((await listNotifications(as(guest))).items[0].read).toBe(true);
 	});
 
 	it('閲覧者も担当・メンションで通知を受け取るが、既読にはならない（共用アカウントの未読を残す）', async () => {
@@ -99,7 +102,9 @@ describe('notifications service', () => {
 		await updateIssue(as(member), 'DEMO', 1, { assigneeIds: [viewer.id] });
 		await addComment(as(member), 'DEMO', 1, { body: `${mentionToken(viewer)} 見てください` });
 		expect(await unreadN(viewer)).toBe(2);
-		const [first] = await listNotifications(as(viewer));
+		const {
+			items: [first]
+		} = await listNotifications(as(viewer));
 		// 遷移先は返すが、既読にはしない
 		expect(await markRead(as(viewer), first.id)).toEqual({ href: first.href });
 		await markIssueRead(as(viewer), 'DEMO', 1);
@@ -198,7 +203,7 @@ describe('notifications service', () => {
 			},
 			one(1)
 		]);
-		const list = await listNotifications(as(guest));
+		const { items: list } = await listNotifications(as(guest));
 		expect(list.map((n) => n.createdAt.getTime())).toEqual(
 			[...list.map((n) => n.createdAt.getTime())].sort((a, b) => b - a)
 		);
@@ -245,7 +250,7 @@ describe('notifications service', () => {
 		});
 		for (let n = 0; n < olds.length; n += 10)
 			await db.insert(notification).values(olds.slice(n, n + 10));
-		const list = await listNotifications(as(guest));
+		const { items: list } = await listNotifications(as(guest));
 		expect(list.map((n) => n.id)).not.toEqual(expect.arrayContaining([olds[0].id]));
 		expect(list).toHaveLength(2);
 		const left = await db.select({ id: notification.id }).from(notification);
@@ -291,11 +296,122 @@ describe('notifications service', () => {
 
 	it('プロジェクトから外れた人には、古い通知も見せない', async () => {
 		await removeMember(as(admin), 'ACME', guest.id);
-		expect(await listNotifications(as(guest))).toEqual([]);
+		expect((await listNotifications(as(guest))).items).toEqual([]);
 		expect(await unreadN(guest)).toBe(0);
 		const [n] = await db.select().from(notification).where(eq(notification.userId, guest.id));
 		await expect(markRead(as(guest), n.id)).rejects.toMatchObject({ code: 'not_found' });
 	});
+	/** guest 宛ての assigned を n 件足す（既存の 2 件より古い。h 時間前から 1 分ずつ古く） */
+	async function addAssigned(n: number, opts: { daysAgo?: number } = {}) {
+		const [i] = await db.select({ id: issue.id }).from(issue);
+		const start = Date.now() - (opts.daysAgo ?? 0) * 86_400_000 - 3_600_000;
+		const rows = Array.from({ length: n }, (_, k) => {
+			const ms = start - k * 60_000;
+			return {
+				id: UUID.fromFieldsV7(ms, 0, 0, 0).toString(),
+				userId: guest.id,
+				actorId: member.id,
+				issueId: i.id,
+				type: 'assigned' as const,
+				createdAt: new Date(ms)
+			};
+		});
+		for (let k = 0; k < rows.length; k += 10)
+			await db.insert(notification).values(rows.slice(k, k + 10));
+		return rows;
+	}
+
+	it('25 件ずつ返し、26 件目があれば hasMore、before で続きを返す', async () => {
+		await addAssigned(28);
+		const first = await listNotifications(as(guest));
+		expect(first.items).toHaveLength(25);
+		expect(first.hasMore).toBe(true);
+		const next = await listNotifications(as(guest), { before: first.items.at(-1)!.id });
+		expect(next.items).toHaveLength(5);
+		expect(next.hasMore).toBe(false);
+		const ids = [...first.items, ...next.items].map((n) => n.id);
+		expect(new Set(ids).size).toBe(30);
+		expect(ids).toEqual([...ids].sort().reverse());
+	});
+
+	it('ちょうど 25 件なら hasMore は false', async () => {
+		await addAssigned(23);
+		const page = await listNotifications(as(guest));
+		expect(page.items).toHaveLength(25);
+		expect(page.hasMore).toBe(false);
+	});
+
+	it('続きのページでは古い通知を消さない（1 ページ目を開いたときだけ消す）', async () => {
+		const [old] = await addAssigned(1, { daysAgo: 31 });
+		const [latest] = (await listNotifications(as(guest), { before: 'ffffffff' })).items;
+		expect(latest).toBeDefined();
+		const left = async () =>
+			(await db.select({ id: notification.id }).from(notification)).map((r) => r.id);
+		expect(await left()).toContain(old.id);
+		await listNotifications(as(guest));
+		expect(await left()).not.toContain(old.id);
+	});
+
+	it('担当者の候補にいない送り手（無効にした人）の名前も付ける（D1 への往復が 1 回増える）', async () => {
+		let trips = roundTrips(db);
+		await listNotifications(as(guest));
+		expect(roundTrips(db) - trips).toBe(1);
+		await db.update(user).set({ disabledAt: new Date() }).where(eq(user.id, member.id));
+		trips = roundTrips(db);
+		const { items } = await listNotifications(as(guest));
+		expect(roundTrips(db) - trips).toBe(2);
+		expect(items.map((n) => n.actorName)).toEqual(['花子', '花子']);
+	});
+
+	it('管理者は参加していないプロジェクトの通知も、キーと送り手の名前付きで見られる', async () => {
+		await updateIssue(as(member), 'ACME', 1, { assigneeIds: [guest.id, admin.id] });
+		const { items } = await listNotifications(as(admin));
+		expect(items).toHaveLength(1);
+		expect(items[0]).toMatchObject({
+			type: 'assigned',
+			actorName: '花子',
+			projectKey: 'ACME',
+			issueNumber: 1,
+			issueTitle: 'ログイン'
+		});
+	});
+
+	it('一覧の文は、送り手・プロジェクトを通知ごとに引かず、参加は IN の副問い合わせで 1 回だけ確かめる', async () => {
+		const log = recordStatements(db);
+		await listNotifications(as(guest));
+		const texts = log.map((st) => (typeof st === 'string' ? st : st.sql));
+		const list = texts.filter((t) => /order by "notification"\."id" desc/.test(t));
+		expect(list).toHaveLength(1);
+		expect(list[0]).not.toMatch(/join "user"/);
+		expect(list[0]).not.toMatch(/join "project" /);
+		expect(list[0]).not.toMatch(/\bexists\b/);
+		expect(list[0].match(/"project_member"/g)).toHaveLength(2);
+	});
+
+	it('一覧の文は主キーの範囲を新しい順に読み、並べ替えの一時表を作らない', async () => {
+		const [i] = await addAssigned(1);
+		const log = recordStatements(db);
+		await listNotifications(as(guest));
+		await listNotifications(as(admin));
+		await listNotifications(as(guest), { before: i.id });
+		const client = (db as unknown as { $client: Client }).$client;
+		const lists = log.filter((st) =>
+			/order by "notification"\."id" desc/.test(typeof st === 'string' ? st : st.sql)
+		);
+		expect(lists).toHaveLength(3);
+		for (const [n, st] of lists.entries()) {
+			const { sql: text, args } = typeof st === 'string' ? { sql: st, args: [] } : st;
+			const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: args as InArgs });
+			const plan = r.rows.map((row) => String(row.detail)).join('\n');
+			expect(plan, text).toMatch(
+				n === 2
+					? /SEARCH notification USING PRIMARY KEY \(user_id=\? AND id<\?\)/
+					: /SEARCH notification USING PRIMARY KEY \(user_id=\?\)/
+			);
+			expect(plan, text).not.toContain('TEMP B-TREE');
+		}
+	});
+
 	describe('まとめ通知', () => {
 		beforeEach(async () => {
 			await bulkCreateIssues(
@@ -312,7 +428,9 @@ describe('notifications service', () => {
 		});
 
 		it('一覧では件数の要約と、自分で絞り込んだ課題一覧へのリンクを返す', async () => {
-			const [n] = await listNotifications(as(member));
+			const {
+				items: [n]
+			} = await listNotifications(as(member));
 			expect(n).toMatchObject({
 				type: 'bulk_assigned',
 				summary: '2 件の課題であなたを担当者に設定しました',
@@ -327,7 +445,9 @@ describe('notifications service', () => {
 		});
 
 		it('markRead でまとめ通知を既読にすると、href が課題一覧の URL', async () => {
-			const [n] = await listNotifications(as(member));
+			const {
+				items: [n]
+			} = await listNotifications(as(member));
 			expect(await markRead(as(member), n.id)).toEqual({
 				href: `/projects/ACME?assignee=${member.id}`
 			});
@@ -339,7 +459,9 @@ describe('notifications service', () => {
 				.update(notification)
 				.set({ type: 'bulk_mentioned', count: 4 })
 				.where(eq(notification.userId, member.id));
-			const [n] = await listNotifications(as(member));
+			const {
+				items: [n]
+			} = await listNotifications(as(member));
 			expect(n.summary).toBe('4 件の課題であなたをメンションしました');
 			expect(n.href).toBe('/projects/ACME');
 		});
@@ -349,7 +471,9 @@ describe('notifications service', () => {
 				.update(notification)
 				.set({ type: 'bulk_updated', count: 3 })
 				.where(eq(notification.userId, member.id));
-			const [n] = await listNotifications(as(member));
+			const {
+				items: [n]
+			} = await listNotifications(as(member));
 			expect(n.summary).toBe('3 件の課題を更新しました');
 			expect(n.href).toBe('/projects/ACME');
 		});
@@ -357,7 +481,7 @@ describe('notifications service', () => {
 		it('member は、自分が参加していないプロジェクトのまとめ通知を listNotifications で見られず、未読数にも数えない', async () => {
 			expect(await unreadN(member)).toBe(1);
 			await removeMember(as(admin), 'ACME', member.id);
-			expect(await listNotifications(as(member))).toEqual([]);
+			expect((await listNotifications(as(member))).items).toEqual([]);
 			expect(await unreadN(member)).toBe(0);
 			const [n] = await db.select().from(notification).where(eq(notification.userId, member.id));
 			await expect(markRead(as(member), n.id)).rejects.toMatchObject({ code: 'not_found' });

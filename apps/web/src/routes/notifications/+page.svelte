@@ -9,7 +9,7 @@
 		readAllNotifications
 	} from '#lib/notifications.remote.ts';
 
-	const items = $derived(await getNotifications());
+	const items = $derived((await getNotifications({})).items);
 	const hasUnread = $derived(items.some((n) => !n.read));
 	// 閲覧者（共用アカウント）の通知は既読にならないので、まとめて既読にするボタンを出さない
 	const canMarkRead = $derived(page.data.user?.role !== 'viewer');
@@ -25,7 +25,7 @@
 
 	async function readAll() {
 		try {
-			await readAllNotifications();
+			await readAllNotifications().updates(getNotifications({}));
 		} catch {
 			toast.error('既読にできませんでした');
 		}
