@@ -1,4 +1,15 @@
-import { and, desc, eq, exists, isNull, or, sql, type Placeholder, type SQL } from 'drizzle-orm';
+import {
+	and,
+	desc,
+	eq,
+	exists,
+	isNull,
+	lt,
+	or,
+	sql,
+	type Placeholder,
+	type SQL
+} from 'drizzle-orm';
 import { cachedRead } from '../db/cached-read';
 import { inList } from '../db/limits';
 import { alias } from 'drizzle-orm/sqlite-core';
@@ -13,7 +24,6 @@ import {
 	notification,
 	project,
 	projectMember,
-	user,
 	userUnread,
 	type NotificationType
 } from '../db/schema';
@@ -21,7 +31,11 @@ import { AppError } from '../errors';
 import { bulkPath } from '../notifications/channels';
 import { excerpt } from '../notifications/format';
 import { PRUNE_ON_OPEN, pruneUserNotifications } from '../notifications/retention';
+import { NOTIFICATION_PAGE_SIZE } from '#lib/pagination.ts';
+import { assignableOfProjects, mergeAssignable } from './assignable-cache';
+import { issueNamer } from './issue-names';
 import { getIssue } from './issues';
+import { listProjectsRead } from './projects';
 import { clearOwnWatchUnread } from './watch-unread';
 
 export interface NotificationItem {
@@ -40,7 +54,10 @@ export interface NotificationItem {
 	createdAt: Date;
 }
 
-/** 自分宛てで、今もアクセスできるプロジェクトの通知（課題ごとの通知は課題、まとめ通知はプロジェクトで判定） */
+/**
+ * 自分宛てで、今もアクセスできるプロジェクトの通知（課題ごとの通知は課題、まとめ通知はプロジェクトで判定）。
+ * 1 件だけ引く markRead が使う。一覧（listNotifications）は結合した課題で参加を確かめる
+ */
 function mine(ctx: AppContext): SQL {
 	return mineOf(ctx.db, ctx.actor.role === 'admin', ctx.actor.id);
 }
@@ -140,15 +157,47 @@ export function ownUnreadRows(db: DB, userId: string, cond?: SQL): SQL {
 	return sql`(${notification.userId}, ${notification.id}) in ${rows}`;
 }
 
+export interface NotificationPage {
+	items: NotificationItem[];
+	/** items より古い通知がまだあるか（「さらに表示」を出す） */
+	hasMore: boolean;
+	/** 続きを読むときの before（読んだ 25 件目の ID）。続きがなければ null */
+	nextBefore: string | null;
+	/** 1 ページ目は、自分に見える未読の通知があるか（未読数の行。読み込んでいない分も含む）。続きのページは items に未読があるか */
+	hasUnread: boolean;
+}
+
 /**
- * 自分宛ての通知を新しい順に返す。ID は時刻順なので、主キー (user_id, id) の順に読んで止まる。
- * 同じ往復で、自分の保持期間より前の通知を消す（通知が届かない人の古い通知も、開けば消える。notifications/retention.ts）
+ * 自分宛ての通知を新しい順に NOTIFICATION_PAGE_SIZE 件返す。before（前のページの最後の通知の ID）があれば、それより古いもの。
+ * ID は時刻順なので、主キー (user_id, id) の範囲を新しい順に読んで止まる（1 件多く読んで、続きがあるかを知る）。
+ *
+ * D1 の読み取りを抑えるため、通知ごとに読むのは通知・課題・コメント・ステータス名（変更の前後）だけにする。
+ * - 見てよいか（管理者以外）は、結合した課題のプロジェクト（まとめ通知は project_id）を、参加プロジェクトの一覧（IN の
+ *   副問い合わせ。1 回だけ読む）と照らし合わせる。通知ごとに課題と参加を引き直さない
+ * - 送った人の名前は、見られるプロジェクトの担当者候補（プロジェクトごとに 1 行）から付ける。候補にいない人（無効にした人・
+ *   抜けた人）から届いた通知があるときだけ、issueNamer がユーザーの表を読む（往復が 1 回増える）
+ * - プロジェクトのキーは、サイドバーと同じプロジェクトの一覧から付ける
+ *
+ * 1 ページ目（before なし）は、同じ往復で、一覧より先に自分の保持期間より前の通知を消す（通知が届かない人の古い通知も、
+ * 開けば消える。notifications/retention.ts）
  */
-export async function listNotifications(ctx: AppContext, limit = 50): Promise<NotificationItem[]> {
-	const list = ctx.db
+export async function listNotifications(
+	ctx: AppContext,
+	opts: { before?: string } = {}
+): Promise<NotificationPage> {
+	const { db } = ctx;
+	const me = ctx.actor.id;
+	const admin = ctx.actor.role === 'admin';
+	const joined = db
+		.select({ id: projectMember.projectId })
+		.from(projectMember)
+		.where(eq(projectMember.userId, me));
+	const list = db
 		.select({
 			id: notification.id,
 			type: notification.type,
+			actorId: notification.actorId,
+			projectId: notification.projectId,
 			commentId: notification.commentId,
 			fromStatus: notification.fromStatus,
 			toStatus: notification.toStatus,
@@ -157,17 +206,14 @@ export async function listNotifications(ctx: AppContext, limit = 50): Promise<No
 			toStatusName: sql<string | null>`${toStatus.name}`.as('to_status_name'),
 			readAt: notification.readAt,
 			createdAt: notification.createdAt,
-			actorName: sql<string>`${user.name}`.as('actor_name'),
-			projectKey: project.key,
+			issueProjectId: sql<string | null>`${issue.projectId}`.as('issue_project_id'),
 			issueNumber: issue.number,
 			issueTitle: issue.title,
 			count: notification.count,
 			commentBody: comment.body
 		})
 		.from(notification)
-		.innerJoin(user, eq(user.id, notification.actorId))
 		.leftJoin(issue, eq(issue.id, notification.issueId))
-		.innerJoin(project, projectJoin)
 		.leftJoin(comment, eq(comment.id, notification.commentId))
 		.leftJoin(
 			fromStatus,
@@ -177,32 +223,100 @@ export async function listNotifications(ctx: AppContext, limit = 50): Promise<No
 			toStatus,
 			and(eq(toStatus.projectId, issue.projectId), eq(toStatus.key, notification.toStatus))
 		)
-		.where(mine(ctx))
+		.where(
+			and(
+				eq(notification.userId, me),
+				admin
+					? undefined
+					: inList(sql`coalesce(${notification.projectId}, ${issue.projectId})`, joined),
+				opts.before === undefined ? undefined : lt(notification.id, opts.before)
+			)
+		)
 		.orderBy(desc(notification.id))
-		.limit(limit);
+		.limit(NOTIFICATION_PAGE_SIZE + 1);
+	// 管理者はすべてのプロジェクトの候補（行はプロジェクトごとに 1 行）。プロジェクトの一覧の IN で絞ると、その一覧の分も読む
+	const assignable = assignableOfProjects(db, admin ? undefined : joined);
+	const projects = listProjectsRead(ctx);
 	// 一覧より先に、保持期間より前の通知を消す（しばらく開かなかった人の一覧と未読数に出さない）
-	const prune = pruneUserNotifications(ctx.db, [ctx.actor.id], ctx.notificationRetentionDays, {
-		limit: PRUNE_ON_OPEN
+	const prune =
+		opts.before === undefined
+			? pruneUserNotifications(db, [me], ctx.notificationRetentionDays, { limit: PRUNE_ON_OPEN })
+			: null;
+	// 1 ページ目は未読数の行も読む（「すべて既読にする」を、読み込んでいない通知の未読でも押せるようにする。1 行）
+	const [rows, assignableRows, projectRows, unreadRows] = prune
+		? (
+				await db.batch([
+					prune,
+					list,
+					assignable,
+					projects.query,
+					unreadCountsRead(db, { actorId: me })
+				])
+			).slice(1)
+		: opts.before === undefined
+			? await db.batch([list, assignable, projects.query, unreadCountsRead(db, { actorId: me })])
+			: await db.batch([list, assignable, projects.query]);
+	const page = (rows as Awaited<typeof list>).slice(0, NOTIFICATION_PAGE_SIZE);
+	const actorRef = (actorId: string) => ({
+		typeId: null,
+		milestoneId: null,
+		assigneeIds: [actorId],
+		categoryIds: []
 	});
-	const rows = prune ? (await ctx.db.batch([prune, list]))[1] : await list;
-	return rows.map((r) => ({
-		id: r.id,
-		type: r.type,
-		summary: summaryOf(r),
-		actorName: r.actorName,
-		projectKey: r.projectKey,
-		issueNumber: r.issueNumber,
-		issueTitle: r.issueTitle,
-		count: r.count,
-		href: hrefOf(ctx, {
-			type: r.type,
-			key: r.projectKey,
-			number: r.issueNumber,
-			commentId: r.commentId
-		}),
-		read: r.readAt !== null,
-		createdAt: r.createdAt
-	}));
+	const names = await issueNamer(
+		db,
+		page.map((r) => actorRef(r.actorId)),
+		{
+			types: [],
+			categories: [],
+			milestones: [],
+			// 送り手は自分以外（通知を作るときに送り手を受け取り手から外す。recipients.ts の planNotifications）
+			users: mergeAssignable(assignableRows as { users: string }[])
+		}
+	);
+	const projectOf = new Map(projects.rows(projectRows).map((p) => [p.id, p]));
+	// 送った人・プロジェクトが見つからない行は出さない（前の inner join と同じ。外部キーがあるので本来は起きない）
+	const items = page.flatMap((r) => {
+		const [actorName] = names(actorRef(r.actorId)).assigneeNames;
+		const p = projectOf.get(r.projectId ?? r.issueProjectId ?? '');
+		if (actorName === undefined || !p) return [];
+		return [
+			{
+				id: r.id,
+				type: r.type,
+				summary: summaryOf(r),
+				actorName,
+				projectKey: p.key,
+				issueNumber: r.issueNumber,
+				issueTitle: r.issueTitle,
+				count: r.count,
+				href: hrefOf(ctx, {
+					type: r.type,
+					key: p.key,
+					number: r.issueNumber,
+					commentId: r.commentId
+				}),
+				read: r.readAt !== null,
+				createdAt: r.createdAt
+			}
+		];
+	});
+	const hasUnread = unreadRows
+		? toUnreadCounts((unreadRows as { notifications: number; watching: number }[])[0])
+				.notifications > 0
+		: items.some((n) => !n.read);
+	const hasMore = rows.length > NOTIFICATION_PAGE_SIZE;
+	return { items, hasMore, nextBefore: hasMore ? page.at(-1)!.id : null, hasUnread };
+}
+
+/**
+ * すべて既読にした後に取り直した 1 ページ目（first）の境目が、画面が読み込んだ続きのページの境目（befores。いちばん新しい
+ * ものが 2 ページ目）と同じなら true。そのときだけ続きのページも同じ応答で取り直す。境目がずれたとき（新しい通知が
+ * 届いていた）は、画面が新しい境目から続きを読み直すので、古い境目のページを読むと D1 の読み取りが無駄になる
+ */
+export function keepsOlderPages(first: NotificationPage, befores: readonly string[]): boolean {
+	if (befores.length === 0 || first.nextBefore === null) return false;
+	return befores.reduce((a, b) => (a > b ? a : b)) === first.nextBefore;
 }
 
 // 未読数はどの画面でもサイドバーが引くので、組み立てを使い回す（db/cached-read.ts）

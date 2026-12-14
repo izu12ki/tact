@@ -34,14 +34,12 @@ export function assignableCacheQuery(db: DB, of: ProjectCond) {
 export const assignableUsersRead = cachedByKey(assignableCacheQuery);
 
 /**
- * 複数のプロジェクトの候補の行（プロジェクトごとに 1 行）。readBatch に入れられる。
+ * 複数のプロジェクトの候補の行（プロジェクトごとに 1 行）。readBatch に入れられる。projectIds がなければすべてのプロジェクト。
  * 行がないプロジェクト（トリガーの漏れ）は返さない。その候補は名前を付ける側（issueNamer）がユーザーの表から引く
  */
-export function assignableOfProjects(db: DB, projectIds: SQLWrapper) {
-	return db
-		.select({ users: projectAssignable.users })
-		.from(projectAssignable)
-		.where(inList(projectAssignable.projectId, projectIds));
+export function assignableOfProjects(db: DB, projectIds?: SQLWrapper) {
+	const q = db.select({ users: projectAssignable.users }).from(projectAssignable);
+	return projectIds ? q.where(inList(projectAssignable.projectId, projectIds)) : q;
 }
 
 /** assignableOfProjects の行の候補をつなげる（同じ人は 1 回） */
