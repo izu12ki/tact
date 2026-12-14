@@ -1623,11 +1623,24 @@ test('通知は 25 件ずつ出し、「さらに表示」で続きを出す。�
 	expect((await summaries()).at(-1)).toBe('1');
 	await expect(page.getByRole('button', { name: 'さらに表示' })).toHaveCount(0);
 
-	// 新しい通知が届いた後に「すべて既読にする」と 1 ページ目の境目がずれるが、重複も抜けもなく、読み込んだ分も既読になる
-	await insert([{ count: 31, ms: Date.now() }]);
+	// 「すべて既読にする」は、読み込んだ続きのページも同じ応答で取り直して既読にする（取り直しの GET を送らない）
 	await page.getByRole('button', { name: 'すべて既読にする' }).click();
-	await expect(rows).toHaveCount(31);
 	await expect(page.getByLabel('未読', { exact: true })).toHaveCount(0);
-	expect(await summaries()).toEqual(Array.from({ length: 31 }, (_, k) => String(31 - k)));
+	await expect(rows).toHaveCount(30);
+	expect(listRequests).toHaveLength(1);
+	await expect(page.getByRole('button', { name: 'すべて既読にする' })).toBeDisabled();
+
+	// 新しい通知が届いた後に「すべて既読にする」と 1 ページ目の境目がずれるが、重複も抜けもなく、読み込んだ分も既読になる。
+	// 未読を作ってから開き直し、続きを読み込んだ後にもう 1 件届く
+	await insert([{ count: 31, ms: Date.now() - 1000 }]);
+	await page.reload();
+	await expect(rows).toHaveCount(25);
+	await page.getByRole('button', { name: 'さらに表示' }).click();
+	await expect(rows).toHaveCount(31);
+	await insert([{ count: 32, ms: Date.now() }]);
+	await page.getByRole('button', { name: 'すべて既読にする' }).click();
+	await expect(rows).toHaveCount(32);
+	await expect(page.getByLabel('未読', { exact: true })).toHaveCount(0);
+	expect(await summaries()).toEqual(Array.from({ length: 32 }, (_, k) => String(32 - k)));
 	await expect(page.getByRole('button', { name: 'すべて既読にする' })).toBeDisabled();
 });
