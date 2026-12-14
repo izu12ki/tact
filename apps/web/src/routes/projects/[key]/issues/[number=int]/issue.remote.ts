@@ -11,7 +11,6 @@ import { remoteContext, runCommand, runForm, runQuery } from '#lib/server/remote
 import type { ProjectRow } from '#lib/server/services/projects.ts';
 import { deleteAttachment, getAttachmentRows } from '#lib/server/services/attachments.ts';
 import {
-	addComment,
 	deleteComment,
 	editComment,
 	getRecentCommentRows,
@@ -25,7 +24,8 @@ import {
 import {
 	readDescriptionDiff,
 	listParentCandidates,
-	updateIssue
+	updateIssue,
+	updateIssueWithComment
 } from '#lib/server/services/issues.ts';
 import { markIssueRead } from '#lib/server/services/notifications.ts';
 import { visibleProjectKeys } from '#lib/server/services/projects.ts';
@@ -284,14 +284,42 @@ export const saveIssue = form(
 		})
 );
 
-export const postComment = form(
-	v.object({ ...IssueRefFields, body: v.string() }),
-	({ key, number, body }) =>
+/**
+ * 課題の詳細の下の欄の「登録」。コメントと一部の属性の変更を 1 回で送る（IssueView。変えた属性だけを送る）。
+ * 登録の後は、変わったものだけを取り直して同じ応答で返す: 属性を変えたら課題と変更履歴、コメントがあれば
+ * コメント・添付と、画面が開いていればすべてのコメントと変更履歴。どちらもなければ updateIssueWithComment が断るので、
+ * 何も取り直さない応答にはならない（1 つも取り直さないと、ブラウザは画面のすべての query を取り直す）
+ */
+export const postActivity = form(
+	v.object({
+		...IssueRefFields,
+		body: opt,
+		status: opt,
+		resolution: opt,
+		milestoneId: opt,
+		startDate: opt,
+		dueDate: opt,
+		// 文字列のまま送る（saveIssue と同じ。数のフィールドにすると空欄が undefined になり、消して保存できない）
+		estimatedHours: opt,
+		actualHours: opt,
+		assigneeIds: v.optional(v.array(v.string()))
+	}),
+	({ key, number, ...input }) =>
 		runForm(async () => {
-			await addComment(remoteContext(), key, number, { body });
-			void getComments({ key, number }).refresh();
-			void getAttachments({ key, number }).refresh();
-			await refreshRequestedActivity(key, number);
+			const { changed, commentId } = await updateIssueWithComment(
+				remoteContext(),
+				key,
+				number,
+				input
+			);
+			if (changed.length > 0) void getIssueCore({ key, number }).refresh();
+			if (commentId) {
+				void getComments({ key, number }).refresh();
+				// コメントで参照した添付は、登録でコメントに紐付く
+				void getAttachments({ key, number }).refresh();
+				await refreshRequestedActivity(key, number);
+			}
+			return { changed, commentId };
 		})
 );
 

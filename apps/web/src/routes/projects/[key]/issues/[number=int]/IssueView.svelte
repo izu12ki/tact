@@ -93,6 +93,7 @@
 		visibleCustomValues
 	} from '#lib/custom-fields.ts';
 	import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
+	import { BAR_FIELDS, EMPTY_BAR_MESSAGE, unchangedBarNames } from '#lib/comment-bar.ts';
 	import { quoteComment } from '#lib/comment-quote.ts';
 	import { toggleReactionIn } from '#lib/reactions.ts';
 	import { toast } from '#lib/toast.svelte.ts';
@@ -104,7 +105,7 @@
 		getDescriptionDiff,
 		getIssueDetail,
 		getParentCandidates,
-		postComment,
+		postActivity,
 		reactToComment,
 		readIssueNotifications,
 		removeAttachment,
@@ -116,6 +117,7 @@
 	import { getUnreadCount } from '#lib/notifications.remote.ts';
 	import { submitOnShortcut, submitShortcut } from '#lib/submit-shortcut.ts';
 	import { page } from '$app/state';
+	import CommentBarFields from './CommentBarFields.svelte';
 
 	interface Props {
 		projectKey: string;
@@ -150,7 +152,9 @@
 	// 変わっても表示が追いつかないため
 	let saves = $state(0);
 	const save = $derived(saveIssue.for(`${projectKey}-${number}-${saves}`));
-	const post = $derived(postComment.for(`${projectKey}-${number}`));
+	// 下の欄（コメントと属性の変更をまとめて登録する）。属性の欄の値は CommentBarFields が持つので、作り直さない
+	// （作り直すと、書きかけのコメントが消える）
+	const post = $derived(postActivity.for(`${projectKey}-${number}`));
 	const detailQuery = $derived(getIssueDetail(ref));
 	// 開いた課題に自分宛ての未読（通知・ウォッチ）があれば既読にする（サイドバーの未読数はコマンドが取り直す）。
 	// なければリクエストを送らず、詳細と一緒に届いた未読数でサイドバーを更新する。課題ごとに 1 回だけ決める。
@@ -550,16 +554,25 @@
 	});
 	let commentFormEl = $state<HTMLFormElement>();
 	let commentEditor = $state<MarkdownEditor>();
-	function onCommentInput() {
-		const body = commentFormEl?.querySelector('textarea')?.value ?? '';
-		commentWriter?.schedule({ body }, { body: '' }, { keep: unresolved(commentDraft) });
+	/** 送信中に本文を空にしている間（バックアップは成功するまで残す） */
+	let clearingBody = false;
+	function onCommentInput(e: Event) {
+		barError = null;
+		// 属性の欄の入力は、コメントのバックアップに関係しない
+		if (!(e.target instanceof HTMLTextAreaElement) || clearingBody) return;
+		// ⌘+Enter で登録してたたんだ後も、フォーカスは欄に残る。続けて打ったら広げる
+		if (commentFormEl?.contains(document.activeElement)) openBar();
+		commentWriter?.schedule(
+			{ body: e.target.value },
+			{ body: '' },
+			{ keep: unresolved(commentDraft) }
+		);
 	}
 	function restoreComment() {
 		const textarea = commentFormEl?.querySelector('textarea');
 		if (!commentDraft || !textarea) return;
 		// 送信に失敗したときに戻すのと同じく、input を出して remote form とエディタに伝える
-		textarea.value = commentDraft.draft.body;
-		textarea.dispatchEvent(new Event('input', { bubbles: true }));
+		setBarBody(textarea, commentDraft.draft.body);
 		commentDraft = null;
 		focusCommentEditor();
 	}
@@ -694,26 +707,102 @@
 	let pendingComments = $state<PendingComment[]>([]);
 	let nextPendingId = 0;
 
+	// 下の欄は、広げている課題でだけ開く（シートで別の課題に切り替えたらたたむ）。広げている間だけ属性の欄を描く
+	let barOpenFor = $state<string | null>(null);
+	const barOpen = $derived(barOpenFor === issueKey);
+	/** 欄の幅（広ければ属性をエディタの右に、狭ければ下に並べる） */
+	let barWidth = $state(0);
+	/** 送らずに止めたときに欄に出す文（コメントも属性の変更もないとき） */
+	let barError = $state<string | null>(null);
+	function openBar() {
+		if (barOpen) return;
+		barOpenFor = issueKey;
+		barError = null;
+	}
+	function closeBar() {
+		barOpenFor = null;
+		barError = null;
+	}
+	const barBodyName = $derived(post.fields.body.as('text').name);
+	const barNames = $derived(
+		Object.fromEntries(BAR_FIELDS.map((f) => [f, post.fields[f].as('text').name])) as Record<
+			(typeof BAR_FIELDS)[number],
+			string
+		>
+	);
+	const barAssigneeName = $derived(post.fields.assigneeIds.as('checkbox', 'x').name);
+	/** 下の欄も、今の値から変えた属性だけを送る（dropUnchanged と同じ理由） */
+	function dropUnchangedBar(e: FormDataEvent) {
+		const assignee = { name: barAssigneeName, current: issue.assigneeIds };
+		for (const name of unchangedBarNames(e.formData, barNames, shown, assignee)) {
+			e.formData.delete(name);
+		}
+	}
+	/**
+	 * 下の欄の登録で右の属性カードを作り直す前に、編集中のタイトル・本文の入力を編集の初期値に写す
+	 * （作り直したフォームの入力欄は、初期値から始まるため）
+	 */
+	function keepEditedTitleBody() {
+		if (editing && editStart) editStart = { ...editStart, ...editedValues() };
+	}
+
+	/** 下の欄の本文を書き換え、input を出して remote form とエディタに伝える */
+	function setBarBody(textarea: HTMLTextAreaElement, body: string) {
+		textarea.value = body;
+		textarea.dispatchEvent(new Event('input', { bubbles: true }));
+	}
+
 	const commentForm = $derived(
 		post.enhance(async ({ element, submit }) => {
 			const textarea = element.querySelector('textarea')!;
-			const body = textarea.value.trim();
-			const pending = { id: ++nextPendingId, body };
-			pendingComments.push(pending);
-			element.reset();
+			// 送る中身（onformdata が今の値と同じ属性を外した後のもの）
+			const data = new FormData(element);
+			const body = String(data.get(barBodyName) ?? '').trim();
+			const sendsAttributes = [...Object.values(barNames), barAssigneeName].some((n) =>
+				data.has(n)
+			);
+			if (!body && !sendsAttributes) {
+				barError = EMPTY_BAR_MESSAGE;
+				focusCommentEditor();
+				return;
+			}
+			barError = null;
+			const pending = body ? { id: ++nextPendingId, body } : null;
+			if (pending) {
+				// 送信中は本文を仮表示に移し、エディタは空にする。属性の欄はそのまま（失敗したら残す）
+				pendingComments.push(pending);
+				clearingBody = true;
+				try {
+					setBarBody(textarea, '');
+				} finally {
+					clearingBody = false;
+				}
+			}
 			let ok = false;
 			try {
-				ok = await submit().updates(...activityUpdates());
+				// コメントを送るときだけ、開いているすべてのコメント・変更履歴を同じ応答で取り直してもらう
+				// （属性だけならサーバーは取り直さない。取り直さないものを頼むと失敗扱いになる）
+				ok = await submit().updates(...(body ? activityUpdates() : []));
 			} catch {
 				failed();
 			} finally {
-				pendingComments = pendingComments.filter((c) => c.id !== pending.id);
+				if (pending) pendingComments = pendingComments.filter((c) => c.id !== pending.id);
 			}
-			if (ok) discardCommentBackup();
-			// 失敗して本文を戻したときは、戻すときの input で改めてバックアップされる
-			else if (!textarea.value) {
-				textarea.value = body;
-				textarea.dispatchEvent(new Event('input', { bubbles: true }));
+			if (!ok) {
+				// 失敗したら開いたまま入力を残す。本文は戻す（戻すときの input で改めてバックアップされる）
+				if (body && !textarea.value) setBarBody(textarea, body);
+				return;
+			}
+			if (body) discardCommentBackup();
+			element.reset();
+			closeBar();
+			if (sendsAttributes) {
+				// 右の属性カードを、今の保存と同じく作り直して新しい値を出す（編集中のタイトル・本文は残す）
+				keepEditedTitleBody();
+				pickedType = undefined;
+				saves++;
+				toast.success('保存しました');
+				onsaved?.();
 			}
 		})
 	);
@@ -1456,53 +1545,96 @@
 							</div>
 						</article>
 					{/each}
-					{#if activityLoaded && shownActivity.length === 0 && pendingComments.length === 0 && !perms.comment}
-						<!-- 「コメントのみ表示」で編集履歴だけの課題を見たとき -->
+					{#if activityLoaded && shownActivity.length === 0 && pendingComments.length === 0}
+						<!-- コメントのない課題、「コメントのみ表示」で編集履歴だけの課題を見たとき -->
 						<p class="activity-empty">コメントはありません</p>
-					{/if}
-					{#if perms.comment}
-						<form
-							{...commentForm}
-							class="new-comment"
-							bind:this={commentFormEl}
-							oninput={onCommentInput}
-							{@attach submitOnShortcut()}
-						>
-							<input {...post.fields.key.as('hidden', ref.key)} />
-							<input {...post.fields.number.as('hidden', ref.number)} />
-							<label class="label" for="new-comment">コメントを追加</label>
-							{#if commentDraft?.issue === issueKey}
-								<DraftBanner
-									savedAt={commentDraft.draft.savedAt}
-									onrestore={restoreComment}
-									ondiscard={() => {
-										discardCommentBackup();
-										focusCommentEditor();
-									}}
-								/>
-							{/if}
-							{#each post.fields.allIssues() ?? [] as i (i.message)}<FormAlert
-									message={i.message}
-								/>{/each}
-							<MarkdownEditor
-								bind:this={commentEditor}
-								id="new-comment"
-								{...post.fields.body.as('text')}
-								rows={3}
-								required
-								label="コメントを追加"
-								projectKey={ref.key}
-								{mentionCandidates}
-							/>
-							<div class="flex items-center justify-end gap-2">
-								<button type="submit" class="btn btn-primary" {...submitShortcut('コメントする')}>
-									コメントする
-								</button>
-							</div>
-						</form>
 					{/if}
 				</div>
 			</section>
+		{/if}
+
+		{#if perms.comment}
+			<!-- 下に固定したコメント欄。フォーカスが入ると広がり、コメントと属性の変更を 1 回の「登録」で送る -->
+			<form
+				{...commentForm}
+				class="new-comment"
+				class:open={barOpen}
+				class:wide={barWidth >= 840}
+				bind:clientWidth={barWidth}
+				aria-label="コメントと属性の変更"
+				bind:this={commentFormEl}
+				oninput={onCommentInput}
+				onformdata={dropUnchangedBar}
+				{@attach submitOnShortcut()}
+			>
+				<input {...post.fields.key.as('hidden', ref.key)} />
+				<input {...post.fields.number.as('hidden', ref.number)} />
+				{#if commentDraft?.issue === issueKey}
+					<DraftBanner
+						savedAt={commentDraft.draft.savedAt}
+						onrestore={restoreComment}
+						ondiscard={() => {
+							discardCommentBackup();
+							focusCommentEditor();
+						}}
+					/>
+				{/if}
+				{#each post.fields.allIssues() ?? [] as i (i.message)}<FormAlert
+						message={i.message}
+					/>{/each}
+				{#if barOpen && barError}<FormAlert message={barError} />{/if}
+				<div class="bar-main">
+					<!-- フォーカスがエディタに入ったら広げる。欄のほかのボタン（帯の「復元する」など）では広げない
+					     （押している間に欄の形が変わると、離した位置がずれてボタンが押されない） -->
+					<div class="min-w-0" onfocusin={openBar}>
+						<label class="sr-only" for="new-comment">コメントを追加</label>
+						<!-- たたんでも同じエディタのまま（1 行の高さにするだけ）。入力・キャレット・下書きはそのまま -->
+						<MarkdownEditor
+							bind:this={commentEditor}
+							id="new-comment"
+							{...post.fields.body.as('text')}
+							rows={4}
+							compact={!barOpen}
+							placeholder="コメント（@を入力してメンバーに通知）"
+							label="コメントを追加"
+							projectKey={ref.key}
+							{mentionCandidates}
+						/>
+					</div>
+					{#if barOpen}
+						<!-- 右・下どちらで保存しても作り直し、課題の今の値から始める -->
+						{#key `${issueKey}-${saves}`}
+							<CommentBarFields
+								form={post}
+								{shown}
+								assigneeIds={issue.assigneeIds}
+								{statuses}
+								assignees={detail.assignees}
+								milestones={detail.milestones}
+								perms={{
+									changeStatus: perms.changeStatus,
+									assign: perms.assign,
+									edit: perms.edit
+								}}
+								idPrefix={`bar-${variant}`}
+							/>
+						{/key}
+					{/if}
+				</div>
+				{#if barOpen}
+					<div class="flex items-center justify-end gap-2">
+						<button type="button" class="btn btn-outline" onclick={closeBar}>閉じる</button>
+						<button
+							type="submit"
+							class="btn btn-primary"
+							disabled={post.pending > 0}
+							{...submitShortcut('登録')}
+						>
+							登録
+						</button>
+					</div>
+				{/if}
+			</form>
 		{/if}
 	</div>
 
@@ -1765,17 +1897,10 @@
 		font-size: 0.8125rem;
 		color: var(--muted-foreground);
 	}
-	.new-comment {
-		display: grid;
-		gap: 8px;
-		padding: 18px 24px 20px;
-		background: var(--muted);
-	}
 	/* 狭い画面とシートでは左右の余白を詰める */
 	@media (max-width: 559px) {
 		.entry,
-		.activity-empty,
-		.new-comment {
+		.activity-empty {
 			padding-right: 16px;
 			padding-left: 16px;
 		}
@@ -1784,10 +1909,41 @@
 		}
 	}
 	.sheet .entry,
-	.sheet .activity-empty,
-	.sheet .new-comment {
+	.sheet .activity-empty {
 		padding-right: 16px;
 		padding-left: 16px;
+	}
+	/* 下に固定したコメント欄。左の列（シートでは .scroll）の末尾に置き、スクロールしても画面の下に残る。
+	   sticky なので、いちばん下までスクロールすれば元の位置（コメントの後）に戻り、最後のコメントを隠さない */
+	.new-comment {
+		position: sticky;
+		bottom: 0;
+		z-index: 5;
+		display: grid;
+		gap: 10px;
+		padding: 8px 10px;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-md);
+		background: var(--card);
+		box-shadow: 0 -4px 16px rgb(0 0 0 / 0.08);
+	}
+	/* 広げた欄は画面の高さを超えない（上のバーと余白を除いた高さで、中でスクロールする） */
+	.new-comment.open {
+		max-height: calc(100dvh - 64px);
+		overflow-y: auto;
+		padding: 14px 16px;
+	}
+	.sheet .new-comment.open {
+		max-height: calc(100dvh - 88px);
+	}
+	.bar-main {
+		display: grid;
+		gap: 12px;
+	}
+	/* 幅があれば、左にエディタ・右に属性。狭ければ属性をエディタの下に並べる */
+	.new-comment.wide .bar-main {
+		grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+		align-items: start;
 	}
 	.parent-link {
 		display: flex;
