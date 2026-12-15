@@ -603,15 +603,20 @@
 	const customFieldsName = $derived(save.fields.customFields.as('hidden', '').name);
 	/**
 	 * カスタム属性の欄は remote form が作った name ではないので、入力・フォーカスのイベントをフォームに伝えない
-	 * （伝えると remote form が name を解釈できず例外を出す）。値は dropUnchanged が送信のときに読む
+	 * （伝えると remote form が name を解釈できず例外 form_field_unbound を出す）。値は dropUnchanged が送信のときに読む。
+	 * remote form は input をフォームでバブリングのときに、focusout をフォームで捕捉（capture）のときに受ける
+	 * （kit 3.5.3 から）。input は欄から外へのバブリングを止め、focusout はフォームより先の document の捕捉で止める
 	 */
 	const isolateEvents: Attachment<HTMLElement> = (node) => {
 		const stop = (e: Event) => e.stopPropagation();
+		const stopFocusOut = (e: Event) => {
+			if (e.target instanceof Node && node.contains(e.target)) e.stopPropagation();
+		};
 		node.addEventListener('input', stop);
-		node.addEventListener('focusout', stop);
+		document.addEventListener('focusout', stopFocusOut, true);
 		return () => {
 			node.removeEventListener('input', stop);
-			node.removeEventListener('focusout', stop);
+			document.removeEventListener('focusout', stopFocusOut, true);
 		};
 	};
 	const issueHref = (n: number) => `/projects/${projectKey}/issues/${n}`;
