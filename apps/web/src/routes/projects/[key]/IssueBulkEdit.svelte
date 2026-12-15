@@ -36,7 +36,8 @@
 		projectKey: string;
 		statuses: StatusDef[];
 		issueTypes: Option[];
-		assignees: Option[];
+		/** image はアイコン写真の ID */
+		assignees: (Option & { image: string | null })[];
 		categories: Option[];
 		milestones: (Option & { completedAt: Date | null })[];
 		/** 書けた（すでに同じ値だった分も含む）課題の番号。送り終えるたびに呼ぶ */
@@ -264,7 +265,7 @@
 						<MultiSelect
 							id="bulk-assignees"
 							name="assigneeIds"
-							options={assignees.map((u) => ({ value: u.id, label: u.name }))}
+							options={assignees.map((u) => ({ value: u.id, label: u.name, avatar: u }))}
 							bind:selected={assigneeIds}
 							placeholder="担当者を選ぶ"
 							disabled={!editable}

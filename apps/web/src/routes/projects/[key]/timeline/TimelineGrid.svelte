@@ -1,5 +1,6 @@
 <script lang="ts" generics="T extends TimelineIssue & { title: string; canEdit: boolean }">
 	import { page } from '$app/state';
+	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import { DONE_STATUS, statusColor, statusName } from '#lib/labels.ts';
 	import {
 		applyDrag,
@@ -309,6 +310,11 @@
 										<span class="mono key">{projectKey}-{item.number}</span>
 										<span class="truncate">{item.title}</span>
 									</a>
+									{#if item.assignees.length > 0}
+										<span class="who" title={item.assignees.map((u) => u.name).join('、')}>
+											<AvatarStack users={item.assignees} max={2} size={18} />
+										</span>
+									{/if}
 								</div>
 								<div class="track">
 									{#if span?.kind === 'in'}
@@ -613,6 +619,12 @@
 			align-self: stretch;
 			min-width: 0;
 			color: inherit;
+		}
+
+		/* 担当者のアイコン（課題名の列の右端。名前はマウスを載せると出る） */
+		.who {
+			display: flex;
+			flex-shrink: 0;
 		}
 
 		.open:hover .truncate {

@@ -11,10 +11,16 @@ import { project, projectAssignable } from '../db/schema';
 import { cachedByKey, type ProjectCond } from './project-access';
 import { assignableUsersQuery } from './projects';
 
-export type AssignableUser = { id: string; name: string };
+/** romaji はふりがな（アルファベット）、image はアイコン写真の ID（db/schema.ts の user） */
+export type AssignableUser = {
+	id: string;
+	name: string;
+	romaji: string | null;
+	image: string | null;
+};
 
 /**
- * プロジェクトの候補の JSON（名前・ID の順）を 1 行で返す。readBatch に入れられる。
+ * プロジェクトの候補の JSON（名前・ID の順。AssignableUser の配列）を 1 行で返す。readBatch に入れられる。
  * 行がないとき（トリガーの漏れなど）だけ、同じ文の中で元の表から作る（coalesce は前の値があれば後ろを評価しない）
  */
 export function assignableCacheQuery(db: DB, of: ProjectCond) {
@@ -23,7 +29,7 @@ export function assignableCacheQuery(db: DB, of: ProjectCond) {
 		.select({
 			users: sql<string>`coalesce(
 				(select ${projectAssignable.users} from ${projectAssignable} where ${projectAssignable.projectId} = ${project.id}),
-				(select json_group_array(json_object('id', c.id, 'name', c.name) order by c.name, c.id) from ${live} c)
+				(select json_group_array(json_object('id', c.id, 'name', c.name, 'romaji', c.romaji, 'image', c.image) order by c.name, c.id) from ${live} c)
 			)`
 		})
 		.from(project)

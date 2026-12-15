@@ -9,6 +9,7 @@ import { addMember, assignableUsersQuery, createProject, removeMember } from '..
 import { changeUserRole, disableUser, enableUser } from '../services/users';
 import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
 import type { DB } from '.';
+import type { AssignableUser } from '../services/assignable-cache';
 import { project, projectAssignable, projectMember, user } from './schema';
 
 describe('project_assignable', () => {
@@ -24,12 +25,12 @@ describe('project_assignable', () => {
 			.from(projectAssignable)
 			.innerJoin(project, eq(project.id, projectAssignable.projectId))
 			.where(eq(project.key, key));
-		return row ? (JSON.parse(row.users) as { id: string; name: string }[]) : undefined;
+		return row ? (JSON.parse(row.users) as AssignableUser[]) : undefined;
 	}
 	/** 元の表から読んだ候補 */
 	async function live(key: string) {
 		const rows = await assignableUsersQuery(db, ofProject(db, key));
-		return rows.map(({ id, name }) => ({ id, name }));
+		return rows.map(({ id, name, romaji, image }) => ({ id, name, romaji, image }));
 	}
 	async function expectConsistent() {
 		for (const { key } of await db.select({ key: project.key }).from(project)) {
@@ -67,6 +68,31 @@ describe('project_assignable', () => {
 		await db.update(user).set({ name: 'zz' }).where(eq(user.id, m2.id));
 		expect(await namesOf('ACME')).toEqual(['admin', 'm1', 'zz']);
 		expect(await namesOf('BETA')).toEqual(['admin', 'm1']);
+		await expectConsistent();
+	});
+
+	it('ふりがなとアイコン写真も入り、変えると参加しているプロジェクトに及ぶ', async () => {
+		expect((await kept('ACME'))?.find((u) => u.id === m2.id)).toEqual({
+			id: m2.id,
+			name: 'm2',
+			romaji: null,
+			image: null
+		});
+		await db
+			.update(user)
+			.set({ nameRomaji: 'emu two', image: '0193a5b0-0000-7000-8000-000000000001' })
+			.where(eq(user.id, m2.id));
+		expect((await kept('ACME'))?.find((u) => u.id === m2.id)).toMatchObject({
+			romaji: 'emu two',
+			image: '0193a5b0-0000-7000-8000-000000000001'
+		});
+		expect((await kept('BETA'))?.some((u) => u.id === m2.id)).toBe(false);
+		await expectConsistent();
+		// 管理者のアイコン写真は、参加していないプロジェクトにも及ぶ
+		await db.update(user).set({ image: 'x' }).where(eq(user.id, admin.id));
+		for (const key of ['ACME', 'BETA']) {
+			expect((await kept(key))?.find((u) => u.id === admin.id)?.image).toBe('x');
+		}
 		await expectConsistent();
 	});
 
@@ -144,7 +170,12 @@ describe('project_assignable', () => {
 	it('名前に引用符・バックスラッシュ・絵文字があっても読める', async () => {
 		const odd = await seedUser(db, 'member', 'O"Brien \\ 😀');
 		await addMember(as(admin), 'ACME', odd.id);
-		expect(await kept('ACME')).toContainEqual({ id: odd.id, name: 'O"Brien \\ 😀' });
+		expect(await kept('ACME')).toContainEqual({
+			id: odd.id,
+			name: 'O"Brien \\ 😀',
+			romaji: null,
+			image: null
+		});
 		await expectConsistent();
 	});
 

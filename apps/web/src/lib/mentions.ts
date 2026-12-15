@@ -1,6 +1,12 @@
+import { romajiKey } from './avatar';
+
 export interface MentionCandidate {
 	id: string;
 	name: string;
+	/** ふりがな（アルファベット）。@ の後にこの文字を打っても候補に出す */
+	romaji?: string | null;
+	/** アイコン写真の ID */
+	image?: string | null;
 }
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
@@ -37,13 +43,24 @@ export function findMentionQuery(
 	return { start: caret - m[1].length - 1, query: m[1] };
 }
 
+/**
+ * @ の後に打った文字に合う候補。名前（大文字・小文字は区別しない）か、ふりがな（アルファベット）に含まれれば出す。
+ * ふりがなは空白・記号と大文字・小文字の違いを無視して比べる（「Yamada Taro」は @yamada・@taro・@yamadat で出る）。
+ * 打った文字に英数字がなければ（@ だけ・日本語）、ふりがなでは探さない
+ */
 export function filterCandidates(
 	cands: MentionCandidate[],
 	query: string,
 	limit = 8
 ): MentionCandidate[] {
 	const q = query.toLowerCase();
-	return cands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, limit);
+	const qa = romajiKey(query);
+	return cands
+		.filter(
+			(c) =>
+				c.name.toLowerCase().includes(q) || (!!qa && !!c.romaji && romajiKey(c.romaji).includes(qa))
+		)
+		.slice(0, limit);
 }
 
 /** メンションの候補の幅と高さの上限（layout.css の .mention-menu と同じ） */

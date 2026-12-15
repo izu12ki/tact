@@ -18,7 +18,7 @@
 		categories: { id: string; name: string }[];
 		milestones: { id: string; name: string; releaseDate: string | null; completedAt: unknown }[];
 		/** 担当者・登録者の候補（プロジェクトの参加者） */
-		people: { id: string; name: string }[];
+		people: { id: string; name: string; image: string | null }[];
 		/** 自分が候補にいるときの自分の ID（「自分」のボタンを出す） */
 		me: string | undefined;
 		sort: IssueSort;
@@ -83,7 +83,7 @@
 			label: `${milestoneLabel(m)}${m.completedAt ? '（完了）' : ''}`
 		}))
 	]);
-	const peopleOptions = $derived(people.map((u) => ({ value: u.id, label: u.name })));
+	const peopleOptions = $derived(people.map((u) => ({ value: u.id, label: u.name, avatar: u })));
 	const priorityOptions = PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }));
 
 	// 「自分」のボタンで足し外しする選択。絞り込み直すと（filters が変わると）URL の値に戻る

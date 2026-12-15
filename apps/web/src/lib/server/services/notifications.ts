@@ -282,7 +282,7 @@ export async function listNotifications(
 	const projectOf = new Map(projects.rows(projectRows).map((p) => [p.id, p]));
 	// 送った人・プロジェクトが見つからない行は出さない（前の inner join と同じ。外部キーがあるので本来は起きない）
 	const items = page.flatMap((r) => {
-		const [actorName] = names(actorRef(r.actorId)).assigneeNames;
+		const actorName = names(actorRef(r.actorId)).assignees[0]?.name;
 		const p = projectOf.get(r.projectId ?? r.issueProjectId ?? '');
 		if (actorName === undefined || !p) return [];
 		return [

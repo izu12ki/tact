@@ -88,6 +88,7 @@ const sessionUserRead = cachedRead(['token'], (db, p) =>
 			name: user.name,
 			email: user.email,
 			role: user.role,
+			image: user.image,
 			disabledAt: user.disabledAt,
 			expiresAt: session.expiresAt
 		})
@@ -141,7 +142,13 @@ export function createWriteSessionChecker(authCtx: AuthContext, db: DB): WriteSe
 			const [[row]] = await readBatch([sessionUserRead(db, { token })]);
 			if (!row || row.expiresAt.getTime() < Date.now()) return undefined;
 			if (row.disabledAt != null || !ROLES.has(row.role)) return undefined;
-			return { id: row.id, name: row.name, email: row.email, role: row.role as Role };
+			return {
+				id: row.id,
+				name: row.name,
+				email: row.email,
+				role: row.role as Role,
+				image: row.image
+			};
 		} catch {
 			return undefined;
 		}
@@ -208,13 +215,13 @@ async function readSessionData(
 	const sessionExpiresAt = new Date(session.expiresAt as string).getTime();
 	if (!Number.isFinite(sessionExpiresAt) || sessionExpiresAt < now) return undefined;
 
-	const { id, name, email, role, disabledAt } = user;
+	const { id, name, email, role, image, disabledAt } = user;
 	if (typeof id !== 'string' || typeof name !== 'string' || typeof email !== 'string')
 		return undefined;
 	if (typeof role !== 'string' || !ROLES.has(role)) return undefined;
 	// 無効化された人はセッションを消す処理が hooks にあるので任せる（Cookie に入ることはまずない）
 	if (disabledAt != null) return undefined;
-	return { id, name, email, role: role as Role };
+	return { id, name, email, role: role as Role, image: typeof image === 'string' ? image : null };
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {

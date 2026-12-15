@@ -70,7 +70,7 @@ describe('listMyIssues', () => {
 			status: 'todo',
 			statusName: '未着手'
 		});
-		expect(issues[2].assigneeNames).toEqual(['other', 'me']);
+		expect(issues[2].assignees.map((u) => u.name)).toEqual(['other', 'me']);
 	});
 
 	it('ステータスは完了だけ・すべてにも切り替えられる', async () => {
@@ -224,7 +224,7 @@ describe('listMyIssues', () => {
 		const before = roundTrips(db);
 		const { issues } = await listMyIssues(as(me), {});
 		expect(roundTrips(db) - before).toBe(2);
-		expect(issues[0].assigneeNames).toEqual(['other', 'me']);
+		expect(issues[0].assignees.map((u) => u.name)).toEqual(['other', 'me']);
 	});
 
 	it('登録した課題でも担当者の名前とプロジェクトの名前が付く（担当者の順を保つ）', async () => {
@@ -233,7 +233,10 @@ describe('listMyIssues', () => {
 		expect(issues[0]).toMatchObject({
 			projectKey: 'BETA',
 			projectName: 'Beta',
-			assigneeNames: ['other', 'me']
+			assignees: [
+				{ name: 'other', image: null },
+				{ name: 'me', image: null }
+			]
 		});
 	});
 
@@ -247,7 +250,10 @@ describe('listMyIssues', () => {
 			const { issues } = await listMyIssues(as(me), { status });
 			expect(issues[0]).toMatchObject({
 				projectName: 'Beta',
-				assigneeNames: ['other', 'me'],
+				assignees: [
+					{ name: 'other', image: null },
+					{ name: 'me', image: null }
+				],
 				statusName: '完了'
 			});
 		}

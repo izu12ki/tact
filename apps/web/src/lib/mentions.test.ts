@@ -70,6 +70,31 @@ describe('filterCandidates', () => {
 		expect(filterCandidates(cands, 'R3').map((c) => c.id)).toEqual(['3']);
 		expect(filterCandidates([{ id: 'x', name: '顧客 太郎' }], '太郎')).toHaveLength(1);
 	});
+
+	const people = [
+		{ id: 'y', name: '山田 太郎', romaji: 'Yamada Taro' },
+		{ id: 's', name: '佐藤 花子', romaji: "Sato O'Hana-ko" },
+		{ id: 'n', name: '鈴木', romaji: null }
+	];
+	const ids = (q: string) => filterCandidates(people, q).map((c) => c.id);
+
+	it('ふりがな（アルファベット）でも出す。空白・記号・大文字小文字・全角は無視する', () => {
+		expect(ids('yama')).toEqual(['y']);
+		expect(ids('taro')).toEqual(['y']);
+		expect(ids('yamadat')).toEqual(['y']);
+		expect(ids('TARO')).toEqual(['y']);
+		expect(ids('ｔａｒｏ')).toEqual(['y']);
+		expect(ids('ohana')).toEqual(['s']);
+		expect(ids("o'hana-k")).toEqual(['s']);
+	});
+
+	it('名前でも今までどおり出す。英数字のない入力（@ だけ・日本語）はふりがなで探さない', () => {
+		expect(ids('')).toEqual(['y', 's', 'n']);
+		expect(ids('鈴木')).toEqual(['n']);
+		expect(ids('太')).toEqual(['y']);
+		expect(ids('-')).toEqual([]);
+		expect(ids('zzz')).toEqual([]);
+	});
 });
 
 describe('mentionMenuPlacement', () => {

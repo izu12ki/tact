@@ -1,5 +1,6 @@
 // 課題の種別・マイルストーン・担当者・カテゴリーの ID に、名前を付ける（カンバン・課題一覧）。
 // 名前は課題ごとに引かず、同じ batch で読むプロジェクトの一覧から引く（課題ごとに引くと、1 件あたり数行〜十数行を読む）
+import type { UserChip } from '#lib/avatar.ts';
 import type { ColorName } from '#lib/labels.ts';
 import type { DB } from '../db';
 import { inList } from '../db/limits';
@@ -20,7 +21,8 @@ export type IssueNames = {
 	typeName: string | null;
 	typeColor: ColorName | null;
 	milestoneName: string | null;
-	assigneeNames: string[];
+	/** 担当者の名前とアイコン写真 */
+	assignees: UserChip[];
 	categoryNames: string[];
 };
 
@@ -50,22 +52,22 @@ export async function issueNamer(
 ): Promise<(row: IssueIdRefs) => IssueNames> {
 	const typeOf = new Map(known.types.map((t) => [t.id, t]));
 	const milestoneName = new Map(known.milestones.map((m) => [m.id, m.name]));
-	const userName = new Map(known.users.map((u) => [u.id, u.name]));
+	const userOf = new Map<string, UserChip>(
+		known.users.map((u) => [u.id, { name: u.name, image: u.image }])
+	);
 	const categories = known.categories.toSorted(
 		(a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1)
 	);
 	// カテゴリーの並びの順位。課題ごとにカテゴリーの一覧を見ると、カテゴリー数 × 課題数の CPU 時間がかかる
 	// （カテゴリーの数に上限はない）。課題の持つ ID だけを順位で並べる
 	const categoryRank = new Map(categories.map((c, i) => [c.id, i]));
-	const unknown = [...new Set(rows.flatMap((r) => r.assigneeIds))].filter(
-		(id) => !userName.has(id)
-	);
+	const unknown = [...new Set(rows.flatMap((r) => r.assigneeIds))].filter((id) => !userOf.has(id));
 	if (unknown.length > 0) {
 		const found = await db
-			.select({ id: user.id, name: user.name })
+			.select({ id: user.id, name: user.name, image: user.image })
 			.from(user)
 			.where(inList(user.id, unknown));
-		for (const u of found) userName.set(u.id, u.name);
+		for (const u of found) userOf.set(u.id, { name: u.name, image: u.image });
 	}
 	return (row) => {
 		const type = row.typeId ? typeOf.get(row.typeId) : undefined;
@@ -73,7 +75,7 @@ export async function issueNamer(
 			typeName: type?.name ?? null,
 			typeColor: type?.color ?? null,
 			milestoneName: (row.milestoneId ? milestoneName.get(row.milestoneId) : undefined) ?? null,
-			assigneeNames: row.assigneeIds.flatMap((id) => userName.get(id) ?? []),
+			assignees: row.assigneeIds.flatMap((id) => userOf.get(id) ?? []),
 			categoryNames: [...new Set(row.categoryIds)]
 				.flatMap((id) => categoryRank.get(id) ?? [])
 				.sort((a, b) => a - b)

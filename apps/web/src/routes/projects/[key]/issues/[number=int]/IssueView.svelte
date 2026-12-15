@@ -370,7 +370,9 @@
 		}
 	});
 	const mentionCandidates = $derived(
-		detail.assignees.filter((u) => !u.disabled).map(({ id, name }) => ({ id, name }))
+		detail.assignees
+			.filter((u) => !u.disabled)
+			.map(({ id, name, romaji, image }) => ({ id, name, romaji, image }))
 	);
 
 	async function deleteAttachment(attachmentId: string) {
@@ -1015,7 +1017,11 @@
 						name={assigneeName}
 						options={detail.assignees
 							.filter((u) => !u.disabled || issue.assigneeIds.includes(u.id))
-							.map((u) => ({ value: u.id, label: u.disabled ? `${u.name}（無効）` : u.name }))}
+							.map((u) => ({
+								value: u.id,
+								label: u.disabled ? `${u.name}（無効）` : u.name,
+								avatar: u
+							}))}
 						selected={[...issue.assigneeIds]}
 						placeholder="未割当"
 						disabled={!perms.assign}

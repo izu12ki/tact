@@ -102,7 +102,13 @@ function peopleQuery(db: DB, of: ProjectCond, number: number | Placeholder) {
 		.from(self)
 		.where(and(of(self.projectId), eq(self.number, number)));
 	return db
-		.select({ id: user.id, name: user.name, role: user.role })
+		.select({
+			id: user.id,
+			name: user.name,
+			romaji: user.nameRomaji,
+			image: user.image,
+			role: user.role
+		})
 		.from(user)
 		.where(
 			sql`${user.id} in (select j.value from ${issue} as ${assigned}, json_each(${assigned.assigneeIds}) as j

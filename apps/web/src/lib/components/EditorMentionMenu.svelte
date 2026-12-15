@@ -1,4 +1,5 @@
 <script lang="ts">
+	import UserAvatar from './UserAvatar.svelte';
 	import type { LexicalEditor } from 'lexical';
 	import { filterCandidates, mentionMenuPlacement, type MentionCandidate } from '#lib/mentions.ts';
 
@@ -91,7 +92,9 @@
 					pick(c);
 				}}
 			>
-				{c.name}
+				<UserAvatar name={c.name} image={c.image} />
+				<span class="truncate">{c.name}</span>
+				{#if c.romaji}<span class="romaji truncate">{c.romaji}</span>{/if}
 			</li>
 		{/each}
 	</ul>

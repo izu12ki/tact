@@ -6,6 +6,8 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import PasswordInput from '#lib/components/PasswordInput.svelte';
 	import PasswordSubmit from '#lib/components/PasswordSubmit.svelte';
+	import UserAvatar from '#lib/components/UserAvatar.svelte';
+	import { MAX_ROMAJI_LENGTH, shrinkAvatar } from '#lib/avatar.ts';
 	import { FONT_SIZES, fontSize } from '#lib/font-size.svelte.ts';
 	import { API_KEY_RESTRICTED_EXISTING_NOTE, API_KEY_RESTRICTED_NOTE } from '#lib/heavy-ops.ts';
 	import { formatDate, formatDateTime } from '#lib/labels.ts';
@@ -22,6 +24,38 @@
 	$effect(() => {
 		if (form?.nameSaved) toast.success('保存しました');
 	});
+	$effect(() => {
+		if (form?.avatarSaved) toast.success('アイコン写真を設定しました');
+	});
+	$effect(() => {
+		if (form?.avatarRemoved) toast.success('アイコン写真を外しました');
+	});
+
+	/** 選んだアイコン写真のプレビュー（object URL） */
+	let avatarPreview = $state<string | null>(null);
+	/** 選んだ写真を縮めている間は「設定」を押せない */
+	let shrinking = $state(false);
+
+	/** 選んだ写真を縮めて（avatar.ts の shrinkAvatar）、送るファイルを差し替える。縮められなければそのまま送る */
+	async function pickAvatar(e: Event & { currentTarget: HTMLInputElement }) {
+		const input = e.currentTarget;
+		const file = input.files?.[0];
+		if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+		avatarPreview = null;
+		if (!file) return;
+		shrinking = true;
+		try {
+			const small = await shrinkAvatar(file);
+			if (small && input.files?.[0] === file) {
+				const dt = new DataTransfer();
+				dt.items.add(small);
+				input.files = dt.files;
+			}
+			avatarPreview = URL.createObjectURL(input.files?.[0] ?? file);
+		} finally {
+			shrinking = false;
+		}
+	}
 	$effect(() => {
 		if (form?.passwordSaved)
 			toast.success('パスワードを変更しました。他の端末はログアウトされます');
@@ -71,7 +105,9 @@
 	{#if !data.canModifyAccount}
 		<div role="status" class="alert">
 			<Eye />
-			<div>このアカウントは閲覧専用のため、表示名・パスワード・通知の設定は変更できません。</div>
+			<div>
+				このアカウントは閲覧専用のため、表示名・アイコン写真・パスワード・通知の設定は変更できません。
+			</div>
 		</div>
 	{:else}
 		<form method="POST" action="?/updateName" use:enhance class="card">
@@ -90,8 +126,73 @@
 					value={data.user?.name}
 				/>
 			</div>
+			<div class="field">
+				<label class="label" for="account-romaji">ふりがな（アルファベット）</label>
+				<input
+					class="input"
+					id="account-romaji"
+					name="romaji"
+					maxlength={MAX_ROMAJI_LENGTH}
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					placeholder="yamada taro"
+					aria-describedby="account-romaji-hint"
+					value={data.romaji ?? ''}
+				/>
+				<p class="hint" id="account-romaji-hint">
+					半角の英字で入力します。コメントや本文の @ メンションで、この文字を打っても候補に出ます
+				</p>
+			</div>
 			<div><button type="submit" class="btn btn-primary">保存</button></div>
 		</form>
+
+		<div class="card">
+			<div class="card-head">
+				<h2 class="card-title">アイコン写真</h2>
+				<p class="card-desc">
+					PNG・JPEG・GIF・WebP（1MB
+					以下）。課題の担当者の欄や課題一覧・ボード・タイムライン、メンションの候補で、名前と一緒に表示します。設定しないときは名前の
+					1 文字目を表示します
+				</p>
+			</div>
+			<div class="flex flex-wrap items-end gap-4">
+				<UserAvatar name={data.user?.name ?? ''} image={data.image} src={avatarPreview} size={64} />
+				<form
+					method="POST"
+					action="?/setAvatar"
+					enctype="multipart/form-data"
+					class="flex flex-wrap items-end gap-2"
+					use:enhance={() =>
+						async ({ result, update }) => {
+							await update();
+							if (result.type === 'success') {
+								if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+								avatarPreview = null;
+							}
+						}}
+				>
+					<div class="field">
+						<label class="label" for="account-avatar">画像</label>
+						<input
+							class="input"
+							id="account-avatar"
+							name="image"
+							type="file"
+							accept="image/png,image/jpeg,image/gif,image/webp"
+							required
+							onchange={pickAvatar}
+						/>
+					</div>
+					<button type="submit" class="btn btn-primary" disabled={shrinking}>設定</button>
+				</form>
+				{#if data.image}
+					<form method="POST" action="?/removeAvatar" use:enhance>
+						<button type="submit" class="btn btn-outline">写真を外す</button>
+					</form>
+				{/if}
+			</div>
+		</div>
 	{/if}
 
 	<div class="card">

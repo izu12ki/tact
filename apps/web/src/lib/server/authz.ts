@@ -8,6 +8,8 @@ export interface Actor {
 	name: string;
 	email: string;
 	role: Role;
+	/** アイコン写真の ID（db/schema.ts の user.image）。サイドバーの自分のアイコンに使う。API キーの利用者などは持たない */
+	image?: string | null;
 }
 
 export type Action =

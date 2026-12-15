@@ -7,7 +7,8 @@ import {
 	emptyToNull,
 	formObject,
 	parse,
-	PasswordKeySchema
+	PasswordKeySchema,
+	RomajiSchema
 } from './validation';
 import { NO_PASSWORD_KEY } from '../password-key';
 
@@ -66,5 +67,24 @@ describe('validation', () => {
 		expect(emptyToNull(undefined)).toBeUndefined();
 		expect(emptyToNull('')).toBeNull();
 		expect(emptyToNull('x')).toBe('x');
+	});
+});
+
+describe('RomajiSchema', () => {
+	const romaji = (input: unknown) => parse(v.object({ romaji: RomajiSchema }), { romaji: input });
+
+	it('空・未指定は null。前後と連続の空白はまとめる', () => {
+		expect(romaji('')).toEqual({ romaji: null });
+		expect(romaji('   ')).toEqual({ romaji: null });
+		expect(parse(v.object({ romaji: RomajiSchema }), {})).toEqual({ romaji: null });
+		expect(romaji('  Yamada   Taro ')).toEqual({ romaji: 'Yamada Taro' });
+		expect(romaji("O'Brien-Smith Jr.")).toEqual({ romaji: "O'Brien-Smith Jr." });
+	});
+
+	it("半角の英数字と空白・記号（- . '）以外と、50 文字を超えるものは断る", () => {
+		for (const bad of ['やまだ', 'ｙａｍａｄａ', 'a_b', 'a@b', 'a'.repeat(51)]) {
+			expect(() => romaji(bad), bad).toThrow(AppError);
+		}
+		expect(romaji('a'.repeat(50))).toEqual({ romaji: 'a'.repeat(50) });
 	});
 });

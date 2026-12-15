@@ -23,7 +23,12 @@ describe('担当者の候補の読み取り', () => {
 	};
 	/** 元の表から読んだ候補 */
 	const live = async (key: string) =>
-		(await assignableUsersQuery(db, ofProject(db, key))).map(({ id, name }) => ({ id, name }));
+		(await assignableUsersQuery(db, ofProject(db, key))).map(({ id, name, romaji, image }) => ({
+			id,
+			name,
+			romaji,
+			image
+		}));
 
 	beforeEach(async () => {
 		db = await createTestDb();

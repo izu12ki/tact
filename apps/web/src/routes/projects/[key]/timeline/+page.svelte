@@ -16,6 +16,7 @@
 		type Scale
 	} from '#lib/timeline.ts';
 	import MeFilterButton from '#lib/components/MeFilterButton.svelte';
+	import PersonSelect from '#lib/components/PersonSelect.svelte';
 	import IssueSheet from '../IssueSheet.svelte';
 	import { getIssueCore } from '../issues/[number=int]/issue.remote';
 	import TimelineGrid from './TimelineGrid.svelte';
@@ -187,20 +188,19 @@
 				</div>
 			{/if}
 			<div class="field gap-1.5">
-				<label class="label text-[0.8125rem]" for="tl-assignee">担当者</label>
+				<span class="label text-[0.8125rem]" id="tl-assignee-label">担当者</span>
 				<div class="flex items-center gap-1.5">
-					<select
-						class="select w-40"
+					<PersonSelect
+						class="w-40"
 						id="tl-assignee"
-						value={view.filters.assignee}
-						onchange={(e) => setQuery({ assignee: e.currentTarget.value })}
-					>
-						<option value="">すべて</option>
-						<option value="none">未割当</option>
-						{#each timeline.assignees as u (u.id)}
-							<option value={u.id}>{u.name}</option>
-						{/each}
-					</select>
+						value={view.filters.assignee ?? ''}
+						options={[
+							{ value: '', label: 'すべて' },
+							{ value: 'none', label: '未割当' },
+							...timeline.assignees.map((u) => ({ value: u.id, label: u.name, avatar: u }))
+						]}
+						onchange={(assignee) => setQuery({ assignee })}
+					/>
 					{#if me}
 						<MeFilterButton
 							pressed={view.filters.assignee === me}

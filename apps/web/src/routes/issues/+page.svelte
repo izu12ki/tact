@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { CornerDownRight, Inbox } from '@lucide/svelte';
 	import { page } from '$app/state';
+	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import PriorityPill from '#lib/components/PriorityPill.svelte';
@@ -96,7 +97,7 @@
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.issues as i (`${i.projectKey}-${i.number}`)}
 					{@const base = `/projects/${i.projectKey}`}
-					{@const assignees = i.assigneeNames.join('、')}
+					{@const assignees = i.assignees.map((u) => u.name).join('、')}
 					<div role="row" class="issue-row">
 						<span role="cell" class="key">{i.projectKey}-{i.number}</span>
 						<span role="cell" class="main">
@@ -119,7 +120,9 @@
 						</span>
 						<span role="cell"><PriorityPill priority={i.priority} /></span>
 						<span role="cell" class={[assignees && 'who']} title={assignees || undefined}>
-							{assignees || '未割当'}
+							{#if assignees}<AvatarStack users={i.assignees} /><span class="truncate">
+									{assignees}
+								</span>{:else}未割当{/if}
 						</span>
 						<span role="cell" class={['date', isDueAlert(i.dueDate, i.status) && 'overdue']}>
 							{formatDue(i.dueDate)}

@@ -126,7 +126,13 @@ const app: Handle = async ({ event, resolve }) => {
 		}
 		user =
 			s && !s.user.disabledAt
-				? { id: s.user.id, name: s.user.name, email: s.user.email, role: s.user.role as Role }
+				? {
+						id: s.user.id,
+						name: s.user.name,
+						email: s.user.email,
+						role: s.user.role as Role,
+						image: s.user.image ?? null
+					}
 				: null;
 	}
 	event.locals.user = user;

@@ -540,7 +540,10 @@ describe('issues', () => {
 				typeColor: 'blue',
 				milestoneName: 'v1',
 				parentNumber: 1,
-				assigneeNames: [member.name, admin.name],
+				assignees: [
+					{ name: member.name, image: null },
+					{ name: admin.name, image: null }
+				],
 				categoryNames: ['C2', 'C1']
 			});
 			expect(columns.todo.find((c) => c.number === 1)).toMatchObject({
@@ -548,7 +551,7 @@ describe('issues', () => {
 				typeColor: null,
 				milestoneName: null,
 				parentNumber: null,
-				assigneeNames: [],
+				assignees: [],
 				categoryNames: []
 			});
 		});
@@ -568,13 +571,13 @@ describe('issues', () => {
 			let before = roundTrips(db);
 			let board = await listBoard(as(member), 'ACME');
 			expect(roundTrips(db) - before).toBe(1);
-			expect(board.columns.todo[0].assigneeNames).toEqual([guest.name, member.name]);
+			expect(board.columns.todo[0].assignees.map((u) => u.name)).toEqual([guest.name, member.name]);
 
 			await disableUser(as(admin), guest.id);
 			before = roundTrips(db);
 			board = await listBoard(as(member), 'ACME');
 			expect(roundTrips(db) - before).toBe(2);
-			expect(board.columns.todo[0].assigneeNames).toEqual([guest.name, member.name]);
+			expect(board.columns.todo[0].assignees.map((u) => u.name)).toEqual([guest.name, member.name]);
 		});
 
 		it('存在しない担当者 ID は除く', async () => {
@@ -584,7 +587,7 @@ describe('issues', () => {
 				.set({ assigneeIds: ['nope', member.id] })
 				.where(eq(issueTable.title, 'A'));
 			const { columns } = await listBoard(as(member), 'ACME');
-			expect(columns.todo[0].assigneeNames).toEqual([member.name]);
+			expect(columns.todo[0].assignees.map((u) => u.name)).toEqual([member.name]);
 		});
 
 		it('マイルストーンで絞ったカードは issue_milestone_idx から読む（列の課題をすべては読まない）', async () => {
@@ -1544,7 +1547,12 @@ describe('issues', () => {
 			expect(t.milestones).toEqual(await listMilestones(as(guest), 'ACME'));
 			expect(t.categories).toEqual(await listCategories(as(guest), 'ACME'));
 			expect(t.assignees).toEqual(
-				(await listAssignableUsers(db, p.id)).map(({ id, name }) => ({ id, name }))
+				(await listAssignableUsers(db, p.id)).map(({ id, name, romaji, image }) => ({
+					id,
+					name,
+					romaji,
+					image
+				}))
 			);
 			expect(t.scheduled.map((i) => i.title)).toEqual(['A']);
 		});
