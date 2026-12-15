@@ -832,6 +832,41 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	await expect(barA.getByRole('textbox', { name: 'コメントを追加' })).toHaveText('A の書きかけ');
 });
 
+// 幅のある画面の下のコメント欄。たたんだ欄でも広げた欄と同じ列に「属性の変更」を置き、広げてもエディタの幅を変えない。
+// 広げた欄のエディタは、右の属性の下端（予定時間・実績時間の欄の下）まで伸ばす
+test('広い画面の下のコメント欄は、広げてもエディタの幅が変わらず、下端が属性の欄と揃う', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'WIDE', '広い画面');
+	await createIssue(page, 'WIDE', '幅を測る');
+	await page.setViewportSize({ width: 1800, height: 1000 });
+	const bar = page.locator('form.new-comment');
+	const editor = bar.locator('.bar-editor');
+	await expect(bar).toHaveClass(/\bwide\b/);
+	const collapsed = (await editor.boundingBox())!;
+
+	await bar.getByRole('textbox', { name: 'コメントを追加' }).click();
+	const lastField = bar.getByLabel('実績時間');
+	await expect(lastField).toBeVisible();
+	const open = (await editor.boundingBox())!;
+	expect(open.x).toBeCloseTo(collapsed.x, 0);
+	expect(open.width).toBeCloseTo(collapsed.width, 0);
+	const bottomOf = async () => {
+		const b = (await lastField.boundingBox())!;
+		return b.y + b.height;
+	};
+	expect(open.y + open.height).toBeCloseTo(await bottomOf(), 0);
+
+	// Markdown ソースのままの編集でも、画面が低くて入力の上限が低いときも揃える
+	await bar.getByRole('button', { name: 'Markdown ソースのまま編集' }).click();
+	await expect(bar.locator('textarea')).toBeVisible();
+	await page.setViewportSize({ width: 1800, height: 600 });
+	const source = (await editor.boundingBox())!;
+	expect(source.y + source.height).toBeCloseTo(await bottomOf(), 0);
+	expect(source.width).toBeCloseTo(collapsed.width, 0);
+});
+
 // 下の欄でコメントと属性の変更を一緒に登録すると、コメントの項目 1 つに変更の一覧も出る
 test('コメントと属性の変更は 1 つの項目で出て、消すと変更だけが残る', async ({ page }) => {
 	await login(page, ADMIN);
