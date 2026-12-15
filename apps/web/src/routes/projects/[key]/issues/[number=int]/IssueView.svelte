@@ -1676,7 +1676,7 @@
 							/>
 						{/key}
 					{:else}
-						<!-- たたんだ欄では、広げたときに属性の欄が出る場所に置く。押すとエディタを押したときと同じく広がる -->
+						<!-- たたんだ欄では、エディタの右端に置く。押すとエディタを押したときと同じく広がる -->
 						<button type="button" class="bar-hint" onclick={openBarFromOutsideEditor}>
 							<SquarePen />属性の変更
 						</button>
@@ -2012,11 +2012,11 @@
 		display: grid;
 		gap: 12px;
 	}
-	/* たたんだ欄は、エディタの右に「属性の変更」を並べる（幅があれば、下の .wide の属性の列に置く） */
+	/* たたんだ欄は、幅によらずエディタを広く取り、右端に「属性の変更」を並べる */
 	.new-comment:not(.open) .bar-main {
 		grid-template-columns: minmax(0, 1fr) auto;
 	}
-	/* 左に区切りの線を引き、エディタと同じ高さで右の列を埋める（列のどこを押しても広がる） */
+	/* 左に区切りの線を引き、エディタと同じ高さにする */
 	.bar-hint {
 		display: flex;
 		align-items: center;
@@ -2039,8 +2039,8 @@
 		height: 16px;
 		flex-shrink: 0;
 	}
-	/* 幅があれば、左にエディタ・右に属性。狭ければ属性をエディタの下に並べる */
-	.new-comment.wide .bar-main {
+	/* 広げた欄は、幅があれば左にエディタ・右に属性。狭ければ属性をエディタの下に並べる */
+	.new-comment.wide.open .bar-main {
 		grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
 		align-items: start;
 	}
