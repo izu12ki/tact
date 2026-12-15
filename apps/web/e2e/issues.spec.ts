@@ -226,7 +226,11 @@ test('担当・ウォッチ・メンション → ゲストへの通知 → カ�
 	await admin.goto('/projects/NOTICE/issues/1');
 	// 読み込み（hydration）の前に入力すると、入力が消えて送られないことがある
 	await expect(admin.locator('.markdown').getByText('@顧客 太郎 確認お願いします')).toBeVisible();
-	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('開き直しの確認');
+	// エディタの読み込みが済むまでは同じ名前の textarea が出ていて、それに入力しようとすると、
+	// 読み込みで隠れた後もそれを待ち続けて落ちる（CI で起きた）。入れ替わってから入力する
+	const adminBox = admin.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(adminBox).toHaveAttribute('contenteditable', 'true');
+	await adminBox.fill('開き直しの確認');
 	await admin.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(admin.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
 	await page.getByRole('link', { name: 'ログインできない' }).click();
@@ -1400,7 +1404,10 @@ test('サイドバーの未読数は最初の画面のデータで届き、取�
 
 	// 別のユーザーが通知を増やす
 	await admin.goto('/projects/UNREAD/issues/1');
-	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('未読数の取り直しの確認');
+	// エディタの読み込みで textarea から入れ替わってから入力する（入れ替わる前の textarea を待ち続けないよう）
+	const adminBox = admin.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(adminBox).toHaveAttribute('contenteditable', 'true');
+	await adminBox.fill('未読数の取り直しの確認');
 	await admin.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(admin.locator('.markdown').getByText('未読数の取り直しの確認')).toBeVisible();
 
