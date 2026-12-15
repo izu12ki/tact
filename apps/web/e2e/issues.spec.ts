@@ -845,6 +845,14 @@ test('広い画面の下のコメント欄は、広げてもエディタの幅�
 	const editor = bar.locator('.bar-editor');
 	await expect(bar).toHaveClass(/\bwide\b/);
 	const collapsed = (await editor.boundingBox())!;
+	// 「属性の変更」は右の列の右端に寄せる（広げた欄の属性・「登録」の右端と揃う）
+	const hintRight = await bar.getByRole('button', { name: '属性の変更' }).evaluate((b) => {
+		const r = document.createRange();
+		r.selectNodeContents(b);
+		return r.getBoundingClientRect().right;
+	});
+	const main = (await bar.locator('.bar-main').boundingBox())!;
+	expect(hintRight).toBeCloseTo(main.x + main.width, 0);
 
 	await bar.getByRole('textbox', { name: 'コメントを追加' }).click();
 	const lastField = bar.getByLabel('実績時間');

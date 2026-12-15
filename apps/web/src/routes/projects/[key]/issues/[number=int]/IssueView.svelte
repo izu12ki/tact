@@ -2021,17 +2021,19 @@
 		display: grid;
 		gap: 12px;
 	}
-	/* たたんだ欄は、幅によらずエディタを広く取り、右端に「属性の変更」を並べる */
+	/* たたんだ欄は、エディタの右に「属性の変更」を並べる（幅のある欄は、下の .wide で広げた欄と同じ列にする） */
 	.new-comment:not(.open) .bar-main {
 		grid-template-columns: minmax(0, 1fr) auto;
 	}
-	/* 左に区切りの線を引き、エディタと同じ高さにする */
+	/* 左に区切りの線を引き、エディタと同じ高さにする。中身は右端に寄せる
+	   （幅のある欄では右の列いっぱいに広がるので、広げたときの属性・「登録」の右端と揃う） */
 	.bar-hint {
 		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 8px;
 		align-self: stretch;
-		padding: 0 8px 0 16px;
+		padding: 0 0 0 16px;
 		border: none;
 		border-left: 1px solid var(--border);
 		background: transparent;
