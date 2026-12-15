@@ -2158,14 +2158,25 @@ test('ふりがな（アルファベット）でメンションでき、アイ�
 	// 1. アカウントでふりがなを保存する（英字以外は断る）
 	await page.goto('/account');
 	const profile = page.locator('form', { has: page.getByLabel('ふりがな（アルファベット）') });
-	await page.getByLabel('ふりがな（アルファベット）').fill('しゃしん');
+	const nameInput = profile.getByLabel('名前', { exact: true });
+	const romajiInput = page.getByLabel('ふりがな（アルファベット）');
+	await romajiInput.fill('しゃしん');
 	await profile.getByRole('button', { name: '保存' }).click();
 	await expect(page.getByText('半角の英字で入力してください')).toBeVisible();
-	await page.getByLabel('ふりがな（アルファベット）').fill('  Shashin   Taro ');
+	await romajiInput.fill('  Shashin   Taro ');
 	await profile.getByRole('button', { name: '保存' }).click();
 	await expect(page.getByText('保存しました')).toBeVisible();
+	// 保存した後も、変えなかった名前の欄を空にしない（ふりがなは整えた値を出す）
+	await expect(nameInput).toHaveValue('写真 太郎');
+	await expect(romajiInput).toHaveValue('Shashin Taro');
+	// 何も変えずに保存しても、どちらの欄も空にしない
+	await expect(page.getByText('保存しました')).toBeHidden();
+	await profile.getByRole('button', { name: '保存' }).click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	await expect(nameInput).toHaveValue('写真 太郎');
+	await expect(romajiInput).toHaveValue('Shashin Taro');
 	await page.reload();
-	await expect(page.getByLabel('ふりがな（アルファベット）')).toHaveValue('Shashin Taro');
+	await expect(romajiInput).toHaveValue('Shashin Taro');
 
 	// 2. 写真がなければ名前の 1 文字目。写真を設定すると、縮めて送り、サイドバーにもすぐ出る
 	const sidebarAvatar = page.getByTestId('user-menu-trigger').locator('.avatar');

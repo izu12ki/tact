@@ -110,7 +110,16 @@
 			</div>
 		</div>
 	{:else}
-		<form method="POST" action="?/updateName" use:enhance class="card">
+		<!-- 保存の後に欄を空にしない。Svelte は読み込み後に欄の初期値（value 属性）を外すため、form.reset() で空になり、
+			変えなかった欄は読み直した値が前と同じなので書き戻されない -->
+		<form
+			method="POST"
+			action="?/updateName"
+			use:enhance={() =>
+				({ update }) =>
+					update({ reset: false })}
+			class="card"
+		>
 			<div class="card-head">
 				<h2 class="card-title">表示名</h2>
 				<p class="card-desc">課題やコメントに表示される名前です</p>
