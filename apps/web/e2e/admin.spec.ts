@@ -890,7 +890,7 @@ test('CSV 出力・API キーを使えるロールを設定で変え、課題一
 		'true'
 	);
 	await page.getByRole('textbox', { name: 'コメントを追加' }).fill('出力するコメント');
-	await page.getByRole('button', { name: 'コメントする' }).click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(page.locator('.markdown').getByText('出力するコメント')).toBeVisible();
 	const memberPage = await newPage();
 	await acceptInvite(
@@ -1025,6 +1025,7 @@ test('Slack 通知の設定と、閲覧者は見るだけで何も書き込め�
 	await viewerPage.goto('/projects/VIEWER/issues/1');
 	await expect(viewerPage.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
 	await expect(viewerPage.getByRole('textbox', { name: 'コメントを追加' })).toHaveCount(0);
+	await expect(viewerPage.locator('form.new-comment')).toHaveCount(0);
 	await expect(viewerPage.getByRole('link', { name: '子課題を追加' })).toHaveCount(0);
 	await expect(viewerPage.getByRole('link', { name: '新規課題' })).toHaveCount(0);
 	await expect(viewerPage.getByLabel('ステータス')).toBeDisabled();
@@ -1114,7 +1115,7 @@ test('管理者がゲストを無効化すると、開いたままの画面か�
 	await expect(row.getByRole('button', { name: '有効化' })).toBeVisible();
 	// ログイン状態のキャッシュ（Cookie）が残っていても、書き込みはログイン画面に戻される
 	await guestPage.getByRole('textbox', { name: 'コメントを追加' }).fill('無効化の後のコメント');
-	await guestPage.getByRole('button', { name: 'コメントする' }).click();
+	await guestPage.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(guestPage).toHaveURL(/\/login/);
 	await page.goto('/projects/DISABLE/issues/1');
 	await expect(page.getByRole('heading', { name: 'ログインできない' })).toBeVisible();
@@ -1425,7 +1426,7 @@ test('Webhook のテスト送信とコメントが、署名付きで受け口に
 		const commentBox = page.getByRole('textbox', { name: 'コメントを追加' });
 		await expect(commentBox).toHaveAttribute('contenteditable', 'true');
 		await commentBox.fill('届くかの確認');
-		await page.getByRole('button', { name: 'コメントする' }).click();
+		await page.getByRole('button', { name: '登録', exact: true }).click();
 		await expect(page.locator('.markdown').getByText('届くかの確認')).toBeVisible();
 		if (reachable)
 			await expect

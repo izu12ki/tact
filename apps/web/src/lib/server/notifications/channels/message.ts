@@ -88,6 +88,11 @@ export function toDirectMessage(src: DmSource, n: PlannedNotification): DirectMe
 			detail = excerpt(texts(src.events).get(n.commentId) ?? '', 200);
 			break;
 	}
+	// 1 回の保存でステータスも変わったとき（status_changed 以外の通知に前後が付く）
+	if (n.type !== 'status_changed' && n.fromStatus && n.toStatus) {
+		const line = `ステータス: ${statusName(src.statuses, n.fromStatus)} → ${statusName(src.statuses, n.toStatus)}`;
+		detail = detail ? `${detail}\n${line}` : line;
+	}
 	return {
 		type: n.type,
 		actor: { name: src.actorName },

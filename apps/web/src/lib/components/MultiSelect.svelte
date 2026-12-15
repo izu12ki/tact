@@ -9,6 +9,8 @@
 		placeholder?: string;
 		disabled?: boolean;
 		'aria-describedby'?: string;
+		/** 選択肢を開く向き。画面の下に固定した欄の中では上に開く（下に開くと画面の外に出る） */
+		placement?: 'below' | 'above';
 	}
 	let {
 		id,
@@ -17,7 +19,8 @@
 		selected = $bindable([]),
 		placeholder = '選択してください',
 		disabled = false,
-		'aria-describedby': describedBy
+		'aria-describedby': describedBy,
+		placement = 'below'
 	}: Props = $props();
 
 	let root: HTMLDetailsElement;
@@ -56,7 +59,12 @@
 			{summary || placeholder}
 		</span>
 	</summary>
-	<div class="menu" role="group" aria-labelledby={`${id}-label`}>
+	<div
+		class="menu"
+		class:above={placement === 'above'}
+		role="group"
+		aria-labelledby={`${id}-label`}
+	>
 		{#each options as o (o.value)}
 			<label class="option">
 				<input type="checkbox" {name} value={o.value} bind:group={selected} {disabled} />
@@ -104,6 +112,10 @@
 		border-radius: var(--radius-md);
 		background: var(--popover);
 		box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+	}
+	.menu.above {
+		top: auto;
+		bottom: calc(100% + 4px);
 	}
 	.option {
 		display: flex;

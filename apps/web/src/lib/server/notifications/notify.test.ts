@@ -526,6 +526,22 @@ describe('notify (email)', () => {
 		expect(mail.text).toContain('http://localhost:5173/account');
 	});
 
+	it('メールだけの受信者にも、担当の通知に付くステータスの前後を実際の名前で出す', async () => {
+		await createStatus(as(admin), 'ACME', { name: '検証待ち', color: 'teal' });
+		const added = (await listStatusesOf(db, input.project.id)).find((s) => s.name === '検証待ち')!;
+		await db.update(issue).set({ assigneeIds: [member.id] });
+		await notify(as(admin), {
+			...input,
+			events: [
+				{ kind: 'assignees_added', assigneeIds: [member.id] },
+				{ kind: 'status_changed', from: 'todo', to: added.key }
+			]
+		});
+		await Promise.all(base.pending);
+		const mail = base.sent.find((m) => m.to === member.email)!;
+		expect(mail.text).toContain('ステータス: 未着手 → 検証待ち');
+	});
+
 	it('コメントとステータスの変更だけではメールを送らない（アプリ内の通知は作る）', async () => {
 		await db
 			.insert(comment)

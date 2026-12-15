@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { command, form, query, requested } from '$app/server';
+import { hasBarAttributes } from '#lib/comment-bar.ts';
 import { attachmentUrl, isSafeImage } from '#lib/attachment-rules.ts';
 import { existingCustomValues } from '#lib/custom-fields.ts';
 import { can } from '#lib/server/authz.ts';
@@ -7,6 +8,7 @@ import { renderMarkdown } from '#lib/markdown/render.ts';
 import { getUnreadCount } from '#lib/notifications.remote.ts';
 import { AppError } from '#lib/server/errors.ts';
 import type { AppContext } from '#lib/server/context.ts';
+import type { IssuePatch } from '#lib/server/services/issue-input.ts';
 import { remoteContext, runCommand, runForm, runQuery } from '#lib/server/remote-helpers.ts';
 import type { ProjectRow } from '#lib/server/services/projects.ts';
 import { deleteAttachment, getAttachmentRows } from '#lib/server/services/attachments.ts';
@@ -25,7 +27,8 @@ import {
 import {
 	readDescriptionDiff,
 	listParentCandidates,
-	updateIssue
+	updateIssue,
+	updateIssueWithComment
 } from '#lib/server/services/issues.ts';
 import { markIssueRead } from '#lib/server/services/notifications.ts';
 import { visibleProjectKeys } from '#lib/server/services/projects.ts';
@@ -284,14 +287,44 @@ export const saveIssue = form(
 		})
 );
 
-export const postComment = form(
-	v.object({ ...IssueRefFields, body: v.string() }),
-	({ key, number, body }) =>
+/**
+ * 課題の詳細の下の欄の「登録」。コメントと一部の属性の変更を 1 回で送る（IssueView。変えた属性だけを送る）。
+ * 登録の後は、変わったものだけを取り直して同じ応答で返す: 属性を変えたら課題と変更履歴、コメントがあれば
+ * コメント・添付と、画面が開いていればすべてのコメントと変更履歴。どちらもなければ updateIssueWithComment が断るので、
+ * 何も取り直さない応答にはならない（1 つも取り直さないと、ブラウザは画面のすべての query を取り直す）
+ */
+export const postActivity = form(
+	v.object({
+		...IssueRefFields,
+		body: opt,
+		status: opt,
+		resolution: opt,
+		milestoneId: opt,
+		startDate: opt,
+		dueDate: opt,
+		// 文字列のまま送る（saveIssue と同じ。数のフィールドにすると空欄が undefined になり、消して保存できない）
+		estimatedHours: opt,
+		actualHours: opt,
+		assigneeIds: v.optional(v.array(v.string()))
+	}),
+	({ key, number, ...input }) =>
 		runForm(async () => {
-			await addComment(remoteContext(), key, number, { body });
-			void getComments({ key, number }).refresh();
-			void getAttachments({ key, number }).refresh();
-			await refreshRequestedActivity(key, number);
+			// 属性の項目がなく本文がある送信は、コメントの投稿（addComment）と同じ読み取りで済ませる
+			const { changed, commentId } =
+				!hasBarAttributes(input) && input.body?.trim()
+					? {
+							changed: [] as (keyof IssuePatch)[],
+							commentId: (await addComment(remoteContext(), key, number, { body: input.body })).id
+						}
+					: await updateIssueWithComment(remoteContext(), key, number, input);
+			if (changed.length > 0) void getIssueCore({ key, number }).refresh();
+			if (commentId) {
+				void getComments({ key, number }).refresh();
+				// コメントで参照した添付は、登録でコメントに紐付く
+				void getAttachments({ key, number }).refresh();
+				await refreshRequestedActivity(key, number);
+			}
+			return { changed, commentId };
 		})
 );
 
@@ -310,8 +343,10 @@ export const removeComment = command(
 	v.object({ ...IssueRefFields, commentId: v.string() }),
 	({ key, number, commentId }) =>
 		runCommand(async () => {
-			await deleteComment(remoteContext(), key, number, commentId);
+			const movedChanges = await deleteComment(remoteContext(), key, number, commentId);
 			void getComments({ key, number }).refresh();
+			// 一緒に登録した属性の変更は、コメントを消すと変更履歴の項目として残る
+			if (movedChanges) void getIssueCore({ key, number }).refresh();
 			await refreshRequestedActivity(key, number);
 		})
 );

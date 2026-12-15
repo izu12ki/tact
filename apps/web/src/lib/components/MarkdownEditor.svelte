@@ -27,6 +27,7 @@
 		projectKey,
 		mentionCandidates,
 		label,
+		compact = false,
 		...rest
 	}: HTMLTextareaAttributes & {
 		value?: string;
@@ -34,6 +35,11 @@
 		mentionCandidates?: MentionCandidate[];
 		/** 見たまま編集の領域の aria-label */
 		label: string;
+		/**
+		 * true の間は 1 行の高さにし、ツールバーは添付のボタンだけにする（課題の詳細の下のたたんだコメント欄）。
+		 * エディタは作り直さないので、切り替えても入力とキャレットはそのまま
+		 */
+		compact?: boolean;
 	} = $props();
 
 	const MODE_KEY = 'md-editor-mode';
@@ -368,7 +374,7 @@
 	const keepFocus = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<div class="editor" style:--rows={minRows}>
+<div class="editor" class:compact style:--rows={minRows}>
 	<textarea
 		bind:this={textarea}
 		bind:value
@@ -415,17 +421,17 @@
 		{/if}
 	</div>
 	<div class="toolbar" role="toolbar" aria-label="書式">
-		<span class="hint">
+		<span class="hint fmt">
 			Markdown が使えます{mentionCandidates ? '・@ でメンション' : ''}{projectKey
 				? '・ファイルは貼り付けかドロップでも添付できます'
 				: ''}
 		</span>
-		<span style="flex: 1"></span>
+		<span class="fmt" style="flex: 1"></span>
 		{#each tools as t (t.f)}
 			{@const on = rich && active.has(t.f)}
 			<button
 				type="button"
-				class="icon-btn"
+				class="icon-btn fmt"
 				class:active={on}
 				aria-label={t.label}
 				title={t.label}
@@ -441,7 +447,7 @@
 		{/if}
 		<button
 			type="button"
-			class="icon-btn md-toggle"
+			class="icon-btn md-toggle fmt"
 			class:active={mode === 'source'}
 			aria-label="Markdown ソースのまま編集"
 			title={uploading ? 'アップロードが終わるまで切り替えられません' : 'Markdown ソースのまま編集'}
@@ -483,8 +489,9 @@
 		background: transparent;
 		color: var(--foreground);
 		line-height: 1.7;
-		/* 高さは autosize で内容に合わせる。.editor-body と同じ上限を超えたらスクロールする */
-		max-height: 60vh;
+		/* 高さは autosize で内容に合わせる。.editor-body と同じ上限を超えたらスクロールする
+		   （上限は置く側が --editor-max-height で変えられる。画面の下に固定した欄では、欄が画面に収まる高さにする） */
+		max-height: var(--editor-max-height, 60vh);
 		overflow-y: auto;
 		resize: none;
 		outline: none;
@@ -506,7 +513,7 @@
 	.editor-body {
 		min-height: calc(var(--rows) * 1.7em + 20px);
 		/* 今の .textarea.autosize と同じ上限。超えたらスクロールする */
-		max-height: 60vh;
+		max-height: var(--editor-max-height, 60vh);
 		overflow-y: auto;
 		padding: 10px 12px;
 		line-height: 1.7;
@@ -565,5 +572,31 @@
 	}
 	.hint {
 		font-size: 0.75rem;
+	}
+	/* 1 行の欄: 入力の右に添付のボタンだけを並べる。書式のボタンなどは隠すだけ（作り直さない） */
+	.compact {
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: start;
+	}
+	.compact .editor-body {
+		min-height: calc(1.7em + 20px);
+	}
+	.compact .editor-body,
+	.compact textarea {
+		max-height: calc(1.7em + 20px);
+		overflow: hidden;
+	}
+	.compact .placeholder {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.compact .toolbar {
+		padding: 6px;
+		border-top: none;
+		background: transparent;
+	}
+	.compact .fmt {
+		display: none;
 	}
 </style>

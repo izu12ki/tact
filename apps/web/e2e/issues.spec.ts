@@ -88,22 +88,25 @@ test('担当・ウォッチ・メンション → ゲストへの通知 → カ�
 	const postedComments = page.locator('article.comment:not(.pending)');
 	await expect(mentionBox).toHaveAttribute('contenteditable', 'true');
 	const commentCount = await postedComments.count();
-	// 空のまま送ると、投稿せずにエディタで知らせる
-	await page.getByRole('button', { name: 'コメントする' }).click();
-	await expect(page.locator('form.new-comment').getByText('入力してください')).toBeVisible();
+	// 空のまま（属性も変えずに）送ると、投稿せずに欄で知らせる
+	await mentionBox.click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
+	const emptyMessage = page
+		.locator('form.new-comment')
+		.getByText('コメントを入力するか、属性を変更してください');
+	await expect(emptyMessage).toBeVisible();
 	await expect(mentionBox).toBeFocused();
-	await expect(mentionBox).toHaveAttribute('aria-invalid', 'true');
 	await page.keyboard.type('@顧客');
 	await page
 		.getByRole('listbox', { name: 'メンションする人' })
 		.getByRole('option', { name: '顧客 太郎' })
 		.click();
 	await page.keyboard.type('確認お願いします');
-	await expect(page.locator('form.new-comment').getByText('入力してください')).toBeHidden();
+	await expect(emptyMessage).toBeHidden();
 	await expect(commentSource).toHaveValue(
 		/^@\[顧客 太郎\]\(user:[0-9a-f-]{36}\) 確認お願いします$/
 	);
-	await page.getByRole('button', { name: 'コメントする' }).click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(page.locator('.markdown .mention', { hasText: '@顧客 太郎' })).toBeVisible();
 	// 空で送ったときは投稿されていない（増えたのはこの 1 件だけ）
 	await expect(postedComments).toHaveCount(commentCount + 1);
@@ -223,8 +226,12 @@ test('担当・ウォッチ・メンション → ゲストへの通知 → カ�
 	await admin.goto('/projects/NOTICE/issues/1');
 	// 読み込み（hydration）の前に入力すると、入力が消えて送られないことがある
 	await expect(admin.locator('.markdown').getByText('@顧客 太郎 確認お願いします')).toBeVisible();
-	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('開き直しの確認');
-	await admin.getByRole('button', { name: 'コメントする' }).click();
+	// エディタの読み込みが済むまでは同じ名前の textarea が出ていて、それに入力しようとすると、
+	// 読み込みで隠れた後もそれを待ち続けて落ちる（CI で起きた）。入れ替わってから入力する
+	const adminBox = admin.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(adminBox).toHaveAttribute('contenteditable', 'true');
+	await adminBox.fill('開き直しの確認');
+	await admin.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(admin.locator('.markdown').getByText('開き直しの確認')).toBeVisible();
 	await page.getByRole('link', { name: 'ログインできない' }).click();
 	await expect(page).toHaveURL(/\/projects\/NOTICE\/issues\/1$/);
@@ -337,6 +344,9 @@ test('ゲストがコメントし、他の人の課題をタイムラインと�
 		'contenteditable',
 		'true'
 	);
+	// たたんだ欄には書式のボタンがないので、広げてから切り替える
+	await expect(commentToggle).toBeHidden();
+	await newComment.getByRole('textbox', { name: 'コメントを追加' }).click();
 	await commentToggle.click();
 	await expect(commentToggle).toHaveAttribute('aria-pressed', 'true');
 	const commentBox = page.locator('#new-comment');
@@ -386,22 +396,26 @@ test('ゲストがコメントし、他の人の課題をタイムラインと�
 	await expect(commentBox).toHaveValue(/アップロード中: spec\.pdf/);
 	// 切り替えるとプレースホルダがエスケープされて結果を差し込めないので、終わるまで切り替えさせない
 	await expect(commentToggle).toBeDisabled();
-	await page.getByRole('button', { name: 'コメントする' }).click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(page.getByText('アップロードが終わってから送信してください')).toBeVisible();
 	await expect(commentBox).toHaveValue(/アップロード中: spec\.pdf/);
 	releaseUpload();
 	await expect(commentBox).toHaveValue(/\[spec\.pdf\]\(\/projects\/SHEET\/attachments\//);
 	await expect(commentToggle).toBeEnabled();
 	await page.unroute('**/projects/SHEET/attachments');
-	await page.getByRole('button', { name: 'コメントする' }).click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(page.locator('.markdown').getByText('確認しました')).toBeVisible();
 	// 本文の課題キーは、同じタブで開くその課題へのリンクになる
 	const issueRef = page.locator('.markdown').getByRole('link', { name: 'SHEET-2', exact: true });
 	await expect(issueRef).toHaveAttribute('href', '/projects/SHEET/issues/2');
 	await expect(issueRef).not.toHaveAttribute('target');
-	// モードは localStorage に残るので、後の手順のために見たまま編集へ戻す
+	// モードは localStorage に残るので、後の手順のために見たまま編集へ戻す（登録でたたんだ欄を広げてから）
+	await commentBox.click();
 	await commentToggle.click();
 	await expect(commentToggle).toHaveAttribute('aria-pressed', 'false');
+	// 広げた欄は下に固定され、上の添付ファイルの一覧に重なるのでたたむ
+	await newComment.getByRole('button', { name: '閉じる' }).click();
+	await expect(commentToggle).toBeHidden();
 	const attachmentList = page.getByRole('region', { name: '添付ファイル' });
 	await expect(attachmentList.getByRole('button', { name: 'spec.pdf', exact: true })).toBeVisible();
 
@@ -449,7 +463,7 @@ test('ゲストがコメントし、他の人の課題をタイムラインと�
 	const sheetComment = sheet.getByRole('textbox', { name: 'コメントを追加' });
 	await expect(sheetComment).toHaveAttribute('contenteditable', 'true');
 	await sheetComment.fill('シートからのコメント');
-	await sheet.getByRole('button', { name: 'コメントする' }).click();
+	await sheet.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(sheet.getByText('シートからのコメント')).toBeVisible();
 	// 見出しの横の「編集」でタイトル・本文の入力欄が出て、変えずに「キャンセル」すればそのまま閉じる
 	await sheet.getByRole('button', { name: '編集', exact: true }).click();
@@ -518,6 +532,370 @@ test('ゲストがコメントし、他の人の課題をタイムラインと�
 	await movedLarge;
 	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(7));
 	await page.evaluate(() => localStorage.removeItem('font-size'));
+});
+
+// 課題の詳細の下に固定したコメント欄。クリック（フォーカス）で広がり、コメントと一部の属性の変更を 1 回の「登録」
+// （1 リクエスト）で送る。右の属性カードはそのまま残る
+test('画面下のコメント欄で、コメントと属性の変更を 1 回で登録する', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'BAR', '笹システム');
+	// 画面がスクロールするよう、本文を長くする
+	await createIssue(page, 'BAR', '帳票が出ない', {
+		description: Array.from({ length: 60 }, (_, i) => `${i + 1} 行目`).join('\n\n')
+	});
+	await createIssue(page, 'BAR', '検索が遅い');
+	await createIssue(page, 'BAR', '通知が届かない');
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await page.goto('/projects/BAR/issues/1');
+	const bar = page.locator('form.new-comment');
+	const box = bar.getByRole('textbox', { name: 'コメントを追加' });
+	const barStatus = bar.getByLabel('ステータス');
+	const register = bar.getByRole('button', { name: '登録', exact: true });
+	const attrs = page.locator('#issue-attributes-page');
+	const cardStatus = attrs.getByLabel('ステータス').locator('option:checked');
+	const posted = (text: string) =>
+		page.locator('article.comment:not(.pending)').filter({ hasText: text });
+	const remote: string[] = [];
+	page.on('request', (r) => {
+		const m = new URL(r.url()).pathname.match(/\/_app\/remote\/[^/]+\/(\w+)$/);
+		if (m) remote.push(m[1]);
+	});
+
+	// 1. たたんだ欄は 1 行で、スクロールしても画面の下に見える。右の属性の列には重ならない
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await expect(bar.getByText('コメント（@を入力してメンバーに通知）')).toBeVisible();
+	await expect(barStatus).toHaveCount(0);
+	await expect(register).toHaveCount(0);
+	expect(
+		await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)
+	).toBeGreaterThan(1000);
+	await page.evaluate(() => window.scrollTo(0, 0));
+	await expect(bar).toBeInViewport({ ratio: 1 });
+	const barBox = (await bar.boundingBox())!;
+	const sideBox = (await page.locator('aside.side').boundingBox())!;
+	expect(barBox.x + barBox.width).toBeLessThanOrEqual(sideBox.x);
+	expect(barBox.height).toBeLessThan(120);
+
+	// 2. クリックで広がり（属性の欄と「登録」「閉じる」）、「閉じる」でたたむ
+	await box.click();
+	for (const label of ['ステータス', '担当者', 'マイルストーン', '完了理由', '開始日', '期限日'])
+		await expect(bar.getByText(label, { exact: true })).toBeVisible();
+	await expect(bar.getByLabel('予定時間')).toBeVisible();
+	await expect(bar.getByLabel('実績時間')).toBeVisible();
+	await expect(register).toBeVisible();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await expect(barStatus).toHaveCount(0);
+	await expect(register).toHaveCount(0);
+	// たたんでもフォーカスは欄の中に残り、欄は開き直さない
+	await expect(bar.locator(':focus')).toHaveCount(1);
+	await expect(barStatus).toHaveCount(0);
+	// たたんだ欄の「属性の変更」・余白を押しても、エディタを押したときと同じく広がってエディタに入力できる
+	const hint = bar.getByRole('button', { name: '属性の変更' });
+	await hint.click();
+	await expect(barStatus).toBeVisible();
+	await expect(box).toBeFocused();
+	await expect(hint).toHaveCount(0);
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await expect(hint).toBeVisible();
+	await bar.click({ position: { x: barBox.width / 2, y: 3 } });
+	await expect(barStatus).toBeVisible();
+	await expect(box).toBeFocused();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await expect(barStatus).toHaveCount(0);
+
+	// 3. どちらも空で「登録」すると、送らずに欄で知らせる
+	await box.click();
+	remote.length = 0;
+	await register.click();
+	await expect(bar.getByText('コメントを入力するか、属性を変更してください')).toBeVisible();
+	await expect(box).toBeFocused();
+	expect(remote).toEqual([]);
+
+	// 4. ステータスと担当者を変えてコメントを書き「登録」→ 送るのは 1 回だけ。右の属性カードにも出て、欄はたたまれて空になる
+	await barStatus.selectOption({ label: '進行中' });
+	await bar.locator('summary', { has: page.locator('#bar-page-assignee-value') }).click();
+	await bar.getByRole('checkbox', { name: '管理者', exact: true }).check();
+	await page.keyboard.press('Escape');
+	await box.click();
+	await page.keyboard.type('着手しました');
+	await expect(bar.getByText('コメントを入力するか、属性を変更してください')).toBeHidden();
+	remote.length = 0;
+	await register.click();
+	await expect(posted('着手しました')).toBeVisible();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	await expect(cardStatus).toHaveText('進行中');
+	await expect(attrs.locator('#issue-assignee-page-value')).toHaveText('管理者');
+	await expect(barStatus).toHaveCount(0);
+	await expect(box).toHaveText('');
+	await page.waitForTimeout(300);
+	expect(remote).toEqual(['postActivity']);
+	const [withChanges] = await d1Local(
+		`select body, changes from comment where issue_id = ${issueIdSql('BAR', 1)} order by created_at desc limit 1`
+	);
+	expect(withChanges.body).toBe('着手しました');
+	expect(String(withChanges.changes)).toContain('"field":"status"');
+
+	// 5. コメントだけ・ステータスだけでも登録できる
+	await box.click();
+	await page.keyboard.type('コメントだけ');
+	await register.click();
+	await expect(posted('コメントだけ')).toBeVisible();
+	await expect(barStatus).toHaveCount(0);
+	await box.click();
+	await barStatus.selectOption({ label: 'レビュー' });
+	await register.click();
+	await expect(cardStatus).toHaveText('レビュー');
+	await expect(barStatus).toHaveCount(0);
+
+	// 5b. ⌘+Enter で送っている間に打ち始めた次のコメントは消さず、欄も開いたまま
+	const held = await holdRequests(page, /\/postActivity$/);
+	await box.click();
+	await page.keyboard.type('送っている間に打つ前');
+	await box.press('ControlOrMeta+Enter');
+	await held.requested;
+	await page.keyboard.type('次のコメント');
+	await held.release();
+	await expect(posted('送っている間に打つ前')).toBeVisible();
+	await expect(box).toHaveText('次のコメント');
+	await expect(register).toBeVisible();
+	// ⌘+Enter で送ってたたんだ欄は、フォーカスが残ったままでも、クリックで広がる
+	await box.press('ControlOrMeta+Enter');
+	await expect(posted('次のコメント')).toBeVisible();
+	await expect(register).toHaveCount(0);
+	await expect(box).toBeFocused();
+	await box.click();
+	await expect(register).toBeVisible();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	// たたんだ欄の添付ボタンは、押して離したときに欄が広がっても押せる
+	const chooser = page.waitForEvent('filechooser');
+	await bar.getByRole('button', { name: 'ファイルを添付' }).click();
+	await chooser;
+	await expect(register).toBeVisible();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+
+	// 6. 開いたまま右の属性カードで保存した値を、下の欄が戻さない（欄の属性は今の値から始め直す）
+	await box.click();
+	await barStatus.selectOption({ label: '完了' });
+	await attrs.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await attrs.getByRole('button', { name: '保存', exact: true }).click();
+	await expect(barStatus.locator('option:checked')).toHaveText('進行中');
+	await box.click();
+	await page.keyboard.type('カードで保存した後のコメント');
+	await register.click();
+	await expect(posted('カードで保存した後のコメント')).toBeVisible();
+	await expect(cardStatus).toHaveText('進行中');
+	const [afterCard] = await d1Local(`select status from issue where id = ${issueIdSql('BAR', 1)}`);
+	expect(afterCard.status).toBe('in_progress');
+
+	// 7. タイトル・本文の編集中に下の欄で登録しても、編集中の文は残る。右の属性カードには新しい値が出る
+	await page.getByRole('button', { name: '編集', exact: true }).click();
+	const region = page.getByRole('region', { name: 'タイトル・本文の編集' });
+	const titleBox = region.getByRole('textbox', { name: 'タイトル' });
+	const bodyBox = region.getByRole('textbox', { name: '本文' });
+	await titleBox.fill('編集中のタイトル');
+	await expect(bodyBox).toHaveAttribute('contenteditable', 'true');
+	await bodyBox.click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type('編集中の本文');
+	await box.click();
+	await barStatus.selectOption({ label: '完了' });
+	await register.click();
+	await expect(cardStatus).toHaveText('完了');
+	await expect(barStatus).toHaveCount(0);
+	await expect(titleBox).toHaveValue('編集中のタイトル');
+	await expect(bodyBox).toContainText('編集中の本文');
+	// 編集はそのまま保存できる
+	await region.getByRole('button', { name: '保存', exact: true }).click();
+	await expect(page.locator('section.detail h1')).toHaveText('編集中のタイトル');
+	await expect(cardStatus).toHaveText('完了');
+
+	// 8. 失敗したら（通信が切れた）、欄は開いたままでコメントと選んだ属性が残る。もう一度押せば送れる
+	// （5xx の応答は E2E の見張りが問題として数えるので、通信を切る）
+	await page.route(/\/postActivity$/, (route) => route.abort('failed'), { times: 1 });
+	await box.click();
+	await page.keyboard.type('届かなかったコメント');
+	await barStatus.selectOption({ label: '進行中' });
+	await register.click();
+	await expect(
+		page.getByText('エラーが発生しました。時間をおいて再度お試しください')
+	).toBeVisible();
+	await expect(barStatus.locator('option:checked')).toHaveText('進行中');
+	await expect(box).toHaveText('届かなかったコメント');
+	await expect(page.locator('article.comment.pending')).toHaveCount(0);
+	await register.click();
+	await expect(posted('届かなかったコメント')).toBeVisible();
+	await expect(cardStatus).toHaveText('進行中');
+	// 送っている間に打ち足して失敗したら、送ったコメントをエディタに戻し、打ち足した分も残す
+	let cut!: () => void;
+	const cutting = new Promise<void>((r) => (cut = r));
+	const sending = page.waitForRequest(/\/postActivity$/);
+	await page.route(/\/postActivity$/, (route) => cutting.then(() => route.abort('failed')), {
+		times: 1
+	});
+	await box.click();
+	await page.keyboard.type('切れたコメント');
+	await box.press('ControlOrMeta+Enter');
+	await sending;
+	await page.keyboard.type('打ち足した分');
+	cut();
+	await expect(page.locator('article.comment.pending')).toHaveCount(0);
+	await expect(box).toContainText('切れたコメント');
+	await expect(box).toContainText('打ち足した分');
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await expect(box).toHaveText('');
+	await bar.getByRole('button', { name: '閉じる' }).click();
+
+	// 8b. 低い画面でも、広げた欄（長いコメント）は画面に収まり、担当者とメンションの候補は画面の中に出る。
+	// 属性をエディタの下に並べる幅（1280）と、右に並べる幅（1600）で確かめる
+	const mentionMenu = page.getByRole('listbox', { name: 'メンションする人' });
+	const mentionOption = mentionMenu.getByRole('option', { name: '管理者' });
+	/**
+	 * 長いコメントを打って @ の候補を出し、候補・欄・担当者の選択肢が画面に収まることを確かめる。
+	 * 候補はこのプロジェクトでは 1 人で短いので、下に入りきらない向きに出さないこと（上に出すこと）も確かめる
+	 */
+	const expectBarFits = async (form: typeof bar, editor: typeof box, assigneeId: string) => {
+		await editor.click();
+		for (let i = 1; i <= 12; i++) {
+			await page.keyboard.type(`${i} 行目`);
+			await page.keyboard.press('Enter');
+		}
+		await page.keyboard.type('@管理');
+		await expect(mentionOption).toBeInViewport({ ratio: 1 });
+		// 打っている行の下に候補の最大の高さ（260px）が入らなければ、行の上に出す
+		const line = (await editor.getByText('@管理').boundingBox())!;
+		const menu = (await mentionMenu.boundingBox())!;
+		if (700 - (line.y + line.height) < 268) {
+			expect(menu.y + menu.height).toBeLessThanOrEqual(line.y + 1);
+		} else {
+			expect(menu.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+		}
+		await page.keyboard.press('Escape');
+		await expect(mentionOption).toHaveCount(0);
+		// 上のバー（高さ 48px）の下から画面の下まで（sticky の位置は小数になるので 1px 未満のずれは許す）
+		const b = (await form.boundingBox())!;
+		expect(b.y).toBeGreaterThanOrEqual(48);
+		expect(b.y + b.height).toBeLessThanOrEqual(700 + 1);
+		const assignee = form.locator('summary', { has: page.locator(`#${assigneeId}-value`) });
+		await assignee.click();
+		const option = form.getByRole('checkbox', { name: '管理者', exact: true });
+		await expect(option).toBeInViewport({ ratio: 1 });
+		// 欄は画面の下にあるので、担当者の選択肢は上に開く
+		expect((await option.boundingBox())!.y).toBeLessThan((await assignee.boundingBox())!.y);
+		await assignee.click();
+		await editor.click();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.press('Backspace');
+		await expect(editor).toHaveText('');
+	};
+	for (const width of [1280, 1600]) {
+		await page.setViewportSize({ width, height: 700 });
+		await expectBarFits(bar, box, 'bar-page-assignee');
+		await bar.getByRole('button', { name: '閉じる' }).click();
+	}
+	await page.setViewportSize({ width: 1280, height: 800 });
+
+	// 9. ボードのシート: 課題 A（BAR-2）に書きかけて B（BAR-3）に切り替えると、B の欄は B の値から始まり、
+	// A の書きかけは A の下書きに残る。シートで登録すると、ボードのカードも動く（onsaved）
+	await page.goto('/projects/BAR/board');
+	const sheetA = page.getByRole('complementary', { name: 'BAR-2' });
+	const barA = sheetA.locator('form.new-comment');
+	await page.getByTestId('card-2').click();
+	await expect(barA.getByRole('textbox', { name: 'コメントを追加' })).toHaveAttribute(
+		'contenteditable',
+		'true'
+	);
+	await barA.getByRole('textbox', { name: 'コメントを追加' }).click();
+	await page.keyboard.type('A の書きかけ');
+	await barA.getByLabel('ステータス').selectOption({ label: '完了' });
+	await page.getByTestId('card-3').click();
+	const sheetB = page.getByRole('complementary', { name: 'BAR-3' });
+	const barB = sheetB.locator('form.new-comment');
+	const boxB = barB.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(boxB).toHaveAttribute('contenteditable', 'true');
+	await expect(boxB).toHaveText('');
+	await expect(barB.getByLabel('ステータス')).toHaveCount(0);
+	await boxB.click();
+	await expect(barB.getByLabel('ステータス').locator('option:checked')).toHaveText('未着手');
+	// シートでも、低い画面で欄が収まり、メンションと担当者の候補は画面の中に出る
+	await page.setViewportSize({ width: 1280, height: 700 });
+	await expectBarFits(barB, boxB, 'bar-sheet-assignee');
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await barB.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await barB.getByRole('button', { name: '登録', exact: true }).click();
+	await expect(page.getByTestId('column-in_progress').getByTestId('card-3')).toBeVisible();
+	await expect(page.getByTestId('column-todo').getByTestId('card-2')).toBeVisible();
+	// A に戻ると、書きかけを復元できる
+	await page.getByTestId('card-2').click();
+	const banner = barA.getByRole('status').filter({ hasText: '保存されていない入力があります' });
+	await banner.getByRole('button', { name: '復元する' }).click();
+	await expect(barA.getByRole('textbox', { name: 'コメントを追加' })).toHaveText('A の書きかけ');
+});
+
+// 下の欄でコメントと属性の変更を一緒に登録すると、コメントの項目 1 つに変更の一覧も出る
+test('コメントと属性の変更は 1 つの項目で出て、消すと変更だけが残る', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'ONE', '若松システム');
+	await createIssue(page, 'ONE', '一覧が崩れる');
+	await page.goto('/projects/ONE/issues/1');
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: ORIGIN });
+	const bar = page.locator('form.new-comment');
+	const box = bar.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	const comments = page.locator('article.entry.comment:not(.pending)');
+	const changes = page.locator('article.entry.change');
+	// 先に属性だけを変えて、変更だけの項目を 1 つ作る（「コメントのみ表示」の切り替えは変更履歴があるときに出る）
+	await box.click();
+	await bar.getByLabel('ステータス').selectOption({ label: 'レビュー' });
+	await bar.getByRole('button', { name: '登録', exact: true }).click();
+	await expect(changes).toHaveCount(1);
+	await box.click();
+	await bar.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await box.click();
+	await page.keyboard.type('着手します');
+	await bar.getByRole('button', { name: '登録', exact: true }).click();
+
+	// コメントの項目が 1 つ増え、変更の一覧と本文が入っている。変更だけの項目は増えない
+	const entry = comments.filter({ hasText: '着手します' });
+	await expect(entry).toHaveCount(1);
+	await expect(entry.locator('ul.change-list')).toContainText('ステータス');
+	await expect(entry.locator('ul.change-list')).toContainText('進行中');
+	await expect(changes).toHaveCount(1);
+
+	// 「コメントのみ表示」でも変更の一覧が出る
+	await page.getByRole('button', { name: 'コメントのみ表示' }).click();
+	await expect(changes).toHaveCount(0);
+	await expect(entry.locator('ul.change-list')).toContainText('ステータス');
+	await page.getByRole('button', { name: 'すべて表示' }).click();
+
+	// リアクション・引用・URLのコピーが使える
+	await entry.getByLabel('リアクションを追加').first().click();
+	const reacted = page.waitForResponse((r) => r.url().includes('/reactToComment'));
+	await entry
+		.getByRole('group', { name: 'リアクション' })
+		.getByRole('button', { name: '🎉' })
+		.click();
+	await reacted;
+	await expect(entry.locator('button.reaction', { hasText: '🎉' })).toHaveAttribute(
+		'aria-pressed',
+		'true'
+	);
+	await entry.getByRole('button', { name: '引用' }).click();
+	await expect(box).toContainText('着手します');
+	await page.keyboard.press('ControlOrMeta+a');
+	await page.keyboard.press('Backspace');
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await entry.getByLabel('コメントの操作').click();
+	await entry.getByRole('button', { name: 'URLをコピー' }).click();
+	await expect(page.getByText('コピーしました')).toBeVisible();
+
+	// 消すと、同じ位置に変更だけの項目が残る
+	await entry.getByRole('button', { name: 'コメントを削除' }).click();
+	await page.getByRole('button', { name: 'コメントを削除する' }).click();
+	await expect(comments.filter({ hasText: '着手します' })).toHaveCount(0);
+	await expect(changes).toHaveCount(2);
+	await expect(changes.nth(1).locator('ul.change-list')).toContainText('ステータス');
+	await expect(changes.nth(1).locator('ul.change-list')).toContainText('進行中');
 });
 
 // 保存していないタイトル・本文の入力はブラウザ（localStorage）に残し、次に開いたときに帯で復元を勧める
@@ -955,7 +1333,7 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 
 	// 開いたまま投稿すると、投稿の応答ですべてを取り直す（別のリクエストを送らない。以前のものも出たまま）
 	await page.getByRole('textbox', { name: 'コメントを追加' }).fill('開いたまま投稿');
-	await page.getByRole('button', { name: 'コメントする' }).click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(activity.locator('.markdown').getByText('開いたまま投稿')).toBeVisible();
 	await expect(activity.locator('.activity-count')).toHaveText('(31)');
 	await expect(activity.locator('.entry')).toHaveCount(56);
@@ -1039,8 +1417,11 @@ test('サイドバーの未読数は最初の画面のデータで届き、取�
 
 	// 別のユーザーが通知を増やす
 	await admin.goto('/projects/UNREAD/issues/1');
-	await admin.getByRole('textbox', { name: 'コメントを追加' }).fill('未読数の取り直しの確認');
-	await admin.getByRole('button', { name: 'コメントする' }).click();
+	// エディタの読み込みで textarea から入れ替わってから入力する（入れ替わる前の textarea を待ち続けないよう）
+	const adminBox = admin.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(adminBox).toHaveAttribute('contenteditable', 'true');
+	await adminBox.fill('未読数の取り直しの確認');
+	await admin.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(admin.locator('.markdown').getByText('未読数の取り直しの確認')).toBeVisible();
 
 	// 1 分たつ前に移っても取りにいかず、バッジは増えない
@@ -1152,7 +1533,7 @@ test('書きかけのコメントは、次に開いたときに復元できる',
 	await expect(box).toHaveText('書きかけのコメント');
 	await expect(box).toBeFocused();
 	// 送ると消え、再読み込みしても出ない（送信中の表示ではなく、保存されたコメントが出るのを待つ）
-	await form.getByRole('button', { name: 'コメントする' }).click();
+	await form.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(
 		page.locator('article.comment:not(.pending)').filter({ hasText: '書きかけのコメント' })
 	).toBeVisible();
@@ -1419,7 +1800,7 @@ test('カスタム絵文字の一覧は、取得中にガベージコレクシ�
 	const box = page.getByRole('textbox', { name: 'コメントを追加' });
 	await expect(box).toHaveAttribute('contenteditable', 'true');
 	await box.fill('確認しました');
-	await page.getByRole('button', { name: 'コメントする' }).click();
+	await page.getByRole('button', { name: '登録', exact: true }).click();
 	const comment = page.locator('article.comment:not(.pending)', { hasText: '確認しました' });
 	await expect(comment).toBeVisible();
 
@@ -1709,4 +2090,56 @@ test('通知の続きのページは作り直さず、開いた通知は戻っ�
 	await expect(
 		rows.filter({ hasText: '27 件の課題を更新しました' }).getByLabel('未読', { exact: true })
 	).toHaveCount(1);
+});
+
+// 別のタブが変更付きのコメントを消すと、変更が同じ ID の変更履歴に移る。古いコメントを持ったままの画面で属性を保存しても、一覧のキーが重複して画面が落ちない
+test('変更付きのコメントを別のタブが消した後で属性を保存しても、課題の画面は落ちない', async ({
+	page,
+	newPage,
+	problems
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'DUPK', '重複キー');
+	await createIssue(page, 'DUPK', '重複の確認');
+	await page.goto('/projects/DUPK/issues/1');
+	const bar = page.locator('form.new-comment');
+	const box = bar.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.click();
+	await bar.getByLabel('ステータス').selectOption({ label: '進行中' });
+	await box.click();
+	await page.keyboard.type('一緒に送ったコメント');
+	await bar.getByRole('button', { name: '登録', exact: true }).click();
+	const entry = page
+		.locator('article.entry.comment:not(.pending)')
+		.filter({ hasText: '一緒に送ったコメント' });
+	await expect(entry).toHaveCount(1);
+
+	// 同じ課題を開いたもう 1 つのタブ（このタブはコメントを持ったまま）
+	const other = await newPage();
+	await login(other, ADMIN);
+	await other.goto('/projects/DUPK/issues/1');
+	const otherEntry = other
+		.locator('article.entry.comment')
+		.filter({ hasText: '一緒に送ったコメント' });
+	await expect(otherEntry).toHaveCount(1);
+	const errors: string[] = [];
+	other.on('pageerror', (e) => errors.push(e.message));
+	other.on('console', (m) => {
+		if (m.type() === 'error') errors.push(m.text());
+	});
+
+	// 最初のタブがコメントを消す（変更は同じ ID で変更履歴に移る）
+	await entry.getByRole('button', { name: 'コメントを削除' }).click();
+	await page.getByRole('button', { name: 'コメントを削除する' }).click();
+	await expect(entry).toHaveCount(0);
+
+	// もう 1 つのタブは右のカードで保存する（課題だけ読み直し、コメントの一覧は古いまま）
+	const attrs = other.locator('#issue-attributes-page');
+	await attrs.getByLabel('ステータス').selectOption({ label: 'レビュー' });
+	await attrs.getByRole('button', { name: '保存', exact: true }).click();
+	await expect(other.locator('article.entry.change').first()).toBeVisible();
+	await expect(other.getByRole('heading', { name: '重複の確認' })).toBeVisible();
+	expect(errors.filter((m) => m.includes('each_key_duplicate'))).toEqual([]);
+	problems.length = 0;
 });

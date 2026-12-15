@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
 import { eq } from 'drizzle-orm';
-import { commentReaction, issue as issueTable } from '../db/schema';
+import { comment as commentTable, commentReaction, issue as issueTable } from '../db/schema';
 import {
 	createTestBase,
 	createTestDb,
@@ -19,7 +19,7 @@ import {
 	listComments,
 	toggleReaction
 } from './comments';
-import { createIssue, deleteIssue, getIssue } from './issues';
+import { createIssue, deleteIssue, getIssue, listIssueChanges } from './issues';
 import { setProjectArchived } from './projects';
 
 describe('comments', () => {
@@ -184,6 +184,40 @@ describe('comments', () => {
 			const before = roundTrips(db);
 			await getCommentRows(as(member), 'ACME', 1);
 			expect(roundTrips(db) - before).toBe(1);
+		});
+	});
+
+	describe('comment.changes', () => {
+		const changes = [{ field: 'status' as const, from: '未着手', to: '完了' }];
+
+		it('changes のあるコメントを消すと、同じ ID・作成日時・作者で変更履歴に移る', async () => {
+			await addComment(as(guest), 'ACME', 1, { body: 'g' });
+			const [c] = await listComments(as(guest), 'ACME', 1);
+			await db.update(commentTable).set({ changes }).where(eq(commentTable.id, c.id));
+			expect(await deleteComment(as(guest), 'ACME', 1, c.id)).toBe(true);
+			expect(await listComments(as(guest), 'ACME', 1)).toHaveLength(0);
+			const rows = await listIssueChanges(as(guest), 'ACME', 1);
+			const moved = rows.find((r) => r.id === c.id);
+			expect(moved).toMatchObject({ id: c.id, actorId: guest.id, changes });
+			expect(new Date(moved!.createdAt).getTime()).toBe(new Date(c.createdAt).getTime());
+		});
+
+		it('changes のないコメントを消しても変更履歴は増えない', async () => {
+			await addComment(as(guest), 'ACME', 1, { body: 'g' });
+			const [c] = await listComments(as(guest), 'ACME', 1);
+			const before = await listIssueChanges(as(guest), 'ACME', 1);
+			expect(await deleteComment(as(guest), 'ACME', 1, c.id)).toBe(false);
+			expect(await listIssueChanges(as(guest), 'ACME', 1)).toHaveLength(before.length);
+		});
+
+		it('コメントの一覧は changes を返す（普通のコメントは null）', async () => {
+			await addComment(as(guest), 'ACME', 1, { body: 'a' });
+			await addComment(as(guest), 'ACME', 1, { body: 'b' });
+			const [a, b] = await listComments(as(guest), 'ACME', 1);
+			await db.update(commentTable).set({ changes }).where(eq(commentTable.id, b.id));
+			const rows = await listComments(as(guest), 'ACME', 1);
+			expect(rows.find((r) => r.id === a.id)!.changes).toBeNull();
+			expect(rows.find((r) => r.id === b.id)!.changes).toEqual(changes);
 		});
 	});
 });

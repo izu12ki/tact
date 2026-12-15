@@ -61,7 +61,8 @@ describe('notifications service', () => {
 				'メンションしました: @太郎 確認お願いします',
 				`/projects/ACME/issues/1#comment-${c.id}`
 			],
-			['assigned', '担当者に設定しました', '/projects/ACME/issues/1']
+			// 担当者とステータスを 1 回の更新で変えたので、担当の通知にステータスの前後も付く
+			['assigned', '担当者に設定しました（ステータス: 未着手 → 進行中）', '/projects/ACME/issues/1']
 		]);
 		expect(list[0]).toMatchObject({
 			actorName: '花子',
@@ -82,6 +83,24 @@ describe('notifications service', () => {
 		expect((await listNotifications(as(member))).items[0].summary).toBe(
 			`コメントしました: ${'a'.repeat(80)}…`
 		);
+	});
+
+	it('コメントや担当の通知にステータスの変更が付いていれば、文の後ろに前後を出す', async () => {
+		await addComment(as(guest), 'ACME', 1, { body: '終わりました' });
+		await db
+			.update(notification)
+			.set({ fromStatus: 'in_progress', toStatus: 'done' })
+			.where(and(eq(notification.userId, member.id), inList(notification.type, ['commented'])));
+		await db
+			.update(notification)
+			.set({ fromStatus: 'in_progress', toStatus: 'done' })
+			.where(and(eq(notification.userId, guest.id), eq(notification.type, 'assigned')));
+		expect((await listNotifications(as(member))).items[0].summary).toBe(
+			'コメントしました: 終わりました（ステータス: 進行中 → 完了）'
+		);
+		expect(
+			(await listNotifications(as(guest))).items.find((n) => n.type === 'assigned')?.summary
+		).toBe('担当者に設定しました（ステータス: 進行中 → 完了）');
 	});
 
 	it('未読数と既読化', async () => {

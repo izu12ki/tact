@@ -89,4 +89,42 @@ describe('planNotifications', () => {
 			})
 		).toEqual(['r:commented']);
 	});
+	it('同じ操作のステータス変更とコメントは 1 人 1 件の commented で、ステータスの前後も持つ', () => {
+		const out = planNotifications({
+			actorId: 'x',
+			participants: P,
+			canReceive: all,
+			changes: [
+				{ kind: 'status_changed', from: 'todo', to: 'done' },
+				{ kind: 'commented', commentId: 'k' }
+			]
+		});
+		expect(out.map((n) => `${n.userId}:${n.type}`).sort()).toEqual([
+			'a:commented',
+			'c1:commented',
+			'c2:commented',
+			'r:commented'
+		]);
+		expect(
+			out.every((n) => n.commentId === 'k' && n.fromStatus === 'todo' && n.toStatus === 'done')
+		).toBe(true);
+	});
+	it('担当の追加とステータス変更とコメント: 担当者は assigned（commentId なし・ステータスの前後あり）', () => {
+		const out = planNotifications({
+			actorId: 'x',
+			participants: P,
+			canReceive: all,
+			changes: [
+				{ kind: 'assigned', assigneeIds: ['a'] },
+				{ kind: 'status_changed', from: 'todo', to: 'done' },
+				{ kind: 'commented', commentId: 'k' }
+			]
+		});
+		expect(out.find((n) => n.userId === 'a')).toMatchObject({
+			type: 'assigned',
+			commentId: null,
+			fromStatus: 'todo',
+			toStatus: 'done'
+		});
+	});
 });

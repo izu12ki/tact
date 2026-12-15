@@ -1731,6 +1731,12 @@ describe('issues', () => {
 			);
 			expect(rawInvolvedIds({ description: 'x'.repeat(50_001) + mentionToken(m) })).toEqual([]);
 		});
+
+		it('rawInvolvedIds はコメント付きの保存の本文（body）のメンションも拾う', () => {
+			expect(rawInvolvedIds({ body: mentionToken(member) })).toEqual([member.id]);
+			expect(rawInvolvedIds({ body: 5 })).toEqual([]);
+			expect(rawInvolvedIds({ body: 'x'.repeat(20_001) + mentionToken(member) })).toEqual([]);
+		});
 	});
 
 	it('listIssueChanges reads in one round trip and hides projects the actor has not joined', async () => {

@@ -222,9 +222,9 @@ async function sendExternal(
 		planned.filter((n) => EMAIL_NOTIFICATION_TYPES.has(n.type)).map((n) => n.userId)
 	);
 	if (!target && mailUsers.length === 0) return;
-	// ステータス名は Slack の DM にだけ使う（ステータスの変更はメールで送らない）
+	// ステータス名は、通知にステータスの前後が付いているときだけ読む（Slack の DM とメールの本文で使う）
 	const statuses =
-		target && planned.some((n) => n.type === 'status_changed')
+		(target || mailUsers.length > 0) && planned.some((n) => n.fromStatus !== null)
 			? (facts.statuses ?? (await listStatusesOf(ctx.db, input.project.id)))
 			: [];
 	const byUser = new Map(planned.map((n) => [n.userId, n]));

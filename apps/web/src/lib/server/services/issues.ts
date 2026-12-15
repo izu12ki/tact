@@ -43,6 +43,7 @@ import {
 import { normalizeStatuses, type DueFilter, type ListFilters } from '#lib/issue-filters.ts';
 import { DEFAULT_ISSUE_SORT, type IssueSort } from '#lib/issue-sort.ts';
 import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
+import { EMPTY_BAR_MESSAGE } from '#lib/comment-bar.ts';
 import { cachedRead } from '../db/cached-read';
 import { authorize, can } from '../authz';
 import type { BatchItem } from 'drizzle-orm/batch';
@@ -76,6 +77,7 @@ import {
 	type MilestoneRow
 } from './issue-fields';
 import {
+	CommentBodySchema,
 	StatusSchema,
 	assertStatusIn,
 	categoryIdsValue,
@@ -1377,6 +1379,47 @@ export async function updateIssue(
 	number: number,
 	input: unknown
 ): Promise<(keyof IssuePatch)[]> {
+	return (await saveIssue(ctx, key, number, input, null)).changed;
+}
+
+/** コメント付きの保存のコメント。空（前後の空白だけ）ならコメントなし。ほかの項目は preparePatch で確かめる */
+const WithCommentInput = v.object({ body: v.optional(CommentBodySchema, '') });
+
+/**
+ * 課題の詳細の下の欄の登録。updateIssue と同じ項目と、コメントの本文（body）を 1 回で送る。
+ * 変えた属性もコメントもなければ validation。属性の項目がないコメントだけの送信は、画面側（postActivity）が addComment に回す。返すのは変えた項目と、作ったコメントの ID（コメントがなければ null）
+ */
+export async function updateIssueWithComment(
+	ctx: AppContext,
+	key: string,
+	number: number,
+	input: unknown
+): Promise<{ changed: (keyof IssuePatch)[]; commentId: string | null }> {
+	const { body } = parse(WithCommentInput, input);
+	const saved = await saveIssue(ctx, key, number, input, body || null);
+	// どちらもなければ何も書いていない
+	if (saved.changed.length === 0 && saved.commentId === null)
+		throw new AppError('validation', EMPTY_BAR_MESSAGE);
+	return saved;
+}
+
+/**
+ * 課題の保存と、一緒に送ったコメント（body。null なら今の保存だけ）。読み取りは loadUpdateRows の 1 往復で、
+ * 書き込みは 1 回の batch。変えた属性もコメントもなければ何も書かない。
+ * - 属性とコメント: 変更をコメントに載せ（comment.changes）、変更履歴の行は作らない（コメントを消すときに
+ *   変更履歴へ移す）。課題の更新が更新日時を進めるので、コメントの投稿の touchIssue は要らない。
+ *   本文（description）の変更があれば、差分を圧縮して残す変更履歴の行にすべての変更を入れ、コメントは変更なしにする
+ * - コメントだけ: コメントの投稿（addComment）と同じ書き込み（添付の紐付けも同じ batch）
+ * 通知は 1 つの操作として受け取る人ごとに 1 件（loadUpdateRows で読んだ受け取り手で、読み直さない）。
+ * Webhook は変更（issue_updated）とコメント（issue_commented）を今と同じく別々に送る
+ */
+async function saveIssue(
+	ctx: AppContext,
+	key: string,
+	number: number,
+	input: unknown,
+	body: string | null
+): Promise<{ changed: (keyof IssuePatch)[]; commentId: string | null }> {
 	const {
 		project: p,
 		cur,
@@ -1387,19 +1430,42 @@ export async function updateIssue(
 	} = await loadUpdateRows(ctx, key, number, input);
 	assertWritable(p);
 	assertNotDeleted(cur);
+	if (body !== null) authorize(ctx.actor, 'comment:create');
 	const patch = preparePatch(ctx.actor, fields, cur, input);
 	const changed = Object.keys(patch) as (keyof IssuePatch)[];
-	if (changed.length === 0) return changed;
+	if (changed.length === 0 && body === null) return { changed, commentId: null };
 	// tail は入力のステータスの列の末尾（patch.status は検証済みの同じ値）
 	if (patch.status !== undefined) patch.position = generateKeyBetween(tail, null);
 	const otherUsers = await loadFormerAssigneeNames(ctx.db, fields, [{ cur, patch }]);
-	const link =
-		patch.description === undefined
-			? null
-			: linkAttachmentsQuery(ctx, { projectId: p.id, issueId: cur.id }, patch.description);
 	const changes = describeChanges(fields, cur, patch, otherUsers);
-	await applyPatch(ctx, cur, patch, changes, link ? [link] : []);
+	const posted = body === null ? null : { id: uuidv7(), body };
+	const onComment = posted !== null && changes.length > 0 && patch.description === undefined;
+	const target = { projectId: p.id, issueId: cur.id };
+	// コメントは添付の紐付け（attachment.comment_id の参照先）より前に入れる
+	const also = [
+		posted &&
+			ctx.db.insert(comment).values({
+				id: posted.id,
+				issueId: cur.id,
+				authorId: ctx.actor.id,
+				body: posted.body,
+				changes: onComment ? changes : null
+			}),
+		patch.description === undefined ? null : linkAttachmentsQuery(ctx, target, patch.description),
+		posted && linkAttachmentsQuery(ctx, { ...target, commentId: posted.id }, posted.body)
+	].filter((q) => q !== null);
+	if (changed.length > 0) {
+		await applyPatch(ctx, cur, patch, onComment ? [] : changes, also);
+	} else {
+		await ctx.db.batch([
+			ctx.db.update(issue).set({ updatedAt: new Date() }).where(eq(issue.id, cur.id)),
+			...also,
+			// 自分の更新では、自分のウォッチを未読にしない（トリガーが立てた分を外す）
+			clearOwnWatchUnread(ctx, [cur.id])
+		]);
+	}
 	const events = updateEventsOf(cur, patch);
+	if (posted) events.push({ kind: 'commented', commentId: posted.id, body: posted.body });
 	if (events.length > 0) {
 		await notify(
 			ctx,
@@ -1423,7 +1489,18 @@ export async function updateIssue(
 	}
 	if (changes.length > 0)
 		dispatchWebhooks(ctx, p, { kind: 'issue_updated', number: cur.number, changes }, hooks);
-	return changed;
+	if (posted)
+		dispatchWebhooks(
+			ctx,
+			p,
+			{
+				kind: 'issue_commented',
+				number: cur.number,
+				comment: { id: posted.id, body: posted.body, createdAt: new Date() }
+			},
+			hooks
+		);
+	return { changed, commentId: posted?.id ?? null };
 }
 
 const MoveInput = v.object({
