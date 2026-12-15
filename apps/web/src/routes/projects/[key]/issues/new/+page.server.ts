@@ -23,7 +23,12 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 			canAssign,
 			canSetStatus: can(ctx.actor, 'issue:changeStatus'),
 			assignees: canAssign ? assignable : [],
-			mentionCandidates: assignable.map(({ id, name }) => ({ id, name })),
+			mentionCandidates: assignable.map(({ id, name, romaji, image }) => ({
+				id,
+				name,
+				romaji,
+				image
+			})),
 			categories,
 			milestones: milestones.filter((m) => !m.completedAt),
 			parentCandidates,

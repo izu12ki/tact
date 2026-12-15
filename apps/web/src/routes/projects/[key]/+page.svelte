@@ -14,6 +14,7 @@
 	import { SvelteSet } from 'svelte/reactivity';
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
+	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
 	import {
 		BULK_EDIT_MAX,
@@ -268,7 +269,7 @@
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.issues as i (i.number)}
-					{@const assignees = i.assigneeNames.join('、')}
+					{@const assignees = i.assignees.map((u) => u.name).join('、')}
 					<div role="row" class="issue-row">
 						{#if bulkMode}
 							<span role="cell" class="pick">
@@ -299,7 +300,9 @@
 						<span role="cell"><StatusPill status={i.status} /></span>
 						<span role="cell"><PriorityPill priority={i.priority} /></span>
 						<span role="cell" class={[assignees && 'who']} title={assignees || undefined}>
-							{assignees || '未割当'}
+							{#if assignees}<AvatarStack users={i.assignees} /><span class="truncate">
+									{assignees}
+								</span>{:else}未割当{/if}
 						</span>
 						<span role="cell" class="milestone">
 							{#if i.milestoneName}<Flag size={14} class="shrink-0" /><span class="truncate">

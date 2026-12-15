@@ -40,6 +40,7 @@ import {
 	PROJECT_STATUS_MAX,
 	type BoardLimits
 } from '#lib/board-limits.ts';
+import type { UserChip } from '#lib/avatar.ts';
 import { normalizeStatuses, type DueFilter, type ListFilters } from '#lib/issue-filters.ts';
 import { DEFAULT_ISSUE_SORT, type IssueSort } from '#lib/issue-sort.ts';
 import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
@@ -140,10 +141,10 @@ const categoriesJson = sql<string>`(select json_group_array(json_object('id', ${
 	from ${category} where ${category.id} in (select value from json_each(${issue.categoryIds})))`;
 
 /**
- * 一覧の画面（自分の課題・ウォッチ中）用の、担当者の名前だけの配列（並び順は assigneesJson と同じ）。
+ * 一覧の画面（ウォッチ中）用の、担当者の名前とアイコン写真の ID の配列（並び順は assigneesJson と同じ）。
  * 画面は ID を使わないので、ID の分だけ画面へ渡すデータを小さくする
  */
-const assigneeNamesJson = sql<string>`(select json_group_array(${user.name} order by j.key)
+const assigneeChipsJson = sql<string>`(select json_group_array(json_object('name', ${user.name}, 'image', ${user.image}) order by j.key)
 	from json_each(${issue.assigneeIds}) as j join ${user} on ${user.id} = j.value)`;
 
 // batch に入れても列名が重ならないよう、join した表の列と式には別名を付ける（D1 の batch は同じ名前の列をまとめてしまう）
@@ -168,7 +169,7 @@ const shownColumns = {
  */
 const listViewColumns = {
 	...shownColumns,
-	assigneesJson: assigneeNamesJson.as('assignees_json')
+	assigneesJson: assigneeChipsJson.as('assignees_json')
 };
 /** ボード・タイムライン・API の一覧の列。並び順や ID で課題を動かし、絞り込むので、表示しない列も要る */
 const listColumns = {
@@ -378,12 +379,12 @@ export function toIssueListItems<R extends { assigneesJson: string; categoriesJs
 }
 
 /**
- * selectIssueListView の行の担当者の JSON の列を assigneeNames に直す
+ * selectIssueListView の行の担当者の JSON の列を assignees（名前とアイコン写真）に直す
  */
 export function toIssueListViewItems<R extends { assigneesJson: string }>(rows: R[]) {
 	return rows.map(({ assigneesJson, ...r }) => ({
 		...r,
-		assigneeNames: JSON.parse(assigneesJson) as string[]
+		assignees: JSON.parse(assigneesJson) as UserChip[]
 	}));
 }
 
@@ -886,7 +887,7 @@ export type BoardCard = Pick<
 	typeName: string | null;
 	typeColor: ColorName | null;
 	milestoneName: string | null;
-	assigneeNames: string[];
+	assignees: UserChip[];
 	categoryNames: string[];
 };
 
@@ -950,14 +951,16 @@ export async function listTimeline(
 		.sort((a, b) => a.distance - b.distance || a.number - b.number)
 		.slice(0, SCHEDULED_LIMIT);
 	// 担当者の名前は担当者にできる人の一覧から付ける。無効化・脱退した人が担当のままなら、その人だけ引く（ふだんは往復しない）
-	const names = new Map(assignees.map((u) => [u.id, u.name]));
-	const missing = [...new Set(shown.flatMap((r) => r.assigneeIds))].filter((id) => !names.has(id));
+	const people = new Map<string, UserChip>(
+		assignees.map((u) => [u.id, { name: u.name, image: u.image }])
+	);
+	const missing = [...new Set(shown.flatMap((r) => r.assigneeIds))].filter((id) => !people.has(id));
 	if (missing.length > 0) {
 		const others = await db
-			.select({ id: user.id, name: user.name })
+			.select({ id: user.id, name: user.name, image: user.image })
 			.from(user)
 			.where(inList(user.id, missing));
-		for (const u of others) names.set(u.id, u.name);
+		for (const u of others) people.set(u.id, { name: u.name, image: u.image });
 	}
 	const milestoneNames = new Map(milestones.map((m) => [m.id, m.name]));
 	return {
@@ -975,8 +978,8 @@ export async function listTimeline(
 				milestoneName: r.milestoneId ? (milestoneNames.get(r.milestoneId) ?? null) : null,
 				// assignee_ids の順。名前が引けない人（存在しない ID）は除く
 				assignees: r.assigneeIds.flatMap((id) => {
-					const name = names.get(id);
-					return name === undefined ? [] : [{ id, name }];
+					const u = people.get(id);
+					return u === undefined ? [] : [{ id, ...u }];
 				}),
 				canEdit: !p.archivedAt && can(ctx.actor, 'issue:edit', { reporterId: r.reporterId })
 			})),
@@ -1072,7 +1075,8 @@ type TimelineRow = Awaited<ReturnType<typeof timelineQueries>['scheduled']>[numb
 /** タイムラインの行 1 つ */
 export type TimelineItem = Omit<TimelineRow, 'assigneeIds' | 'reporterId' | 'distance'> & {
 	milestoneName: string | null;
-	assignees: AssigneeRef[];
+	/** 名前とアイコン写真 */
+	assignees: (AssigneeRef & UserChip)[];
 	canEdit: boolean;
 };
 

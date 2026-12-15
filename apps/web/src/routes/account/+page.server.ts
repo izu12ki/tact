@@ -20,23 +20,43 @@ import {
 	getSlackStatus,
 	setEmailNotifications
 } from '#lib/server/services/integrations.ts';
-import { formObject, NameSchema, parse, PasswordKeySchema } from '#lib/server/validation.ts';
+import { removeAvatar, saveProfile, setAvatar } from '#lib/server/services/profile.ts';
+import {
+	formObject,
+	NameSchema,
+	parse,
+	PasswordKeySchema,
+	RomajiSchema
+} from '#lib/server/validation.ts';
+import { user } from '#lib/server/db/schema.ts';
+import { eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const ctx = appContext(locals);
 	const showApiKeys = can(ctx.actor, 'account:modify');
-	const [slack, email, apiKeys, policy] = await Promise.all([
+	const [slack, email, apiKeys, policy, [profile]] = await Promise.all([
 		getSlackStatus(ctx),
 		getEmailNotificationStatus(ctx),
 		// API キーは閲覧者には欄ごと出さない（設定も読まない）。管理者が API を絞っていても、今あるキーの一覧と無効化は出す。
 		// キーの一覧と設定は同じ往復で読む（どちらも ctx.readBatch）
 		showApiKeys ? listApiKeys(ctx) : null,
-		showApiKeys ? getHeavyOpsPolicy(ctx) : null
+		showApiKeys ? getHeavyOpsPolicy(ctx) : null,
+		// ふりがなとアイコン写真（Cookie のセッションは数分古いことがあるので、変えた直後でも合うよう DB を読む）
+		ctx
+			.readBatch([
+				ctx.db
+					.select({ romaji: user.nameRomaji, image: user.image })
+					.from(user)
+					.where(eq(user.id, ctx.actor.id))
+			])
+			.then(([rows]) => rows)
 	]);
 	return {
 		slack,
 		email,
+		romaji: profile?.romaji ?? null,
+		image: profile?.image ?? null,
 		// 閲覧者（公開デモの共用アカウントなど）は表示名・パスワード・通知を変えられない
 		canModifyAccount: can(ctx.actor, 'account:modify'),
 		apiKeys,
@@ -66,10 +86,32 @@ const apiKeyAction = <T>(fn: () => Promise<T>) => cardAction('apiKey', fn);
 export const actions: Actions = {
 	updateName: async ({ request, locals }) =>
 		handleAction(async () => {
-			authorize(appContext(locals).actor, 'account:modify');
-			const { name } = parse(v.object({ name: NameSchema }), formObject(await request.formData()));
-			await locals.auth.api.updateUser({ body: { name }, headers: request.headers });
+			const ctx = appContext(locals);
+			authorize(ctx.actor, 'account:modify');
+			const input = parse(
+				v.object({ name: NameSchema, romaji: RomajiSchema }),
+				formObject(await request.formData())
+			);
+			await saveProfile(ctx, input, async (name) => {
+				await locals.auth.api.updateUser({ body: { name }, headers: request.headers });
+			});
 			return { nameSaved: true };
+		}),
+	setAvatar: async ({ request, locals }) => {
+		const file = (await request.formData()).get('image');
+		return handleAction(async () => {
+			await setAvatar(appContext(locals), file, async (image) => {
+				await locals.auth.api.updateUser({ body: { image }, headers: request.headers });
+			});
+			return { avatarSaved: true };
+		});
+	},
+	removeAvatar: async ({ request, locals }) =>
+		handleAction(async () => {
+			await removeAvatar(appContext(locals), async (image) => {
+				await locals.auth.api.updateUser({ body: { image }, headers: request.headers });
+			});
+			return { avatarRemoved: true };
 		}),
 	changePassword: async ({ request, locals }) => {
 		const input = formObject(await request.formData());

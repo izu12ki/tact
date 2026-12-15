@@ -220,7 +220,8 @@ export interface TimelineIssue extends Dated {
 	id: string;
 	number: number;
 	status: Status;
-	assignees: { id: string; name: string }[];
+	/** image はアイコン写真の ID */
+	assignees: { id: string; name: string; image?: string | null }[];
 	milestoneId: string | null;
 	milestoneName: string | null;
 }

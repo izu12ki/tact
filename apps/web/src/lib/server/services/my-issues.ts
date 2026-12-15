@@ -117,7 +117,10 @@ export async function listMyIssues(ctx: AppContext, filters: MyIssueFilters, pag
 			categories: [],
 			milestones: [],
 			// 自分の名前は候補になくても分かる（自分が担当の課題で、名前のために往復を増やさない）
-			users: [{ id: me, name: ctx.actor.name }, ...mergeAssignable(assignable)]
+			users: [
+				{ id: me, name: ctx.actor.name, romaji: null, image: ctx.actor.image ?? null },
+				...mergeAssignable(assignable)
+			]
 		}
 	);
 	const projectOf = new Map(projects.map((p) => [p.id, p]));
@@ -126,8 +129,8 @@ export async function listMyIssues(ctx: AppContext, filters: MyIssueFilters, pag
 	const issues = rows.flatMap(({ projectId, assigneeIds, ...r }) => {
 		const p = projectOf.get(projectId);
 		if (!p) return [];
-		const { assigneeNames } = names(refOf(assigneeIds));
-		return [{ ...r, projectKey: p.key, projectName: p.name, assigneeNames }];
+		const { assignees } = names(refOf(assigneeIds));
+		return [{ ...r, projectKey: p.key, projectName: p.name, assignees }];
 	});
 	return { issues, total };
 }

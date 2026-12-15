@@ -10,10 +10,10 @@
 		canRaiseLimit,
 		type BoardLimits
 	} from '#lib/board-limits.ts';
+	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
 	import {
 		DONE_STATUS,
-		colorFor,
 		colorVar,
 		formatDue,
 		isDueAlert,
@@ -293,21 +293,17 @@
 								{/if}
 								<div class="foot">
 									<span class="who">
-										{#if card.assigneeNames.length === 0}
+										{#if card.assignees.length === 0}
 											<span class="avatar">–</span>
 										{:else}
-											<span class="avatars">
-												{#each card.assigneeNames.slice(0, 3) as name, i (i)}
-													<span class="avatar" style:--c={colorFor(name)}>{name[0]}</span>
-												{/each}
-											</span>
+											<AvatarStack users={card.assignees} />
 										{/if}
 										<span class="truncate">
-											{card.assigneeNames.length === 0
+											{card.assignees.length === 0
 												? '未割当'
-												: card.assigneeNames.length === 1
-													? card.assigneeNames[0]
-													: `${card.assigneeNames[0]} 他${card.assigneeNames.length - 1}名`}
+												: card.assignees.length === 1
+													? card.assignees[0].name
+													: `${card.assignees[0].name} 他${card.assignees.length - 1}名`}
 										</span>
 									</span>
 									<span class="due" class:late={isDueAlert(card.dueDate, status)}>
@@ -594,14 +590,6 @@
 		}
 		.avatar {
 			--size: 20px;
-		}
-		.avatars {
-			display: flex;
-			flex-shrink: 0;
-		}
-		.avatars .avatar + .avatar {
-			margin-left: -6px;
-			box-shadow: 0 0 0 2px var(--card);
 		}
 		.due {
 			display: flex;

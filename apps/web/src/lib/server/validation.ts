@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { MAX_ROMAJI_LENGTH, ROMAJI_RE } from '#lib/avatar.ts';
 import { HOURS_MESSAGE, parseHours } from '../hours';
 import { NO_PASSWORD_KEY } from '../password-key';
 import { AppError } from './errors';
@@ -67,6 +68,17 @@ export const NameSchema = v.pipe(
 	v.trim(),
 	v.minLength(1, '名前を入力してください'),
 	v.maxLength(50, '名前は50文字以内で入力してください')
+);
+/** ふりがな（アルファベット）。空なら null（未設定）。前後と連続の空白は 1 つにまとめる */
+export const RomajiSchema = v.pipe(
+	v.optional(v.string(), ''),
+	v.transform((s) => s.trim().replace(/\s+/g, ' ')),
+	v.maxLength(
+		MAX_ROMAJI_LENGTH,
+		`ふりがな（アルファベット）は${MAX_ROMAJI_LENGTH}文字以内で入力してください`
+	),
+	v.regex(ROMAJI_RE, 'ふりがな（アルファベット）は半角の英字で入力してください（例: yamada taro）'),
+	v.transform((s) => s || null)
 );
 /**
  * ブラウザで作ったパスワードの鍵（derivePasswordKey）。生のパスワードの長さ（10〜128 文字）はブラウザで確かめる

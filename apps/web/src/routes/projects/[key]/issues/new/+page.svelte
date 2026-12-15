@@ -256,7 +256,7 @@
 								<MultiSelect
 									id="issue-assignee"
 									name="assigneeIds"
-									options={data.assignees.map((u) => ({ value: u.id, label: u.name }))}
+									options={data.assignees.map((u) => ({ value: u.id, label: u.name, avatar: u }))}
 									bind:selected={assigneeIds}
 									placeholder="未割当"
 								/>

@@ -78,7 +78,11 @@
 				name={assigneeName}
 				options={assignees
 					.filter((u) => !u.disabled || assigneeIds.includes(u.id))
-					.map((u) => ({ value: u.id, label: u.disabled ? `${u.name}（無効）` : u.name }))}
+					.map((u) => ({
+						value: u.id,
+						label: u.disabled ? `${u.name}（無効）` : u.name,
+						avatar: u
+					}))}
 				selected={[...assigneeIds]}
 				placeholder="未割当"
 				disabled={!perms.assign}

@@ -3,6 +3,7 @@
 	import type { SubmitFunction } from '$app/forms';
 	import { page } from '$app/state';
 	import FormAlert from '#lib/components/FormAlert.svelte';
+	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
 	import Pager from '#lib/components/Pager.svelte';
 	import StatusPill from '#lib/components/StatusPill.svelte';
@@ -121,7 +122,7 @@
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.items as i (`${i.projectKey}-${i.number}`)}
 					{@const issueKey = `${i.projectKey}-${i.number}`}
-					{@const assignees = i.assigneeNames.join('、')}
+					{@const assignees = i.assignees.map((u) => u.name).join('、')}
 					<div role="row" class={['issue-row', i.unread && 'unread']}>
 						<span role="cell" class="key">
 							{#if i.unread}<span class="unread-dot" role="img" aria-label="未読"></span>{/if}
@@ -146,7 +147,9 @@
 							/>
 						</span>
 						<span role="cell" class={[assignees && 'who']} title={assignees || undefined}>
-							{assignees || '未割当'}
+							{#if assignees}<AvatarStack users={i.assignees} /><span class="truncate">
+									{assignees}
+								</span>{:else}未割当{/if}
 						</span>
 						<span role="cell" class={['date', isDueAlert(i.dueDate, i.status) && 'overdue']}>
 							{formatDue(i.dueDate)}

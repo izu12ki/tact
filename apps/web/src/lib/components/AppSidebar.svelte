@@ -15,13 +15,14 @@
 		Users,
 		UsersRound
 	} from '@lucide/svelte';
-	import { ROLE_LABEL, colorFor } from '#lib/labels.ts';
+	import { ROLE_LABEL } from '#lib/labels.ts';
 	import { getUnreadCount } from '#lib/notifications.remote.ts';
 	import { isUnreadStale } from '#lib/unread-refresh.ts';
 	import { logout } from '#lib/logout.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import ProjectIcon from './ProjectIcon.svelte';
 	import TactLogo from './TactLogo.svelte';
+	import UserAvatar from './UserAvatar.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 
 	let {
@@ -31,7 +32,13 @@
 		inert = false,
 		mobileOpen = false
 	}: {
-		user: { name: string; email: string; role: 'admin' | 'member' | 'guest' | 'viewer' };
+		user: {
+			name: string;
+			email: string;
+			role: 'admin' | 'member' | 'guest' | 'viewer';
+			/** アイコン写真の ID */
+			image?: string | null;
+		};
 		projects: {
 			key: string;
 			name: string;
@@ -228,7 +235,7 @@
 			aria-controls="user-menu"
 			onclick={() => (menuOpen = !menuOpen)}
 		>
-			<span class="avatar" style:--c={colorFor(user.name)}>{user.name[0]}</span>
+			<UserAvatar name={user.name} image={user.image} size={32} />
 			<span class="stack" style="flex: 1; min-width: 0">
 				<span style="font-weight: 500" class="truncate">{user.name}</span>
 				<span class="sub truncate">{ROLE_LABEL[user.role]} · {user.email}</span>

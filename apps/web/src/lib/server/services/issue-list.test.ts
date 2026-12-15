@@ -116,11 +116,16 @@ describe('getIssueListRows', () => {
 			// 一覧の画面は表示しない列を読まない。担当者・カテゴリーは名前だけ
 			issues: issues.map((i) => ({
 				...Object.fromEntries(Object.entries(i).filter(([k]) => !NOT_IN_LIST_VIEW.includes(k))),
-				assigneeNames: i.assignees.map((u) => u.name),
+				assignees: i.assignees.map((u) => ({ name: u.name, image: null })),
 				categoryNames: i.categories.map((c) => c.name)
 			})),
 			total: issues.length,
-			assignees: (await listAssignableUsers(db, p.id)).map(({ id, name }) => ({ id, name })),
+			assignees: (await listAssignableUsers(db, p.id)).map(({ id, name, romaji, image }) => ({
+				id,
+				name,
+				romaji,
+				image
+			})),
 			categories: await listCategories(ctx, 'ACME'),
 			milestones: await listMilestones(ctx, 'ACME'),
 			deletedIssues: await listDeletedIssues(ctx, 'ACME')
@@ -362,7 +367,7 @@ describe('getIssueListRows', () => {
 		before = roundTrips(db);
 		const rows = await getIssueListRows(as(member), 'ACME', {}, sort);
 		expect(roundTrips(db) - before).toBe(2);
-		expect(rows.issues.find((i) => i.number === 1)?.assigneeNames).toEqual([
+		expect(rows.issues.find((i) => i.number === 1)?.assignees.map((u) => u.name)).toEqual([
 			guest.name,
 			member.name
 		]);
@@ -381,7 +386,7 @@ describe('getIssueListRows', () => {
 		await deleteCategory(as(admin), 'ACME', c2.id);
 		const rows = await getIssueListRows(as(member), 'ACME', {}, { key: 'number', order: 'desc' });
 		const x = rows.issues.find((i) => i.title === 'X');
-		expect(x?.assigneeNames).toEqual([member.name]);
+		expect(x?.assignees.map((u) => u.name)).toEqual([member.name]);
 		expect(x?.categoryNames).toEqual([c1.name, c3.name]);
 	});
 
@@ -515,7 +520,12 @@ describe('getNewIssueRows', () => {
 		expect(roundTrips(db) - before).toBe(1);
 		expect(rows).toEqual({
 			project: p,
-			assignable: (await listAssignableUsers(db, p.id)).map(({ id, name }) => ({ id, name })),
+			assignable: (await listAssignableUsers(db, p.id)).map(({ id, name, romaji, image }) => ({
+				id,
+				name,
+				romaji,
+				image
+			})),
 			categories: await listCategories(ctx, 'ACME'),
 			milestones: await listMilestones(ctx, 'ACME'),
 			parentCandidates: await listParentCandidates(ctx, 'ACME'),

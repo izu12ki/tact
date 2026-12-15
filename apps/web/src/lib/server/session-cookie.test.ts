@@ -26,6 +26,8 @@ async function setup(opts: { url?: string; secret?: string } = {}) {
 	const authCtx = await auth.$context;
 	base.hashPassword = (pw) => authCtx.password.hash(pw);
 	await createFirstAdmin(base, { name: '管理者', email: 'admin@example.com', passwordKey: KEY });
+	// アイコン写真（user.image）も Cookie と DB から読めることを、getSession と比べて確かめる
+	await db.update(user).set({ image: ADMIN.image }).where(eq(user.email, ADMIN.email));
 	const read = createSessionCookieReader(authCtx);
 	const names = {
 		token: authCtx.authCookies.sessionToken.name,
@@ -65,7 +67,8 @@ async function setup(opts: { url?: string; secret?: string } = {}) {
 						id: s.user.id,
 						name: s.user.name,
 						email: s.user.email,
-						role: s.user.role as Actor['role']
+						role: s.user.role as Actor['role'],
+						image: s.user.image ?? null
 					}
 				: s;
 		// ここで決めたときは getSession と同じ答えでなければならない
@@ -97,7 +100,8 @@ async function setup(opts: { url?: string; secret?: string } = {}) {
 							id: s.user.id,
 							name: s.user.name,
 							email: s.user.email,
-							role: s.user.role as Actor['role']
+							role: s.user.role as Actor['role'],
+							image: s.user.image ?? null
 						}
 				: s;
 		if (fast !== undefined) expect(fast).toEqual(slow);
@@ -154,7 +158,12 @@ function mixAlphabet(v: string) {
 	return v.replace(/[-_]/, (c) => (c === '-' ? '+' : '/'));
 }
 
-const ADMIN = { name: '管理者', email: 'admin@example.com', role: 'admin' };
+const ADMIN = {
+	name: '管理者',
+	email: 'admin@example.com',
+	role: 'admin',
+	image: '0193a5b0-0000-7000-8000-000000000001'
+};
 
 afterEach(() => {
 	vi.useRealTimers();

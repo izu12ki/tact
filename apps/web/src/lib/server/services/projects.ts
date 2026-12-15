@@ -302,18 +302,27 @@ export async function removeMember(ctx: AppContext, key: string, userId: string)
 	]);
 }
 
+/**
+ * 担当者の候補に付ける、ふりがな（メンションの候補）とアイコン写真の ID。
+ * 別名を付ける（UNION の列名と、assignable-cache.ts が JSON を作るときの列名になる）
+ */
+const profileColumns = {
+	romaji: sql<string | null>`${user.nameRomaji}`.as('romaji'),
+	image: sql<string | null>`${user.image}`.as('image')
+};
+
 /** 担当者にできる人（有効な管理者と参加者）。batch にも入れられる */
 export function assignableUsersQuery(db: DB, of: ProjectCond) {
 	// 「管理者または参加者」を OR で書くと、SQLite はユーザー表を全件読む（インスタンスのユーザーの数だけ D1 の読み取りが
 	// 増える）。参加者（参加の索引から結合）と管理者（部分索引 user_admin_idx。条件はリテラルで書く）を別々に引いて合わせる。
 	// UNION で、参加の行が残っている管理者を 1 回にする。「ID の一覧で user を引く」形より、結合のほうが読む行が少ない
 	const members = db
-		.select({ id: user.id, name: user.name, role: user.role })
+		.select({ id: user.id, name: user.name, ...profileColumns, role: user.role })
 		.from(projectMember)
 		.innerJoin(user, eq(user.id, projectMember.userId))
 		.where(and(of(projectMember.projectId), isNull(user.disabledAt)));
 	const admins = db
-		.select({ id: user.id, name: user.name, role: user.role })
+		.select({ id: user.id, name: user.name, ...profileColumns, role: user.role })
 		.from(user)
 		.where(and(sql`${user.role} = 'admin'`, isNull(user.disabledAt)));
 	return union(members, admins).orderBy(sql`"name"`);

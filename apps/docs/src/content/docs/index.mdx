@@ -26,12 +26,12 @@ hero:
       variant: minimal
 ---
 
-import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
 
 <LinkCard
-	title="デモを見る"
-	description="閲覧専用のアカウントで、実際の画面を見られます。起票やドラッグなど、デモでは試せない操作も紹介しています。"
-	href="/guides/demo/"
+  title="デモを見る"
+  description="閲覧専用のアカウントで、実際の画面を見られます。起票やドラッグなど、デモでは試せない操作も紹介しています。"
+  href="/guides/demo/"
 />
 
 ![課題一覧からカンバン、タイムラインへ切り替え、タイムラインを週の表示にする様子](/screens/overview.gif)
@@ -39,48 +39,64 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 ## できること
 
 <CardGrid>
-	<Card title="課題管理" icon="list-format">
-		課題番号（`ACME-12` 形式）、ステータス・種別（プロジェクトごとに変更できる）、優先度、複数の担当者、開始日と期限、複数のカテゴリー、マイルストーン、親子階層の課題、カスタム属性をサポートし、これらの属性で検索が可能。
-	</Card>
-	<Card title="カンバン" icon="puzzle">
-		ドラッグで列の移動と並び替えができます。列は最初に 25 件を出し、下へスクロールすると続きを読み込みます。完了の列は最近完了にしたものが上です。
-	</Card>
-	<Card title="タイムライン" icon="analytics">
-		課題を開始日から期限までのバーで並べ、ドラッグで日程を変えます。土日と日本の祝日は灰色で表示します（[タイムライン](/guides/timeline/)）。
-	</Card>
-	<Card title="エディタ" icon="pencil">
-		課題の説明とコメントを見たまま編集できる Markdown エディタ。表、ファイルの貼り付け・ドロップ、`@` メンションに対応しています。本文やコメントに書いた課題キー（`PROJ-12`）は、その課題へのリンクになります。
-	</Card>
-	<Card title="コメント" icon="comment">
-		絵文字でリアクションできます。カスタム絵文字も登録できます。
-	</Card>
-	<Card title="添付ファイル" icon="document">
-		Cloudflare R2 に保存します。
-	</Card>
-	<Card title="顧客ゲスト・閲覧者" icon="padlock">
-		顧客を「ゲスト」として招待し、参加しているプロジェクトだけを見せます。ゲストは課題の起票・編集とコメントができます（削除はできません）。見せるだけの相手は「閲覧者」として招待すると、起票・編集・コメント・添付が一切できません（[権限](/reference/permissions/)）。
-	</Card>
-	<Card title="チーム" icon="star">
-		ユーザーを名前の付いたチームにまとめ、チームごとプロジェクトに参加させます。チームに人を足す・外すと、そのチームが入っているプロジェクトの参加者も変わります。個人として追加した人は、チームから外れても残ります（[権限](/reference/permissions/)）。
-	</Card>
-	<Card title="通知" icon="information">
-		担当の割り当て、ステータスの変更、コメント、`@` メンションをアプリ内で通知します。担当の割り当てとメンションはメールでも知らせます。
-	</Card>
-	<Card title="Slack 連携" icon="slack">
-		自分に関わる通知を Slack の DM で受け取れます（[Slack 連携](/guides/slack/)）。
-	</Card>
-	<Card title="Webhook" icon="rocket">
-		課題の起票・更新・コメント・削除を、プロジェクトごとに指定した URL へ JSON で送ります。署名付きです（[Webhook](/guides/webhook/)）。
-	</Card>
-	<Card title="表示" icon="moon">
-		ダークモードと、文字の大きさの切り替えに対応しています。
-	</Card>
-	<Card title="REST API" icon="setting">
-		各自が発行する API キーで、課題の一括起票・一括修正やスケジュールの作成ができます。キーは発行した人の権限の範囲で動きます。AI エージェント用の Skill（Claude Code や Codex などで使える Agent Skills 形式）を同梱しています。
-	</Card>
-	<Card title="メール" icon="email">
-		招待、パスワードリセット、担当の割り当てとメンションの通知をメールで送ります。SMTP2GO、Resend、Cloudflare Email Sending のどれかで送信します。メール設定なしでも招待リンクを手渡しできます（[メール送信の設定](/guides/mail/)）。
-	</Card>
+  <Card title="課題管理" icon="list-format">
+    課題番号（`ACME-12`
+    形式）、ステータス・種別（プロジェクトごとに変更できる）、優先度、複数の担当者、開始日と期限、複数のカテゴリー、マイルストーン、親子階層の課題、カスタム属性をサポートし、これらの属性で検索が可能。
+  </Card>
+  <Card title="カンバン" icon="puzzle">
+    ドラッグで列の移動と並び替えができます。列は最初に 25
+    件を出し、下へスクロールすると続きを読み込みます。完了の列は最近完了にしたものが上です。
+  </Card>
+  <Card title="タイムライン" icon="analytics">
+    課題を開始日から期限までのバーで並べ、ドラッグで日程を変えます。土日と日本の祝日は灰色で表示します（[タイムライン](/guides/timeline/)）。
+  </Card>
+  <Card title="エディタ" icon="pencil">
+    課題の説明とコメントを見たまま編集できる Markdown
+    エディタ。表、ファイルの貼り付け・ドロップ、`@`
+    メンションに対応しています。メンションの候補は、名前のほか、各自がアカウントで設定したふりがな（アルファベット）でも探せます。本文やコメントに書いた課題キー（`PROJ-12`）は、その課題へのリンクになります。
+  </Card>
+  <Card title="コメント" icon="comment">
+    絵文字でリアクションできます。カスタム絵文字も登録できます。
+  </Card>
+  <Card title="添付ファイル" icon="document">
+    Cloudflare R2 に保存します。
+  </Card>
+  <Card title="アイコン写真" icon="seti:image">
+    各自がアカウントでアイコン写真を登録でき、課題の担当者の欄、課題一覧・カンバン・タイムライン、担当者の絞り込みとメンションの候補で名前と一緒に出ます。登録していない人は名前の
+    1 文字目を出します。
+  </Card>
+  <Card title="顧客ゲスト・閲覧者" icon="padlock">
+    顧客を「ゲスト」として招待し、参加しているプロジェクトだけを見せます。ゲストは課題の起票・編集とコメントができます（削除はできません）。見せるだけの相手は「閲覧者」として招待すると、起票・編集・コメント・添付が一切できません（[権限](/reference/permissions/)）。
+  </Card>
+  <Card title="チーム" icon="star">
+    ユーザーを名前の付いたチームにまとめ、チームごとプロジェクトに参加させます。チームに人を足す・外すと、そのチームが入っているプロジェクトの参加者も変わります。個人として追加した人は、チームから外れても残ります（[権限](/reference/permissions/)）。
+  </Card>
+  <Card title="通知" icon="information">
+    担当の割り当て、ステータスの変更、コメント、`@`
+    メンションをアプリ内で通知します。担当の割り当てとメンションはメールでも知らせます。
+  </Card>
+  <Card title="Slack 連携" icon="slack">
+    自分に関わる通知を Slack の DM で受け取れます（[Slack
+    連携](/guides/slack/)）。
+  </Card>
+  <Card title="Webhook" icon="rocket">
+    課題の起票・更新・コメント・削除を、プロジェクトごとに指定した URL へ JSON
+    で送ります。署名付きです（[Webhook](/guides/webhook/)）。
+  </Card>
+  <Card title="表示" icon="moon">
+    ダークモードと、文字の大きさの切り替えに対応しています。
+  </Card>
+  <Card title="REST API" icon="setting">
+    各自が発行する API
+    キーで、課題の一括起票・一括修正やスケジュールの作成ができます。キーは発行した人の権限の範囲で動きます。AI
+    エージェント用の Skill（Claude Code や Codex などで使える Agent Skills
+    形式）を同梱しています。
+  </Card>
+  <Card title="メール" icon="email">
+    招待、パスワードリセット、担当の割り当てとメンションの通知をメールで送ります。SMTP2GO、Resend、Cloudflare
+    Email Sending
+    のどれかで送信します。メール設定なしでも招待リンクを手渡しできます（[メール送信の設定](/guides/mail/)）。
+  </Card>
 </CardGrid>
 
 ## 使い始める
@@ -88,7 +104,19 @@ import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
 利用者ごとに自分の Cloudflare アカウントへデプロイして使います（SaaS としての提供はありません）。小規模なチームなら Cloudflare の Workers の無料プランで動きます。
 
 <CardGrid>
-	<LinkCard title="必要なもの" description="用意するアカウントと、デプロイ作業をする PC に入れるツール" href="/guides/requirements/" />
-	<LinkCard title="Workers のプランと上限" description="無料プランの上限と、画面ごとの CPU 時間、D1 の読み取りの目安、無料プランでホスティングできる限界の推定" href="/guides/workers-plan/" />
-	<LinkCard title="デプロイ手順" description="ソースの取得から初期セットアップ画面を開くまで" href="/guides/deploy/" />
+  <LinkCard
+    title="必要なもの"
+    description="用意するアカウントと、デプロイ作業をする PC に入れるツール"
+    href="/guides/requirements/"
+  />
+  <LinkCard
+    title="Workers のプランと上限"
+    description="無料プランの上限と、画面ごとの CPU 時間、D1 の読み取りの目安、無料プランでホスティングできる限界の推定"
+    href="/guides/workers-plan/"
+  />
+  <LinkCard
+    title="デプロイ手順"
+    description="ソースの取得から初期セットアップ画面を開くまで"
+    href="/guides/deploy/"
+  />
 </CardGrid>

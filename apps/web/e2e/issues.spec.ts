@@ -2143,3 +2143,133 @@ test('変更付きのコメントを別のタブが消した後で属性を保�
 	expect(errors.filter((m) => m.includes('each_key_duplicate'))).toEqual([]);
 	problems.length = 0;
 });
+
+test('ふりがな（アルファベット）でメンションでき、アイコン写真が担当者・一覧・ボード・タイムラインに出る', async ({
+	page,
+	newPage
+}) => {
+	const admin = await newPage();
+	await login(admin, ADMIN);
+	await createProject(admin, 'FACE', '似顔絵システム');
+	const url = await invite(admin, 'face@example.com', 'member', '似顔絵システム');
+	await acceptInvite(page, url, '写真 太郎');
+	const avatarImg = /^\/avatars\/[0-9a-f-]{36}\.(webp|jpg)$/;
+
+	// 1. アカウントでふりがなを保存する（英字以外は断る）
+	await page.goto('/account');
+	const profile = page.locator('form', { has: page.getByLabel('ふりがな（アルファベット）') });
+	const nameInput = profile.getByLabel('名前', { exact: true });
+	const romajiInput = page.getByLabel('ふりがな（アルファベット）');
+	await romajiInput.fill('しゃしん');
+	await profile.getByRole('button', { name: '保存' }).click();
+	await expect(page.getByText('半角の英字で入力してください')).toBeVisible();
+	await romajiInput.fill('  Shashin   Taro ');
+	await profile.getByRole('button', { name: '保存' }).click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	// 保存した後も、変えなかった名前の欄を空にしない（ふりがなは整えた値を出す）
+	await expect(nameInput).toHaveValue('写真 太郎');
+	await expect(romajiInput).toHaveValue('Shashin Taro');
+	// 何も変えずに保存しても、どちらの欄も空にしない
+	await expect(page.getByText('保存しました')).toBeHidden();
+	await profile.getByRole('button', { name: '保存' }).click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	await expect(nameInput).toHaveValue('写真 太郎');
+	await expect(romajiInput).toHaveValue('Shashin Taro');
+	await page.reload();
+	await expect(romajiInput).toHaveValue('Shashin Taro');
+
+	// 2. 写真がなければ名前の 1 文字目。写真を設定すると、縮めて送り、サイドバーにもすぐ出る
+	const sidebarAvatar = page.getByTestId('user-menu-trigger').locator('.avatar');
+	await expect(sidebarAvatar).toHaveAttribute('data-initial', '写');
+	await page
+		.getByLabel('画像', { exact: true })
+		.setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: PNG });
+	await expect(page.getByRole('button', { name: '設定' })).toBeEnabled();
+	await page.getByRole('button', { name: '設定' }).click();
+	await expect(page.getByText('アイコン写真を設定しました')).toBeVisible();
+	await expect(sidebarAvatar).toHaveAttribute('src', avatarImg);
+	const src = (await sidebarAvatar.getAttribute('src'))!;
+	const res = await page.request.get(src);
+	expect(res.status()).toBe(200);
+	expect(res.headers()['content-type']).toMatch(/^image\/(webp|jpeg)$/);
+
+	// 3. 自分を担当者にすると、属性の担当者の欄にアイコンと名前が出る
+	await createIssue(page, 'FACE', '写真の課題', { start: jstDay(0), due: jstDay(2) });
+	const assignee = page.locator('summary', { has: page.locator('#issue-assignee-page-value') });
+	await assignee.click();
+	const option = page.locator('label', { has: page.getByRole('checkbox', { name: '写真 太郎' }) });
+	await expect(option.locator('img.avatar')).toHaveAttribute('src', avatarImg);
+	await option.getByRole('checkbox').check();
+	await page.getByRole('button', { name: '保存' }).click();
+	await expect(page.getByText('保存しました')).toBeVisible();
+	await page.reload();
+	await expect(page.locator('#issue-assignee-page-value')).toHaveText('写真 太郎');
+	await expect(page.locator('#issue-assignee-page-value img.avatar')).toHaveAttribute(
+		'src',
+		avatarImg
+	);
+
+	// 4. 課題一覧の行と、担当者の絞り込みの選択肢
+	await page.goto('/projects/FACE');
+	const row = page.locator('.issue-row', { hasText: '写真の課題' });
+	await expect(row.locator('.who')).toHaveText('写真 太郎');
+	await expect(row.locator('.who img.avatar')).toHaveAttribute('src', avatarImg);
+	await page.locator('summary[aria-labelledby^="filter-assignee-"]').click();
+	await expect(
+		page
+			.locator('label', { has: page.getByRole('checkbox', { name: '写真 太郎' }) })
+			.locator('img.avatar')
+	).toHaveAttribute('src', avatarImg);
+	// 写真のない管理者は名前の 1 文字目
+	await expect(
+		page
+			.locator('label', { has: page.getByRole('checkbox', { name: '管理者' }) })
+			.first()
+			.locator('.avatar')
+	).toHaveAttribute('data-initial', '管');
+	await page.keyboard.press('Escape');
+
+	// 5. ボードのカード
+	await page.goto('/projects/FACE/board');
+	await expect(
+		page.locator('li', { hasText: '写真の課題' }).locator('.who img.avatar')
+	).toHaveAttribute('src', avatarImg);
+
+	// 6. タイムラインの行と、担当者の絞り込み（選ぶと絞り込む）
+	await page.goto('/projects/FACE/timeline');
+	await expect(page.getByTestId('open-1').locator('..').locator('img.avatar')).toHaveAttribute(
+		'src',
+		avatarImg
+	);
+	await page.locator('#tl-assignee').click();
+	const tlOption = page.getByRole('radio', { name: '写真 太郎' });
+	await expect(page.locator('label', { has: tlOption }).locator('img.avatar')).toHaveAttribute(
+		'src',
+		avatarImg
+	);
+	await tlOption.check();
+	await expect(page).toHaveURL(/assignee=[0-9a-f-]{36}/);
+	await expect(page.locator('#tl-assignee-value')).toHaveText('写真 太郎');
+	await expect(page.locator('#tl-assignee-value img.avatar')).toHaveAttribute('src', avatarImg);
+
+	// 7. 管理者がコメントで @shashin と打つと、名前に含まれなくても候補に出る（アイコンとふりがな付き）
+	await admin.goto('/projects/FACE/issues/1');
+	const box = admin.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(box).toHaveAttribute('contenteditable', 'true');
+	await box.click();
+	await admin.keyboard.type('@taro');
+	const menu = admin.getByRole('listbox', { name: 'メンションする人' });
+	await expect(menu.getByRole('option')).toHaveCount(1);
+	const cand = menu.getByRole('option', { name: /写真 太郎/ });
+	await expect(cand.locator('img.avatar')).toHaveAttribute('src', avatarImg);
+	await expect(cand).toContainText('Shashin Taro');
+	await cand.click();
+	await expect(admin.locator('#new-comment')).toHaveValue(/^@\[写真 太郎\]\(user:[0-9a-f-]{36}\)/);
+
+	// 8. 写真を外すと、名前の 1 文字目に戻る（外した写真は開けない）
+	await page.goto('/account');
+	await page.getByRole('button', { name: '写真を外す' }).click();
+	await expect(page.getByText('アイコン写真を外しました')).toBeVisible();
+	await expect(sidebarAvatar).toHaveAttribute('data-initial', '写');
+	await expect.poll(async () => (await page.request.get(src)).status()).toBe(404);
+});

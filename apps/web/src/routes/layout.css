@@ -696,6 +696,13 @@
 		white-space: nowrap;
 		color: var(--foreground);
 	}
+	/* 担当者のアイコンと名前（名前は .truncate で切る） */
+	.issue-row .who {
+		display: flex;
+		align-items: center;
+		gap: 0.375rem;
+		min-width: 0;
+	}
 	.issue-row .title {
 		font-weight: 500;
 	}
@@ -780,9 +787,20 @@
 		box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 	}
 	.mention-menu li {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
 		padding: 6px 8px;
 		border-radius: var(--radius-sm);
 		cursor: pointer;
+	}
+	/* ふりがな（アルファベット）。名前の右に小さく出す */
+	.mention-menu .romaji {
+		margin-left: auto;
+		flex-shrink: 1;
+		color: var(--muted-foreground);
+		font-size: 0.75rem;
 	}
 	.mention-menu li[aria-selected='true'],
 	.mention-menu li:hover {
