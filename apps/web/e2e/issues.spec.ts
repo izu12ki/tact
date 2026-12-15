@@ -589,6 +589,19 @@ test('画面下のコメント欄で、コメントと属性の変更を 1 回�
 	// たたんでもフォーカスは欄の中に残り、欄は開き直さない
 	await expect(bar.locator(':focus')).toHaveCount(1);
 	await expect(barStatus).toHaveCount(0);
+	// たたんだ欄の「属性の変更」・余白を押しても、エディタを押したときと同じく広がってエディタに入力できる
+	const hint = bar.getByRole('button', { name: '属性の変更' });
+	await hint.click();
+	await expect(barStatus).toBeVisible();
+	await expect(box).toBeFocused();
+	await expect(hint).toHaveCount(0);
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await expect(hint).toBeVisible();
+	await bar.click({ position: { x: barBox.width / 2, y: 3 } });
+	await expect(barStatus).toBeVisible();
+	await expect(box).toBeFocused();
+	await bar.getByRole('button', { name: '閉じる' }).click();
+	await expect(barStatus).toHaveCount(0);
 
 	// 3. どちらも空で「登録」すると、送らずに欄で知らせる
 	await box.click();

@@ -43,6 +43,7 @@
 		Pencil,
 		Plus,
 		Shapes,
+		SquarePen,
 		Tag,
 		TextQuote,
 		Timer,
@@ -724,6 +725,19 @@
 	function closeBar() {
 		barOpenFor = null;
 		barError = null;
+	}
+	/** たたんだ欄の「属性の変更」・余白を押したとき。エディタを押したときと同じく、広げてエディタにフォーカスする */
+	function openBarFromOutsideEditor() {
+		openBar();
+		focusCommentEditor();
+	}
+	/** たたんだ欄の余白（エディタ・ボタンなどの外）を押して離したとき */
+	function onBarPointerUp(e: PointerEvent) {
+		if (barOpen || e.button !== 0) return;
+		const target = e.target as Element;
+		// エディタは自分で広げる（押した位置にキャレットを置く）。帯の「復元する」などのボタンでは広げない
+		if (target.closest('.bar-editor, button, a, input, select, textarea, label')) return;
+		openBarFromOutsideEditor();
 	}
 	/** 押した「閉じる」「登録」は消えてフォーカスが body に落ちるので、たたんだエディタに戻す（欄は開かない） */
 	async function focusCollapsedEditor() {
@@ -1596,6 +1610,7 @@
 				aria-label="コメントと属性の変更"
 				bind:this={commentFormEl}
 				oninput={onCommentInput}
+				onpointerup={onBarPointerUp}
 				onformdata={dropUnchangedBar}
 				{@attach submitOnShortcut()}
 			>
@@ -1660,6 +1675,11 @@
 								idPrefix={`bar-${variant}`}
 							/>
 						{/key}
+					{:else}
+						<!-- たたんだ欄では、広げたときに属性の欄が出る場所に置く。押すとエディタを押したときと同じく広がる -->
+						<button type="button" class="bar-hint" onclick={openBarFromOutsideEditor}>
+							<SquarePen />属性の変更
+						</button>
 					{/if}
 				</div>
 				{#if barOpen}
@@ -1991,6 +2011,33 @@
 	.bar-main {
 		display: grid;
 		gap: 12px;
+	}
+	/* たたんだ欄は、エディタの右に「属性の変更」を並べる（幅があれば、下の .wide の属性の列に置く） */
+	.new-comment:not(.open) .bar-main {
+		grid-template-columns: minmax(0, 1fr) auto;
+	}
+	/* 左に区切りの線を引き、エディタと同じ高さで右の列を埋める（列のどこを押しても広がる） */
+	.bar-hint {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		align-self: stretch;
+		padding: 0 8px 0 16px;
+		border: none;
+		border-left: 1px solid var(--border);
+		background: transparent;
+		color: var(--muted-foreground);
+		font-size: 0.8125rem;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.bar-hint:hover {
+		color: var(--foreground);
+	}
+	.bar-hint :global(svg) {
+		width: 16px;
+		height: 16px;
+		flex-shrink: 0;
 	}
 	/* 幅があれば、左にエディタ・右に属性。狭ければ属性をエディタの下に並べる */
 	.new-comment.wide .bar-main {
