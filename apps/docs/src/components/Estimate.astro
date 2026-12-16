@@ -1,0 +1,47 @@
+---
+/**
+ * 見積もりの結論を目立たせる枠。
+ * 最初の段落が結論で、その中の太字（人数や金額）を大きく出す。2 つ目からの段落は条件などの補足として小さく出す。
+ */
+---
+
+<div class="estimate">
+	<slot />
+</div>
+
+<style>
+	.estimate {
+		margin-top: 1.25rem;
+		padding: 1.25rem 1.5rem;
+		border: 1px solid color-mix(in srgb, var(--sl-color-accent) 40%, transparent);
+		border-inline-start-width: 0.375rem;
+		border-radius: 0.75rem;
+		background-color: color-mix(in srgb, var(--sl-color-accent) 7%, transparent);
+	}
+	.estimate > :global(p:first-child) {
+		margin: 0;
+		color: var(--sl-color-white);
+		font-size: var(--sl-text-lg);
+		font-weight: 600;
+		line-height: 1.75;
+	}
+	.estimate > :global(p:first-child strong) {
+		color: var(--sl-color-text-accent);
+		font-size: 1.5em;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.2;
+		white-space: nowrap;
+	}
+	.estimate > :global(p + p) {
+		margin-top: 0.75rem;
+		color: var(--sl-color-gray-2);
+		font-size: var(--sl-text-sm);
+		line-height: 1.7;
+	}
+	@media (max-width: 30rem) {
+		.estimate {
+			padding: 1rem 1.125rem;
+		}
+	}
+</style>

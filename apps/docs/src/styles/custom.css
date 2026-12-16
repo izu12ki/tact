@@ -5,3 +5,56 @@ h2,
 .link-title {
 	word-break: auto-phrase;
 }
+
+/*
+ * 表: 枠で囲み、見出しの行に薄い背景を付ける。表のすぐ後の段落や箇条書きとの間を空ける。
+ * 表は中身の幅（本文の幅まで）にし、本文の幅で折り返しても収まらない分は横にスクロールする
+ */
+.sl-markdown-content table:not(:where(.not-content *)) {
+	display: block;
+	width: max-content;
+	max-width: 100%;
+	overflow-x: auto;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 0.5rem;
+	border-collapse: separate;
+	border-spacing: 0;
+	font-size: 0.9375rem;
+	line-height: 1.6;
+}
+.sl-markdown-content table:not(:where(.not-content *)) + * {
+	margin-top: 1.5rem;
+}
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+	padding: 0.625rem 1rem;
+	border-bottom: 1px solid var(--sl-color-gray-5);
+	word-break: auto-phrase;
+}
+.sl-markdown-content :is(th:first-child, td:first-child):not(:where(.not-content *)) {
+	padding-inline-start: 1rem;
+	min-width: 11em;
+}
+.sl-markdown-content :is(th:last-child, td:last-child):not(:where(.not-content *)) {
+	padding-inline-end: 1rem;
+}
+.sl-markdown-content tr:last-child > td:not(:where(.not-content *)) {
+	border-bottom: 0;
+}
+.sl-markdown-content th:not(:where(.not-content *)) {
+	background-color: color-mix(in srgb, var(--sl-color-gray-5) 30%, transparent);
+}
+/* 角を丸めた枠から見出しの背景がはみ出さないよう、見出しの両端の角も丸める */
+.sl-markdown-content tr:first-child > th:first-child:not(:where(.not-content *)) {
+	border-start-start-radius: calc(0.5rem - 1px);
+}
+.sl-markdown-content tr:first-child > th:last-child:not(:where(.not-content *)) {
+	border-start-end-radius: calc(0.5rem - 1px);
+}
+.sl-markdown-content td:not(:where(.not-content *)) {
+	font-variant-numeric: tabular-nums;
+}
+@media (max-width: 50rem) {
+	.sl-markdown-content :is(th:first-child, td:first-child):not(:where(.not-content *)) {
+		min-width: 8em;
+	}
+}
