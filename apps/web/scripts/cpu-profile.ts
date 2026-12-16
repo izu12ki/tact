@@ -9,7 +9,7 @@
 // route は `/path`、`GET /path`、`LOGIN`（ログインそのもの）、`SAVE <key>/<番号>`（課題の保存。タイトルを毎回変え、
 // 1 回ごとに番号を 1 つ進める）、`CREATE <key>`（起票。毎回 1 件増える）。--form 'assigneeIds=<id>&...' で SAVE・CREATE に項目を足せる。
 // `CMD <id>/<名前>`（remote command。引数は --arg に JSON で渡す。id はビルドした client の JS
-// （.svelte-kit/cloudflare/client/_app/immutable/）の中の `<id>/<名前>` の文字列から読む）。
+// （.svelte-kit/output/client/_app/immutable/）の中の `<id>/<名前>` の文字列から読む）。
 // --arg の中の `{n}` は回の番号（0 から）、`{uuid}` は回ごとの UUID、`"{nums:K}"`（引用符ごと）は n 回目の
 // [n*K+1, …, n*K+K] の配列に置き換える（書き込む command を、毎回別の課題・別の操作として呼ぶため）。
 // 出力は route ごとの「CPU ms/回・D1 往復・ステータス」。
@@ -279,7 +279,7 @@ function binaryForm(data: Record<string, unknown>): Uint8Array<ArrayBuffer> {
  */
 function remoteId(name: string): string {
 	const dir = fileURLToPath(
-		new URL('../.svelte-kit/cloudflare/client/_app/immutable/', import.meta.url)
+		new URL('../.svelte-kit/output/client/_app/immutable/', import.meta.url)
 	);
 	const pattern = new RegExp(`["'\`]([a-z0-9]+)/${name}["'\`]`);
 	for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
