@@ -14,7 +14,7 @@ import {
 	seedUser
 } from '../test-utils';
 import { uploadAttachment } from './attachments';
-import { deleteComment } from './comments';
+import { addComment, deleteComment } from './comments';
 import { getIssueDetailRows } from './issue-detail';
 import {
 	createIssue,
@@ -303,6 +303,20 @@ describe('updateIssueWithComment', () => {
 		expect(roundTrips(db) - before).toBe(3);
 		await flush();
 		expect(roundTrips(db) - before).toBe(3);
+	});
+
+	it('コメントの投稿（addComment）も同じ往復で、受け取る人に commented の通知', async () => {
+		const before = roundTrips(db);
+		const { id } = await addComment(as(admin), 'ACME', 1, { body: '確認しました' });
+		// 読み取り（アクセス・課題・受け取り手・webhook）・書き込み（コメント・更新日時・ウォッチ）・通知の書き込み
+		expect(roundTrips(db) - before).toBe(3);
+		await flush();
+		expect(roundTrips(db) - before).toBe(3);
+		for (const a of [guest, member])
+			expect(await notificationsOf(a)).toEqual([
+				{ type: 'commented', commentId: id, fromStatus: null, toStatus: null }
+			]);
+		expect(await notificationsOf(admin)).toEqual([]);
 	});
 
 	it('コメントを送らない保存（updateIssue）は、本文を受け取っても今と同じ', async () => {
