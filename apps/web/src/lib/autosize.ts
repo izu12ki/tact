@@ -7,8 +7,11 @@ import type { Attachment } from 'svelte/attachments';
  */
 export const autosize: Attachment<HTMLTextAreaElement> = (el) => {
 	const fit = () => {
+		// 測る間は CSS の min-height を外す（置く側の高さいっぱいに広げる min-height: 100% などを、内容の高さとして残さない）
+		el.style.minHeight = '0';
 		el.style.height = 'auto';
 		el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+		el.style.minHeight = '';
 	};
 	// form.reset() は input を発火しないので、値が戻った後に測り直す
 	const onReset = () => requestAnimationFrame(fit);

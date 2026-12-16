@@ -28,6 +28,7 @@
 		mentionCandidates,
 		label,
 		compact = false,
+		fill = false,
 		...rest
 	}: HTMLTextareaAttributes & {
 		value?: string;
@@ -40,6 +41,11 @@
 		 * エディタは作り直さないので、切り替えても入力とキャレットはそのまま
 		 */
 		compact?: boolean;
+		/**
+		 * true の間は、置く側が決めた高さいっぱいに広げる（入力の領域を伸ばし、ツールバーは下端に置く）。
+		 * 課題の詳細の下の広げたコメント欄で、右の属性の下端に揃えるのに使う
+		 */
+		fill?: boolean;
 	} = $props();
 
 	const MODE_KEY = 'md-editor-mode';
@@ -374,7 +380,7 @@
 	const keepFocus = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<div class="editor" class:compact style:--rows={minRows}>
+<div class="editor" class:compact class:fill style:--rows={minRows}>
 	<textarea
 		bind:this={textarea}
 		bind:value
@@ -572,6 +578,23 @@
 	}
 	.hint {
 		font-size: 0.75rem;
+	}
+	/* 置く側が決めた高さいっぱいに広げる。入力の領域（textarea か .body-wrap の 1 つだけが出ている）の行を伸ばし、
+	   ツールバーの行は下端に置く。メンションの候補は position: fixed なので行に入らない。
+	   入力の領域は上限（--editor-max-height）より高く伸ばすときも埋めるよう、min-height で伸ばす（max-height より強い） */
+	.fill {
+		height: 100%;
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.fill textarea {
+		min-height: 100%;
+	}
+	.fill .body-wrap:not([hidden]) {
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
+	}
+	.fill .editor-body {
+		min-height: max(calc(var(--rows) * 1.7em + 20px), 100%);
 	}
 	/* 1 行の欄: 入力の右に添付のボタンだけを並べる。書式のボタンなどは隠すだけ（作り直さない） */
 	.compact {

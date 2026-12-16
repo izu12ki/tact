@@ -715,6 +715,7 @@
 	const barOpen = $derived(barOpenFor === issueKey);
 	/** 欄の幅（広ければ属性をエディタの右に、狭ければ下に並べる） */
 	let barWidth = $state(0);
+	const barWide = $derived(barWidth >= 840);
 	/** 送らずに止めたときに欄に出す文（コメントも属性の変更もないとき） */
 	let barError = $state<string | null>(null);
 	/** たたんだ後にフォーカスだけ戻すとき、その focusin で欄を開き直さない（押して開くのは pointerup） */
@@ -1611,7 +1612,7 @@
 				{...commentForm}
 				class="new-comment"
 				class:open={barOpen}
-				class:wide={barWidth >= 840}
+				class:wide={barWide}
 				bind:clientWidth={barWidth}
 				aria-label="コメントと属性の変更"
 				bind:this={commentFormEl}
@@ -1657,6 +1658,7 @@
 							{...post.fields.body.as('text')}
 							rows={4}
 							compact={!barOpen}
+							fill={barOpen && barWide}
 							placeholder="コメント（@を入力してメンバーに通知）"
 							label="コメントを追加"
 							projectKey={ref.key}
@@ -1997,7 +1999,8 @@
 		z-index: 5;
 		display: grid;
 		gap: 10px;
-		padding: 8px 10px;
+		/* 左右の余白は広げた欄と同じにする（広げてもエディタの左端と幅が変わらないように） */
+		padding: 8px 16px;
 		border: 1px solid var(--border);
 		border-radius: var(--radius-md);
 		background: var(--card);
@@ -2018,17 +2021,19 @@
 		display: grid;
 		gap: 12px;
 	}
-	/* たたんだ欄は、幅によらずエディタを広く取り、右端に「属性の変更」を並べる */
+	/* たたんだ欄は、エディタの右に「属性の変更」を並べる（幅のある欄は、下の .wide で広げた欄と同じ列にする） */
 	.new-comment:not(.open) .bar-main {
 		grid-template-columns: minmax(0, 1fr) auto;
 	}
-	/* 左に区切りの線を引き、エディタと同じ高さにする */
+	/* 左に区切りの線を引き、エディタと同じ高さにする。中身は右端に寄せる
+	   （幅のある欄では右の列いっぱいに広がるので、広げたときの属性・「登録」の右端と揃う） */
 	.bar-hint {
 		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 8px;
 		align-self: stretch;
-		padding: 0 8px 0 16px;
+		padding: 0 0 0 16px;
 		border: none;
 		border-left: 1px solid var(--border);
 		background: transparent;
@@ -2045,10 +2050,17 @@
 		height: 16px;
 		flex-shrink: 0;
 	}
-	/* 広げた欄は、幅があれば左にエディタ・右に属性。狭ければ属性をエディタの下に並べる */
-	.new-comment.wide.open .bar-main {
+	/* 幅があれば、広げた欄は左にエディタ・右に属性。たたんだ欄も同じ列にして「属性の変更」を右の列に置き、
+	   広げてもエディタの幅を変えない。狭ければ、広げた欄は属性をエディタの下に並べる */
+	.new-comment.wide .bar-main {
 		grid-template-columns: minmax(0, 1fr) minmax(16rem, 20rem);
+	}
+	.new-comment.wide.open .bar-main {
 		align-items: start;
+	}
+	/* エディタは右の属性の下端（予定時間・実績時間の欄の下）まで伸ばす（MarkdownEditor の fill）。属性は伸ばさない */
+	.new-comment.wide.open .bar-editor {
+		align-self: stretch;
 	}
 	.parent-link {
 		display: flex;
