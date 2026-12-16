@@ -13,4 +13,4 @@ description: Worker に設定するシークレットと環境変数の一覧
 | `MAIL_API_KEY` | `MAIL_PROVIDER` が `smtp2go` / `resend` なら ○ | `cloudflare` では不要 |
 | `MAIL_FROM` | `MAIL_PROVIDER` が `console` 以外なら ○ | 例 `Tact <noreply@example.com>` |
 | `SLACK_BOT_TOKEN` | - | Slack ボットのトークン（`xoxb-...`）。未設定なら Slack 通知は使えない。[Slack 連携](/guides/slack/) |
-| `NOTIFICATION_RETENTION_DAYS` | - | 作ってから何日より前の通知を消すか。未設定なら 30。`0` なら消さない。日数を延ばすと D1 の容量が増える（[Workers のプランと上限](/guides/workers-plan/)） |
+| `NOTIFICATION_RETENTION_DAYS` | - | 作ってから何日より前の通知を消すか。未設定なら 30。`0` なら消さない。日数を延ばすと D1 の容量が増える（[利用人数と費用の見積もり](/reference/capacity-estimate/)） |

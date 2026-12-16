@@ -7,9 +7,11 @@
 // 画面の関数（`/_app/remote/…`）のリクエスト。測る URL は、ブラウザの開発者ツールのネットワークの一覧からクエリ文字列ごと写す。
 // 画面のパス（`/projects/ACME` など）をそのまま渡すと、Worker がデータの入っていない枠を返す処理を測ることになる。
 // route は `/path`、`GET /path`、`LOGIN`（ログインそのもの）、`SAVE <key>/<番号>`（課題の保存。タイトルを毎回変え、
-// 1 回ごとに番号を 1 つ進める）、`CREATE <key>`（起票。毎回 1 件増える）。--form 'assigneeIds=<id>&...' で SAVE・CREATE に項目を足せる。
+// 1 回ごとに番号を 1 つ進める）、`COMMENT <key>/<番号>`（課題の詳細の下の欄からのコメント。番号は SAVE と同じに進める）、
+// `CREATE <key>`（起票。毎回 1 件増える）。--form 'assigneeIds=<id>&...' で SAVE・COMMENT・CREATE に項目を足せる
+// （COMMENT に status などを足すと、コメント付きの保存）。
 // `CMD <id>/<名前>`（remote command。引数は --arg に JSON で渡す。id はビルドした client の JS
-// （.svelte-kit/cloudflare/client/_app/immutable/）の中の `<id>/<名前>` の文字列から読む）。
+// （.svelte-kit/output/client/_app/immutable/）の中の `<id>/<名前>` の文字列から読む）。
 // --arg の中の `{n}` は回の番号（0 から）、`{uuid}` は回ごとの UUID、`"{nums:K}"`（引用符ごと）は n 回目の
 // [n*K+1, …, n*K+K] の配列に置き換える（書き込む command を、毎回別の課題・別の操作として呼ぶため）。
 // 出力は route ごとの「CPU ms/回・D1 往復・ステータス」。
@@ -279,7 +281,7 @@ function binaryForm(data: Record<string, unknown>): Uint8Array<ArrayBuffer> {
  */
 function remoteId(name: string): string {
 	const dir = fileURLToPath(
-		new URL('../.svelte-kit/cloudflare/client/_app/immutable/', import.meta.url)
+		new URL('../.svelte-kit/output/client/_app/immutable/', import.meta.url)
 	);
 	const pattern = new RegExp(`["'\`]([a-z0-9]+)/${name}["'\`]`);
 	for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
@@ -309,16 +311,24 @@ for (const route of routes) {
 		await res.arrayBuffer();
 		return (status = res.status);
 	};
-	if (method === 'SAVE') {
+	if (method === 'SAVE' || method === 'COMMENT') {
 		const [key, first] = path.split('/');
-		const id = remoteId('saveIssue');
+		// COMMENT は課題の詳細の下の欄の「登録」（postActivity）。--form で属性を足すと、コメント付きの保存になる
+		const name = method === 'SAVE' ? 'saveIssue' : 'postActivity';
+		const id = remoteId(name);
 		let n = 0;
 		request = async () => {
 			// 同じ課題を保存し続けると編集履歴が伸び、応答（取り直した履歴）が実際より重くなるので、1 回ごとに次の課題へ移る
 			const number = Number(first) + n;
 			const pagePath = `/projects/${key}/issues/${number}`;
-			const data = { key, number, title: `計測用の保存 ${Date.now()}-${n++}`, ...extraFields() };
-			const res = await fetch(`${base}/_app/remote/${id}/saveIssue`, {
+			const label = `計測用の${method === 'SAVE' ? '保存' : 'コメント'} ${Date.now()}-${n++}`;
+			const data = {
+				key,
+				number,
+				...(method === 'SAVE' ? { title: label } : { body: label }),
+				...extraFields()
+			};
+			const res = await fetch(`${base}/_app/remote/${id}/${name}`, {
 				method: 'POST',
 				headers: {
 					cookie,
