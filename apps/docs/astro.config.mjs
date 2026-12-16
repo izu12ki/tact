@@ -19,7 +19,7 @@ export default defineConfig({
 					items: [
 						{ label: 'デモ', slug: 'guides/demo' },
 						{ label: '必要なもの', slug: 'guides/requirements' },
-						{ label: 'Workers のプランと上限', slug: 'guides/workers-plan' },
+						{ label: 'Workers のプランとサーバー費用', slug: 'guides/workers-plan' },
 						{ label: 'デプロイ手順', slug: 'guides/deploy' },
 						{ label: 'アップデート', slug: 'guides/update' }
 					]
@@ -38,7 +38,9 @@ export default defineConfig({
 					label: 'リファレンス',
 					items: [
 						{ label: '権限', slug: 'reference/permissions' },
-						{ label: '環境変数', slug: 'reference/env' }
+						{ label: '環境変数', slug: 'reference/env' },
+						{ label: 'CPU 時間と D1 の読み取り', slug: 'reference/cpu-and-d1' },
+						{ label: '利用人数と費用の見積もり', slug: 'reference/capacity-estimate' }
 					]
 				},
 				{
