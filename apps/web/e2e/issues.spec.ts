@@ -1782,6 +1782,26 @@ test('本文の Markdown の書き方を保ち、長い行は折り返す', asyn
 		.evaluate((el) => el.scrollWidth > el.clientWidth);
 	expect(codeScrolls).toBe(false);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+
+	// 3. 本文の課題キーは、見られるプロジェクトのものだけリンクにする（ブラウザで HTML にし、キーはサイドバーと同じ一覧から取る）
+	await page.goto('/projects/MARKDOWN/issues/new');
+	await page.getByLabel('タイトル').fill('課題キー');
+	await expect(page.getByRole('textbox', { name: '本文' })).toHaveAttribute(
+		'contenteditable',
+		'true'
+	);
+	await newToggle.click();
+	await page.locator('textarea[name="description"]').fill('MARKDOWN-1 と NOPE-1 を見る');
+	await newToggle.click();
+	await page.getByRole('button', { name: '起票する' }).first().click();
+	await expect(page.getByRole('heading', { name: '課題キー' })).toBeVisible();
+	const body = page.locator('.card.body .markdown');
+	await expect(body.getByRole('link', { name: 'MARKDOWN-1' })).toHaveAttribute(
+		'href',
+		'/projects/MARKDOWN/issues/1'
+	);
+	await expect(body).toContainText('NOPE-1 を見る');
+	await expect(body.getByRole('link', { name: 'NOPE-1' })).toHaveCount(0);
 });
 
 // 本文の変更履歴は差分を圧縮して別の列に持つ。履歴の行には本文を載せず、開いたときに取り寄せる。
