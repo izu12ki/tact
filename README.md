@@ -14,7 +14,7 @@
 - REST API と AI エージェント用の Skill
 - プロジェクトごとの Webhook（課題の起票・更新・コメント・削除を JSON で送る。署名付き）
 
-**利用には Cloudflare アカウントが必要です。Workers の無料プランで動きます。** 無料プランで 1 年使い続けられるのは約 120 人までで、それより多いときは Workers Paid プラン（月 5 ドル〜）で約 900 人まで月 5 ドルに収まります（[見積もり](https://tact-docs.hirano-i.workers.dev/guides/workers-plan/)）。手順は[ドキュメント](https://tact-docs.hirano-i.workers.dev)（ソースは `apps/docs`）を参照してください。
+**利用には Cloudflare アカウントが必要です。Workers の無料プランで動きます。** 無料プランで 1 年使い続けられるのは約 120 人までで、それより多いときは Workers Paid プランにすると、約 910 人までは月 5 ドルで使えます（[見積もり](https://tact-docs.hirano-i.workers.dev/guides/workers-plan/)）。手順は[ドキュメント](https://tact-docs.hirano-i.workers.dev)（ソースは `apps/docs`）を参照してください。
 
 ![課題一覧からカンバン、タイムラインへ切り替え、タイムラインを週の表示にする様子](apps/docs/public/screens/overview.gif)
 
