@@ -843,7 +843,10 @@ test('広い画面の下のコメント欄は、広げてもエディタの幅�
 	await page.setViewportSize({ width: 1800, height: 1000 });
 	const bar = page.locator('form.new-comment');
 	const editor = bar.locator('.bar-editor');
+	const box = bar.getByRole('textbox', { name: 'コメントを追加' });
 	await expect(bar).toHaveClass(/\bwide\b/);
+	// 見たままのエディタが出るまで待つ（先に出る textarea をつかむと、エディタと入れ替わって隠れた textarea を押し続ける）
+	await expect(box).toHaveAttribute('contenteditable', 'true');
 	const collapsed = (await editor.boundingBox())!;
 	// 「属性の変更」は右の列の右端に寄せる（広げた欄の属性・「登録」の右端と揃う）
 	const hintRight = await bar.getByRole('button', { name: '属性の変更' }).evaluate((b) => {
@@ -854,7 +857,7 @@ test('広い画面の下のコメント欄は、広げてもエディタの幅�
 	const main = (await bar.locator('.bar-main').boundingBox())!;
 	expect(hintRight).toBeCloseTo(main.x + main.width, 0);
 
-	await bar.getByRole('textbox', { name: 'コメントを追加' }).click();
+	await box.click();
 	const lastField = bar.getByLabel('実績時間');
 	await expect(lastField).toBeVisible();
 	const open = (await editor.boundingBox())!;

@@ -480,6 +480,27 @@ describe('getIssueListRows', () => {
 		await expectNumbers([[{ statuses: ['open'], due: { kind: 'range' } }, [3, 2, 1]]]);
 	});
 
+	it('番号の形のキーワード 10 語と、ほかの絞り込みを全部合わせても、D1 の変数の上限に収まる', async () => {
+		const q = Array.from({ length: 10 }, (_, i) => `ACME-${i + 1}`).join(' ');
+		const rows = await getIssueListRows(
+			as(member),
+			'ACME',
+			{
+				statuses: ['todo', 'in_progress'],
+				assigneeIds: [member.id, 'none'],
+				reporterIds: [member.id, guest.id],
+				priorities: ['high', 'none'],
+				categoryIds: ['x', 'none'],
+				milestoneIds: ['x', 'none'],
+				typeIds: ['x', 'none'],
+				due: { kind: 'range', from: '2026-11-01', to: '2026-11-30' },
+				q
+			},
+			{ key: 'due', order: 'asc' }
+		);
+		expect(rows.issues).toEqual([]);
+	});
+
 	it('複数の値・登録者・期限日で絞っても D1 への往復は 1 回', async () => {
 		const before = roundTrips(db);
 		await getIssueListRows(

@@ -260,7 +260,7 @@
 					type="search"
 					maxlength={200}
 					placeholder="キーワードを入力"
-					title="タイトル・本文・コメント・課題キーから探します"
+					title="タイトル・本文・コメント・課題キーから探します。空白で区切ると、すべての語を含む課題を探します"
 					value={filters.q ?? ''}
 				/>
 			</div>

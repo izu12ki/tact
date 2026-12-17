@@ -766,6 +766,39 @@ describe('issues', () => {
 		expect(await listIssues(as(member), 'ACME', { q: 'Safari', status: 'done' })).toEqual([]);
 	});
 
+	it('空白（全角も）で区切ったキーワードは、すべてを含む課題に絞る（件名・本文・コメントをまたいでよい）', async () => {
+		await createIssue(as(member), 'ACME', {
+			title: 'ログイン画面',
+			description: '500 エラーが出る'
+		});
+		await createIssue(as(member), 'ACME', { title: 'ログイン画面の文言' });
+		await createIssue(as(member), 'ACME', { title: '一覧のエラー' });
+		await addComment(as(member), 'ACME', 2, { body: 'Safari だけで起きる' });
+		const numbers = async (q: string) =>
+			(await listIssues(as(member), 'ACME', { q })).map((i) => i.number).sort();
+
+		expect(await numbers('ログイン エラー')).toEqual([1]);
+		expect(await numbers('ログイン　エラー')).toEqual([1]);
+		expect(await numbers('  エラー   ログイン ')).toEqual([1]);
+		expect(await numbers('ログイン safari')).toEqual([2]);
+		expect(await numbers('ログイン')).toEqual([1, 2]);
+		expect(await numbers('ログイン エラー safari')).toEqual([]);
+		// 番号の形の語も、ほかの語と合わせて絞る
+		expect(await numbers('#1 エラー')).toEqual([1]);
+		expect(await numbers('ACME-3 エラー')).toEqual([3]);
+		expect(await numbers('ACME-3 ログイン')).toEqual([]);
+	});
+
+	it('キーワードの語は重複を除いた先頭の 10 個まで使う', async () => {
+		await createIssue(as(member), 'ACME', { title: 'a b c d e f g h i j' });
+		const numbers = async (q: string) =>
+			(await listIssues(as(member), 'ACME', { q })).map((i) => i.number);
+
+		expect(await numbers('a b c d e f g h i 一致しない語')).toEqual([]);
+		// 重複を除いて 11 語目になる語は使わない
+		expect(await numbers('a a b c d e f g h i j 一致しない語')).toEqual([1]);
+	});
+
 	it('ステータスの open は完了以外', async () => {
 		await createIssue(as(member), 'ACME', { title: 'A' });
 		await createIssue(as(member), 'ACME', { title: 'B', status: 'in_progress' });
