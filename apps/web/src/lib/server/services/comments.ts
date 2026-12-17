@@ -1,5 +1,4 @@
 import { and, asc, desc, eq, sql, type Placeholder } from 'drizzle-orm';
-import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
@@ -11,12 +10,17 @@ import { REACTION_EMOJIS, type ReactionGroup } from '../../reactions';
 import { comment, commentReaction, issue as issueTable, issueChange, user } from '../db/schema';
 import { AppError } from '../errors';
 import { notify } from '../notifications';
-import { dispatchWebhooks } from '../webhooks/dispatch';
 import { parse } from '../validation';
 import { linkAttachments } from './attachment-links';
 import { findCustomEmojiByName } from './custom-emojis';
 import { CommentBodySchema } from './issue-input';
-import { RECENT_ACTIVITY_LIMIT, assertNotDeleted, getIssue, issueStateQuery } from './issues';
+import {
+	RECENT_ACTIVITY_LIMIT,
+	assertNotDeleted,
+	getIssue,
+	issueStateQuery,
+	updateIssueWithComment
+} from './issues';
 import {
 	byProjectId,
 	checkProjectAccess,
@@ -212,35 +216,22 @@ function touchIssue(ctx: AppContext, issueId: string) {
 	return ctx.db.update(issueTable).set({ updatedAt: new Date() }).where(eq(issueTable.id, issueId));
 }
 
+/**
+ * コメントの投稿（コメント欄・REST API・課題の詳細の下の欄のコメントだけの登録）。属性を変えないコメント付きの保存
+ * （updateIssueWithComment）として書く: 読み取りは 1 往復（アクセス・課題・通知の受け取り手・Webhook の送り先）、
+ * 書き込みは 1 回の batch（コメント・更新日時・添付の紐付け・自分のウォッチの既読）、通知も 1 回の batch。
+ * 読み取りを分けると D1 への往復ごとに CPU 時間がかかる（分けていたときは 11 往復で、保存より長かった）
+ */
 export async function addComment(
 	ctx: AppContext,
 	key: string,
 	number: number,
 	input: unknown
 ): Promise<{ id: string }> {
-	const { project, issue } = await getIssue(ctx, key, number);
-	assertWritable(project);
-	assertNotDeleted(issue);
-	authorize(ctx.actor, 'comment:create');
 	const { body } = parse(BodyInput, input);
-	const id = uuidv7();
-	await ctx.db.batch([
-		ctx.db.insert(comment).values({ id, issueId: issue.id, authorId: ctx.actor.id, body }),
-		touchIssue(ctx, issue.id),
-		clearOwnWatchUnread(ctx, [issue.id])
-	]);
-	await linkAttachments(ctx, { projectId: project.id, issueId: issue.id, commentId: id }, body);
-	await notify(ctx, {
-		project,
-		issue: { id: issue.id, number: issue.number, title: issue.title },
-		events: [{ kind: 'commented', commentId: id, body }]
-	});
-	dispatchWebhooks(ctx, project, {
-		kind: 'issue_commented',
-		number: issue.number,
-		comment: { id, body, createdAt: new Date() }
-	});
-	return { id };
+	const { commentId } = await updateIssueWithComment(ctx, key, number, { body });
+	// 本文が空でないので、必ずコメントを作る
+	return { id: commentId! };
 }
 
 async function findOwnedComment(ctx: AppContext, key: string, number: number, commentId: string) {

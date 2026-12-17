@@ -395,7 +395,7 @@ export async function loadCreateRows(ctx: AppContext, key: string, input: unknow
 
 /**
  * 1 件の更新に要る行を 1 往復で読む。fields の一覧は入力が送った項目の分だけ（fieldNeedsOf。ほかは空）。
- * fields の課題は、親に指定した課題・今の親課題と、子課題があればこの課題の ID
+ * fields の課題は、親に指定した課題・今の親課題と、親課題を指定したときは子課題があればこの課題の ID
  * （preparePatch・describeChanges に足りる）。tail は入力にステータスがあれば、その列の末尾の位置。
  * commenterIds はこの課題にコメントした人（通知に使う）、hooks はプロジェクトの webhook（dispatchWebhooks に渡す）。
  * プロジェクト・課題が見つからなければ not_found
@@ -413,7 +413,8 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 		}),
 		issue: issueRowRead(db, key, number),
 		parent: parentNumber === undefined ? null : issueRefRead(db, { key, number: parentNumber }),
-		child: childRead(db, { key, number }),
+		// 子課題があるかは、親課題を変えるときの検証（resolveParent）にしか使わない
+		child: parentNumber === undefined ? null : childRead(db, { key, number }),
 		commenters: commentersRead(db, { key, number }),
 		tail: status === undefined ? null : tailRead(db, { key, status }),
 		// Webhook の送り先。dispatchWebhooks に渡して、送り先がなければ書き込みの後に読まない
@@ -437,7 +438,7 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 	return {
 		project,
 		cur,
-		fields: toFieldSets(rows, refs, new Set(rows.child.length > 0 ? [cur.id] : [])),
+		fields: toFieldSets(rows, refs, new Set(rows.child?.length ? [cur.id] : [])),
 		tail: rows.tail?.[0]?.max ?? null,
 		commenterIds: rows.commenters.map((c) => c.id),
 		hooks: rows.hooks

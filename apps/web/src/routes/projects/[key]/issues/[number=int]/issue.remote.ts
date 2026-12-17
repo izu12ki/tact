@@ -1,18 +1,15 @@
 import * as v from 'valibot';
 import { command, form, query, requested } from '$app/server';
-import { hasBarAttributes } from '#lib/comment-bar.ts';
 import { attachmentUrl, isSafeImage } from '#lib/attachment-rules.ts';
 import { existingCustomValues } from '#lib/custom-fields.ts';
 import { can } from '#lib/server/authz.ts';
 import { getUnreadCount } from '#lib/notifications.remote.ts';
 import { AppError } from '#lib/server/errors.ts';
 import type { AppContext } from '#lib/server/context.ts';
-import type { IssuePatch } from '#lib/server/services/issue-input.ts';
 import { remoteContext, runCommand, runForm, runQuery } from '#lib/server/remote-helpers.ts';
 import type { ProjectRow } from '#lib/server/services/projects.ts';
 import { deleteAttachment, getAttachmentRows } from '#lib/server/services/attachments.ts';
 import {
-	addComment,
 	deleteComment,
 	editComment,
 	getRecentCommentRows,
@@ -297,14 +294,12 @@ export const postActivity = form(
 	}),
 	({ key, number, ...input }) =>
 		runForm(async () => {
-			// 属性の項目がなく本文がある送信は、コメントの投稿（addComment）と同じ読み取りで済ませる
-			const { changed, commentId } =
-				!hasBarAttributes(input) && input.body?.trim()
-					? {
-							changed: [] as (keyof IssuePatch)[],
-							commentId: (await addComment(remoteContext(), key, number, { body: input.body })).id
-						}
-					: await updateIssueWithComment(remoteContext(), key, number, input);
+			const { changed, commentId } = await updateIssueWithComment(
+				remoteContext(),
+				key,
+				number,
+				input
+			);
 			if (changed.length > 0) void getIssueCore({ key, number }).refresh();
 			if (commentId) {
 				void getComments({ key, number }).refresh();
