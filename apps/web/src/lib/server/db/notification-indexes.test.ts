@@ -26,6 +26,14 @@ describe('通知の索引', () => {
 		expect(table.sql).toContain('WITHOUT ROWID');
 	});
 
+	it('通知の外部キーは user_id・actor_id・project_id だけ（課題・コメントには付けない）', async () => {
+		const db = await createTestDb();
+		const fks = await db.all<{ from: string }>(
+			sql.raw(`select "from" from pragma_foreign_key_list('notification')`)
+		);
+		expect(fks.map((f) => f.from).sort()).toEqual(['actor_id', 'project_id', 'user_id']);
+	});
+
 	it('未読の部分索引は (user_id, issue_id) で、read_at が null の行だけを持つ', async () => {
 		const db = await createTestDb();
 		const cols = await db.all<{ name: string }>(
