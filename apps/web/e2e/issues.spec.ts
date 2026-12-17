@@ -2361,6 +2361,7 @@ test('管理者は削除した課題・課題すべて・プロジェクトを�
 		.getByRole('button', { name: '完全に削除' })
 		.click();
 	await page.getByRole('alertdialog').getByRole('button', { name: '完全に削除する' }).click();
+	await expect(page.getByText('課題を 1 件完全に削除しました')).toBeVisible();
 	await expect(deleted).toHaveCount(0);
 	await expect(page.getByRole('link', { name: '残す課題' })).toBeVisible();
 

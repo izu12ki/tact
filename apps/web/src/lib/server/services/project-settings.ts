@@ -1,8 +1,9 @@
 // プロジェクトの設定画面（管理者だけ）に要る行を 1 回の batch（D1 への 1 往復）で引く。方式は project-access.ts の先頭を参照
-import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNotNull, isNull, sql } from 'drizzle-orm';
+import type { DB } from '../db';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
-import { invitation, issue, projectTeam, team, teamMember } from '../db/schema';
+import { invitation, issue, projectIssueCount, projectTeam, team, teamMember } from '../db/schema';
 import {
 	invitationProjectsQuery,
 	invitationTeamsQuery,
@@ -12,10 +13,33 @@ import {
 } from './invitations';
 import { customFieldsQuery, toCustomFieldDef } from './custom-fields';
 import { categoriesQuery, issueTypesQuery, milestonesQuery } from './issue-fields';
-import { cachedByKey, checkProjectAccess, ofProject, projectAccessRead } from './project-access';
+import {
+	cachedByKey,
+	checkProjectAccess,
+	ofProject,
+	projectAccessRead,
+	type ProjectCond
+} from './project-access';
 import { membersQuery } from './projects';
 import { usersQuery } from './users';
 import { webhooksQuery } from './webhooks';
+
+/**
+ * 完全削除の確認に出す課題の数（削除した課題を含む）を、生きている課題は件数表（project_issue_count）、削除した課題は
+ * その部分索引（issue_deleted_idx）から引く。課題を数えると、設定画面を開くたびにプロジェクトの課題の数だけ読む
+ */
+export function issueCountQueries(db: DB, of: ProjectCond) {
+	return [
+		db
+			.select({ n: sql<number>`coalesce(sum(${projectIssueCount.n}), 0)` })
+			.from(projectIssueCount)
+			.where(of(projectIssueCount.projectId)),
+		db
+			.select({ n: count() })
+			.from(issue)
+			.where(and(of(issue.projectId), isNotNull(issue.deletedAt)))
+	] as const;
+}
 
 export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 	authorize(ctx.actor, 'user:manage');
@@ -41,7 +65,8 @@ export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 		projectTeams,
 		memberTeams,
 		allTeams,
-		[{ issueCount }]
+		[live],
+		[deleted]
 	] = await ctx.readBatch([
 		projectAccessRead(ctx, key),
 		membersQuery(db, of),
@@ -72,8 +97,7 @@ export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 			.innerJoin(teamMember, eq(teamMember.teamId, projectTeam.teamId))
 			.where(of(projectTeam.projectId)),
 		db.select({ id: team.id, name: team.name }).from(team).orderBy(asc(team.name)),
-		// 完全削除の確認に出す課題の数（削除した課題を含む）
-		db.select({ issueCount: count() }).from(issue).where(of(issue.projectId))
+		...issueCountQueries(db, of)
 	]);
 	return {
 		project: checkProjectAccess(ctx, access),
@@ -88,6 +112,6 @@ export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 		projectTeams,
 		memberTeams,
 		allTeams,
-		issueCount
+		issueCount: live.n + deleted.n
 	};
 }

@@ -30,13 +30,14 @@
 	import { nextIssueSort, withIssueSort, type IssueSortKey } from '#lib/issue-sort.ts';
 	import { formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
 	import { ISSUE_PAGE_SIZE, lastPage, withPage } from '#lib/pagination.ts';
+	import { toast } from '#lib/toast.svelte.ts';
 	import IssueBulkEdit from './IssueBulkEdit.svelte';
 	import IssueExport from './IssueExport.svelte';
 	import IssueFilterBar from './IssueFilterBar.svelte';
 	import { bulkEditNumbers } from './issue-bulk-edit.remote';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let exporter: IssueExport | undefined = $state();
 	let editor: IssueBulkEdit | undefined = $state();
 
@@ -59,6 +60,9 @@
 	let pickingAll = $state(false);
 	let pickError = $state('');
 	const canBulkEdit = $derived(data.canBulkEdit && !data.project.archivedAt);
+	$effect(() => {
+		if (form?.purged !== undefined) toast.success(`課題を ${form.purged} 件完全に削除しました`);
+	});
 	const pageNumbers = $derived(data.issues.map((i) => i.number));
 	const allOnPage = $derived(pageNumbers.length > 0 && pageNumbers.every((n) => selected.has(n)));
 	const full = $derived(selected.size >= BULK_EDIT_MAX);

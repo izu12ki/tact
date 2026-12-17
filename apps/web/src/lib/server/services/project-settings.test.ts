@@ -1,3 +1,4 @@
+import type { Client, InArgs } from '@libsql/client';
 import { describe, expect, it } from 'vitest';
 import type { Actor } from '../authz';
 import {
@@ -19,13 +20,29 @@ import {
 } from './issue-fields';
 import { addProjectTeam, addTeamMember, createTeam } from './teams';
 import { createIssue, deleteIssue } from './issues';
-import { getProjectSettingsRows } from './project-settings';
+import { getProjectSettingsRows, issueCountQueries } from './project-settings';
 import { listMembers, requireProject } from './projects';
 import { byProjectId } from './project-access';
 import { listUsers } from './users';
 import { createWebhook, webhooksQuery } from './webhooks';
 
 describe('getProjectSettingsRows', () => {
+	it('課題の数は件数表と削除した課題の索引から引き、プロジェクトの課題を全部は読まない', async () => {
+		const db = await createTestDb();
+		const client = (db as unknown as { $client: Client }).$client;
+		const plans = [];
+		for (const q of issueCountQueries(db, byProjectId('p'))) {
+			const { sql: text, params } = q.toSQL();
+			const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: params as InArgs });
+			plans.push(r.rows.map((row) => String(row.detail)).join('\n'));
+		}
+		expect(plans).toEqual([
+			expect.stringContaining('project_issue_count'),
+			expect.stringContaining('issue_deleted_idx')
+		]);
+		for (const plan of plans) expect(plan).not.toMatch(/SCAN|issue_timeline_idx|issue_board_idx/);
+	});
+
 	it('returns the same rows as the single-purpose functions in one round trip', async () => {
 		const db = await createTestDb();
 		const base = createTestBase(db);

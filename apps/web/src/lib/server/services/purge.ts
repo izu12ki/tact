@@ -108,6 +108,8 @@ export async function purgeProject(ctx: AppContext, key: string, confirm: string
 	assertConfirmed(p, confirm);
 	const [, removed] = await ctx.db.batch([
 		...purgeIssuesStatements(ctx, eq(issue.projectId, p.id), eq(attachment.projectId, p.id)),
+		// まとめ通知（project_id を持つ）。外部キーでも消えるが、参加者の行の削除で走るトリガーが先に既読にしないよう先に消す
+		ctx.db.delete(notification).where(eq(notification.projectId, p.id)),
 		ctx.db.delete(project).where(eq(project.id, p.id))
 	]);
 	forgetProject(ctx, key);

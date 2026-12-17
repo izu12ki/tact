@@ -27,6 +27,7 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	recordStatements,
 	roundTrips,
 	seedProject,
 	seedUser
@@ -321,6 +322,19 @@ describe('purge', () => {
 		await expect(
 			createProject(as(admin), { key: 'ACME', name: 'Acme', description: '' })
 		).resolves.toEqual({ key: 'ACME' });
+	});
+
+	// 参加者の行の削除で走るトリガー（unread_member_removed）が、消す前の通知を既読に書き換えないように
+	it('プロジェクト宛ての通知は、プロジェクトより先に消す', async () => {
+		const log = recordStatements(db);
+		await purgeProject(as(admin), 'ACME', 'ACME');
+		const sqls = log.map((s) => (typeof s === 'string' ? s : s.sql));
+		const byProject = sqls.findIndex((s) =>
+			/^delete from "notification" where "notification"."project_id" = \?/.test(s)
+		);
+		const projectDelete = sqls.findIndex((s) => /^delete from "project"/.test(s));
+		expect(byProject).toBeGreaterThanOrEqual(0);
+		expect(byProject).toBeLessThan(projectDelete);
 	});
 
 	it('書き込みは 1 往復（プロジェクトの読み取りを除く）', async () => {
