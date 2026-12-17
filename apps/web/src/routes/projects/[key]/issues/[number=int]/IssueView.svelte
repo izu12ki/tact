@@ -4,8 +4,8 @@
 	type RenderMarkdown = typeof import('#lib/markdown/render.ts').renderMarkdown;
 	let rendererLoad: Promise<RenderMarkdown> | undefined;
 	/**
-	 * コメントの Markdown を HTML にする関数を読み込む。大きい（gzip で約 48KB）ので、ページの JS とは分け、
-	 * 課題を開いたときにコメントの取得と並行して読み込む。2 回目以降は同じものを返す
+	 * 本文とコメントの Markdown を HTML にする関数を読み込む。大きい（gzip で約 48KB）ので、ページの JS とは分け、
+	 * 課題を開いたときに課題の詳細の取得と並行して読み込む。2 回目以降は同じものを返す
 	 */
 	function loadRenderer(): Promise<RenderMarkdown> {
 		rendererLoad ??= import('#lib/markdown/render.ts').then((m) => m.renderMarkdown);
@@ -243,7 +243,7 @@
 			}
 		});
 	});
-	// コメントの Markdown はサーバーの CPU 時間を使わないよう、ブラウザで HTML にする
+	// 本文とコメントの Markdown はサーバーの CPU 時間を使わないよう、ブラウザで HTML にする
 	let renderMarkdown = $state<RenderMarkdown>();
 	let rendererFailed = $state(false);
 	loadRenderer().then(
@@ -253,19 +253,27 @@
 	const activityLoaded = $derived(renderMarkdown !== undefined);
 	const activityFailed = $derived(rendererFailed);
 	/**
+	 * 課題キー（PROJ-12）をリンクにするプロジェクト。サイドバーと同じく、ルートのレイアウトが読んだ見られるプロジェクトを使う
+	 * （課題の詳細のリクエストで一覧を読み直さない）。一覧を取り直しても、キーが同じなら変換し直さないよう文字列で比べる
+	 */
+	const projectKeyList = $derived(
+		((page.data.projects ?? []) as { key: string }[]).map((p) => p.key).join(' ')
+	);
+	const projectKeys = $derived(new Set(projectKeyList.split(' ').filter(Boolean)));
+	/**
 	 * コメントの本文の HTML。リアクションや投稿のたびにコメントを取り直すので、同じ本文は変換し直さない。
 	 * 課題キーをリンクにするプロジェクト（見られるもの）が変わったら作り直す
 	 */
 	const commentHtml = $derived.by(() => {
 		const render = renderMarkdown;
-		const projectKeys = new Set(detail.projectKeys);
+		const keys = projectKeys;
 		// 描画中に足していくだけの控えなので、変更を通知しない Map でよい
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const cache = new Map<string, string>();
 		return (body: string) => {
 			if (!render) return '';
 			let html = cache.get(body);
-			if (html === undefined) cache.set(body, (html = render(body, { projectKeys })));
+			if (html === undefined) cache.set(body, (html = render(body, { projectKeys: keys })));
 			return html;
 		};
 	});
@@ -383,6 +391,8 @@
 		}
 	}
 	const issue = $derived(core.issue);
+	/** 本文の HTML（コメントと同じくブラウザで変換する）。変換の関数を読み込むまでは undefined */
+	const descriptionHtml = $derived(renderMarkdown?.(issue.description, { projectKeys }));
 	/** 属性フォームの各項目の、表示中の課題での値（入力の初期値と、変えたかどうかの比較に使う） */
 	const shown = $derived({
 		title: issue.title,
@@ -1316,9 +1326,14 @@
 
 		{#if !editing}
 			<div class="card body">
-				{#if issue.description}
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- markdown-it(html:false) で生成した HTML -->
-					<div class="markdown">{@html issue.descriptionHtml}</div>
+				{#if issue.description && descriptionHtml !== undefined}
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown（生の HTML は文字のまま出す）で生成した HTML -->
+					<div class="markdown">{@html descriptionHtml}</div>
+				{:else if issue.description && rendererFailed}
+					<!-- 変換の関数を読み込めなければ、Markdown のまま出す（読めなくはしない） -->
+					<p class="m-0 whitespace-pre-wrap">{issue.description}</p>
+				{:else if issue.description}
+					<p class="m-0 text-muted-foreground" role="status">読み込み中…</p>
 				{:else}
 					<p class="m-0 text-muted-foreground">本文はありません</p>
 				{/if}

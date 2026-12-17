@@ -28,7 +28,7 @@ import {
 } from './issues';
 import { markIssueRead } from './notifications';
 import { getProjectLayoutRows } from './project-access';
-import { listAssignableUsers, listProjects, visibleProjectKeys } from './projects';
+import { listAssignableUsers, listProjects } from './projects';
 import { watchIssue } from './watches';
 
 describe('getIssueDetailRows', () => {
@@ -430,16 +430,12 @@ describe('レイアウトの後の remote query', () => {
 
 	it('課題の詳細は、課題ごとのものだけを送る', async () => {
 		const { ctx, sent } = await setup();
-		const [rows, keys] = await Promise.all([
-			getIssueDetailRows(ctx, 'ACME', 1),
-			visibleProjectKeys(ctx)
-		]);
+		const rows = await getIssueDetailRows(ctx, 'ACME', 1);
 		// 課題・子課題・担当者の候補・カテゴリー・マイルストーン・担当者の名前・自分のウォッチ・カスタム属性・
 		// この課題の自分宛ての未読の通知・サイドバーの未読数（画面ではルートのレイアウトが先に引くので送らない）・
 		// コメント・リアクション・変更履歴・添付
 		expect(sent).toEqual([14]);
 		expect(rows.issue.title).toBe('課題');
-		expect([...keys]).toEqual(['ACME']);
 	});
 
 	it('カンバンは、アクセスとステータスを送らない', async () => {

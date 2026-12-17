@@ -4,7 +4,6 @@ import { hasBarAttributes } from '#lib/comment-bar.ts';
 import { attachmentUrl, isSafeImage } from '#lib/attachment-rules.ts';
 import { existingCustomValues } from '#lib/custom-fields.ts';
 import { can } from '#lib/server/authz.ts';
-import { renderMarkdown } from '#lib/markdown/render.ts';
 import { getUnreadCount } from '#lib/notifications.remote.ts';
 import { AppError } from '#lib/server/errors.ts';
 import type { AppContext } from '#lib/server/context.ts';
@@ -31,7 +30,6 @@ import {
 	updateIssueWithComment
 } from '#lib/server/services/issues.ts';
 import { markIssueRead } from '#lib/server/services/notifications.ts';
-import { visibleProjectKeys } from '#lib/server/services/projects.ts';
 import { unwatchIssue, watchIssue } from '#lib/server/services/watches.ts';
 
 const IssueRef = v.object({
@@ -97,13 +95,13 @@ function attachmentViews(
 type IssueRow = Awaited<ReturnType<typeof getIssueCoreRows>>['issue'];
 type CustomFieldDefs = Awaited<ReturnType<typeof getIssueCoreRows>>['customFields'];
 
-/** 画面に渡す課題（詳細と getIssueCore で同じ形）。消した属性・選択肢の値は送らず、本文は HTML にして付ける */
-function issueView(issue: IssueRow, customFields: CustomFieldDefs, projectKeys: Set<string>) {
-	return {
-		...issue,
-		customValues: existingCustomValues(customFields, issue.customValues),
-		descriptionHtml: renderMarkdown(issue.description, { projectKeys })
-	};
+/**
+ * 画面に渡す課題（詳細と getIssueCore で同じ形）。消した属性・選択肢の値は送らない。
+ * 本文の Markdown はコメントと同じくブラウザで HTML にする（IssueView）。サーバーで変換すると、本文の長さに比例して
+ * CPU 時間がかかり、課題キーをリンクにするために見られるプロジェクトの一覧も読むことになる（参加するプロジェクトの数だけ増える）
+ */
+function issueView(issue: IssueRow, customFields: CustomFieldDefs) {
+	return { ...issue, customValues: existingCustomValues(customFields, issue.customValues) };
 }
 
 /**
@@ -115,27 +113,23 @@ function issueView(issue: IssueRow, customFields: CustomFieldDefs, projectKeys: 
 export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
 	return runQuery(async () => {
-		// 同時に呼んで、詳細と同じ読み取りの batch（DB への 1 往復）に入れる
-		const [
-			{
-				project,
-				issue,
-				children,
-				assignees,
-				categories,
-				milestones,
-				customFields,
-				watching,
-				unread,
-				unreadCounts,
-				comments,
-				changes,
-				commentTotal,
-				changeTotal,
-				attachments
-			},
-			projectKeys
-		] = await Promise.all([getIssueDetailRows(ctx, key, number), visibleProjectKeys(ctx)]);
+		const {
+			project,
+			issue,
+			children,
+			assignees,
+			categories,
+			milestones,
+			customFields,
+			watching,
+			unread,
+			unreadCounts,
+			comments,
+			changes,
+			commentTotal,
+			changeTotal,
+			attachments
+		} = await getIssueDetailRows(ctx, key, number);
 		const res = { reporterId: issue.reporterId };
 		// 削除した課題は閲覧だけできる
 		const writable = !project.archivedAt && !issue.deletedAt;
@@ -143,9 +137,7 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 		return {
 			/** この詳細を取った引数。コメント・添付の query をこれで作る（届いた値を入れる先） */
 			ref: { key, number },
-			issue: issueView(issue, customFields, projectKeys),
-			// コメントの Markdown はブラウザで HTML にする（IssueView）。課題キーをリンクにするのに使う
-			projectKeys: [...projectKeys],
+			issue: issueView(issue, customFields),
 			assignees,
 			categories,
 			customFields,
@@ -184,12 +176,8 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 export const getIssueCore = query(IssueRef, ({ key, number }) => {
 	const ctx = remoteContext();
 	return runQuery(async () => {
-		// 同時に呼んで、同じ読み取りの batch（DB への 1 往復）に入れる
-		const [{ issue, customFields, changes, changeTotal }, projectKeys] = await Promise.all([
-			getIssueCoreRows(ctx, key, number),
-			visibleProjectKeys(ctx)
-		]);
-		return { issue: issueView(issue, customFields, projectKeys), changes, changeTotal };
+		const { issue, customFields, changes, changeTotal } = await getIssueCoreRows(ctx, key, number);
+		return { issue: issueView(issue, customFields), changes, changeTotal };
 	});
 });
 

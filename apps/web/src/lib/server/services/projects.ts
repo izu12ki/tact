@@ -89,15 +89,6 @@ export function listProjectsRead(ctx: AppContext): {
 	};
 }
 
-/**
- * 見られるプロジェクトのキー。本文の課題キー（PROJ-12）をリンクにするときに使う。
- * 課題の詳細と同じ読み取りの batch に入るよう、呼び出し側は詳細の読み取りと同時に呼ぶ。
- * 画面の描画中なら、レイアウトが引いた一覧（listProjects）の結果を使い、DB には送らない（db/read-batch.ts）
- */
-export async function visibleProjectKeys(ctx: AppContext): Promise<Set<string>> {
-	return new Set((await listProjects(ctx)).map((p) => p.key));
-}
-
 export function requireProject(ctx: AppContext, key: string): Promise<ProjectRow> {
 	const memoKey = projectMemoKey(key);
 	const hit = ctx.memo?.get(memoKey) as Promise<ProjectRow> | undefined;

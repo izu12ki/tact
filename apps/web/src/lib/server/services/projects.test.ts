@@ -17,8 +17,7 @@ import {
 	removeMember,
 	requireProject,
 	setProjectArchived,
-	updateProject,
-	visibleProjectKeys
+	updateProject
 } from './projects';
 import { listIssueTypes, listStatuses } from './issue-fields';
 import { byProjectId } from './project-access';
@@ -84,9 +83,6 @@ describe('projects', () => {
 			'OTHER'
 		]);
 		expect((await listProjects(ctxOf(base, guest))).map((p) => p.key)).toEqual(['ACME']);
-		// 本文の課題キーをリンクにするのも、見られるプロジェクトだけ
-		expect([...(await visibleProjectKeys(ctxOf(base, guest)))]).toEqual(['ACME']);
-		expect([...(await visibleProjectKeys(ctxOf(base, admin)))].sort()).toEqual(['ACME', 'OTHER']);
 		await expect(requireProject(ctxOf(base, guest), 'OTHER')).rejects.toMatchObject({
 			code: 'not_found'
 		});
