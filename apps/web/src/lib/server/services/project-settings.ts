@@ -1,8 +1,8 @@
 // プロジェクトの設定画面（管理者だけ）に要る行を 1 回の batch（D1 への 1 往復）で引く。方式は project-access.ts の先頭を参照
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, eq, isNull, sql } from 'drizzle-orm';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
-import { invitation, projectTeam, team, teamMember } from '../db/schema';
+import { invitation, issue, projectTeam, team, teamMember } from '../db/schema';
 import {
 	invitationProjectsQuery,
 	invitationTeamsQuery,
@@ -40,7 +40,8 @@ export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 		webhooks,
 		projectTeams,
 		memberTeams,
-		allTeams
+		allTeams,
+		[{ issueCount }]
 	] = await ctx.readBatch([
 		projectAccessRead(ctx, key),
 		membersQuery(db, of),
@@ -70,7 +71,9 @@ export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 			.from(projectTeam)
 			.innerJoin(teamMember, eq(teamMember.teamId, projectTeam.teamId))
 			.where(of(projectTeam.projectId)),
-		db.select({ id: team.id, name: team.name }).from(team).orderBy(asc(team.name))
+		db.select({ id: team.id, name: team.name }).from(team).orderBy(asc(team.name)),
+		// 完全削除の確認に出す課題の数（削除した課題を含む）
+		db.select({ issueCount: count() }).from(issue).where(of(issue.projectId))
 	]);
 	return {
 		project: checkProjectAccess(ctx, access),
@@ -84,6 +87,7 @@ export async function getProjectSettingsRows(ctx: AppContext, key: string) {
 		webhooks,
 		projectTeams,
 		memberTeams,
-		allTeams
+		allTeams,
+		issueCount
 	};
 }

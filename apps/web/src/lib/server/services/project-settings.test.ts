@@ -18,6 +18,7 @@ import {
 	listMilestones
 } from './issue-fields';
 import { addProjectTeam, addTeamMember, createTeam } from './teams';
+import { createIssue, deleteIssue } from './issues';
 import { getProjectSettingsRows } from './project-settings';
 import { listMembers, requireProject } from './projects';
 import { byProjectId } from './project-access';
@@ -55,6 +56,12 @@ describe('getProjectSettingsRows', () => {
 			{ sendMail: false }
 		);
 
+		// 課題の数は削除した課題を含み、ほかのプロジェクトの課題は数えない
+		await createIssue(as(member), 'ACME', { title: 'A' });
+		await createIssue(as(member), 'ACME', { title: 'B' });
+		await deleteIssue(as(member), 'ACME', 2);
+		await createIssue(as(admin), 'OTHER', { title: 'C' });
+
 		const ctx = as(admin);
 		const p = await requireProject(ctx, 'ACME');
 		const before = roundTrips(db);
@@ -72,7 +79,8 @@ describe('getProjectSettingsRows', () => {
 			webhooks: await webhooksQuery(db, byProjectId(p.id)),
 			projectTeams: [],
 			memberTeams: [],
-			allTeams: []
+			allTeams: [],
+			issueCount: 2
 		});
 		expect(rows.webhooks.map((w) => w.name)).toEqual(['ACME の受け口']);
 		expect(rows.invitations.map((i) => [i.email, i.projects.map((x) => x.name)])).toEqual([

@@ -25,7 +25,8 @@ import { importIssues, planIssueImport, type IssueImportPlan } from './issue-imp
 import { listCategories } from './issue-fields';
 import { createCustomField, listCustomFields } from './custom-fields';
 import { listIssueTypes } from './issue-fields';
-import { createIssue } from './issues';
+import { createIssue, deleteIssue } from './issues';
+import { purgeAllIssues } from './purge';
 import { unknownUserInsert } from './users';
 
 function fixture(name: string): BacklogIssueRow[] {
@@ -644,6 +645,19 @@ describe('issue-import: run', () => {
 			message: expect.stringContaining('既に取り込んだ課題があります: DEMO-1、DEMO-2')
 		});
 		expect([await count(issue), await count(category)]).toEqual(before);
+	});
+
+	it('課題をすべて完全に削除すると、同じ CSV を同じ番号で入れ直せる', async () => {
+		const rows = fixture('issues.csv');
+		await run(rows);
+		const first = [...(await issuesByKey())].map(([k, r]) => [k, r.number]).sort();
+		await deleteIssue(ctx(), 'DEMO', 1);
+		await purgeAllIssues(ctx(), 'DEMO', 'DEMO');
+		const again = await planIssueImport(ctx(), 'DEMO', { rows });
+		expect(again.alreadyImported).toEqual([]);
+		expect(again.renumbered).toEqual([]);
+		await run(rows);
+		expect([...(await issuesByKey())].map(([k, r]) => [k, r.number]).sort()).toEqual(first);
 	});
 
 	/** batch の直前に race を走らせる db（確認の後に別の操作が済んだ状況を作る） */
