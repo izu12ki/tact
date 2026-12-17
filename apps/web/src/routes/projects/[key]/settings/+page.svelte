@@ -17,7 +17,8 @@
 		Mail,
 		Pencil,
 		RotateCcw,
-		Tag
+		Tag,
+		Trash2
 	} from '@lucide/svelte';
 	import { PROJECT_STATUS_MAX, STATUS_MAX_MESSAGE } from '#lib/board-limits.ts';
 	import AddUsersForm from '#lib/components/AddUsersForm.svelte';
@@ -76,6 +77,9 @@
 
 	$effect(() => {
 		if (form?.saved) toast.success('保存しました');
+	});
+	$effect(() => {
+		if (form && 'purged' in form) toast.success(`課題を ${form.purged} 件完全に削除しました`);
 	});
 
 	/** 編集フォームを保存できたら、開いていた details を閉じる */
@@ -854,6 +858,53 @@
 			</ConfirmAction>
 		{/if}
 	</div>
+
+	<div class="card grid gap-4" style="padding: 20px 24px">
+		<h2 class="card-title">完全に削除</h2>
+		<div class="purge-row">
+			<div class="grid gap-1">
+				<h3 class="section-title">課題をすべて完全に削除</h3>
+				<p class="card-desc">
+					課題（削除した課題を含む）と、そのコメント・変更履歴・添付ファイルを消します。プロジェクトの設定と参加者は残り、次の課題は
+					1 番からになります。元に戻せません。
+				</p>
+			</div>
+			{#if data.issueCount > 0}
+				<ConfirmAction
+					action="?/purgeIssues"
+					title="課題をすべて完全に削除"
+					description={`課題 ${data.issueCount} 件（削除した課題を含む）を完全に削除します。\n元に戻せません。`}
+					confirmLabel="完全に削除する"
+					confirmText={data.project.key}
+					triggerClass="btn btn-danger"
+				>
+					{#snippet trigger()}<Trash2 />課題をすべて完全に削除{/snippet}
+				</ConfirmAction>
+			{:else}
+				<button type="button" class="btn btn-danger" disabled>
+					<Trash2 />課題をすべて完全に削除
+				</button>
+			{/if}
+		</div>
+		<div class="purge-row">
+			<div class="grid gap-1">
+				<h3 class="section-title">プロジェクトを完全に削除</h3>
+				<p class="card-desc">
+					プロジェクトと、その課題・設定・参加者の登録をすべて消します。キーは空き、同じキーで作り直せます。元に戻せません。
+				</p>
+			</div>
+			<ConfirmAction
+				action="?/purgeProject"
+				title="プロジェクトを完全に削除"
+				description={`「${data.project.name}」と課題 ${data.issueCount} 件（削除した課題を含む）を完全に削除します。\n元に戻せません。`}
+				confirmLabel="完全に削除する"
+				confirmText={data.project.key}
+				triggerClass="btn btn-danger"
+			>
+				{#snippet trigger()}<Trash2 />プロジェクトを完全に削除{/snippet}
+			</ConfirmAction>
+		</div>
+	</div>
 </section>
 
 <style>
@@ -861,6 +912,17 @@
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.purge-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px 16px;
+	}
+	.purge-row > div {
+		flex: 1 1 280px;
+		min-width: 0;
 	}
 	.section-title {
 		margin: 0;
