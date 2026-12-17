@@ -113,7 +113,7 @@ const STALE = '並び順が古くなっています。画面を再読み込み�
 /**
  * status の 'open' は完了以外（タイムラインの絞り込みと同じ値）。
  * assigneeId / categoryId はその人・カテゴリーを含む課題、'none' は 1 つもない課題。
- * typeId / milestoneId は 'none' で未設定のものに絞る。q はタイトル・本文・コメントの部分一致か番号の一致。
+ * typeId / milestoneId は 'none' で未設定のものに絞る。q は空白で区切った語をすべて含むもの（語ごとにタイトル・本文・コメントの部分一致か番号の一致）。
  */
 export interface IssueFilters {
 	status?: Status;
@@ -460,13 +460,29 @@ function dueCond(due: DueFilter | undefined): SQL | undefined {
 }
 
 /**
- * タイトル・本文・コメントの部分一致（Backlog のキーワード検索と同じ範囲）。
+ * 1 回のキーワードで使う語の数。1 語ごとにバインド変数を最大 5 個使うので、ほかの絞り込みと合わせても
+ * D1 の上限（D1_MAX_PARAMS）に収まる数にする
+ */
+const KEYWORD_TERMS_MAX = 10;
+
+/**
+ * 空白（全角を含む）で区切った語をすべて含む課題（Backlog のキーワード検索と同じく AND）。
+ * 語ごとに、タイトル・本文・コメントのどれかに含まれれば当たる（Backlog のキーワード検索と同じ範囲）。
  * 「ACME-12」「#12」「12」は番号の一致としても扱う。
  * 「OLD-12」のような課題キーの形は、Backlog から取り込んだ課題の元のキーとも比べる
  */
 function keywordCond(projectKey: string, q: string | undefined): SQL | undefined {
-	const kw = q?.trim();
-	if (!kw) return undefined;
+	const terms = [...new Set(q?.split(/\s+/).filter(Boolean))].slice(0, KEYWORD_TERMS_MAX);
+	if (terms.length === 0) return undefined;
+	// キーは URL から来ることがある（一覧の batch はプロジェクトの行を待たない）。正規表現の記号は文字として扱う
+	const key = projectKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const numberRe = new RegExp(`^(?:${key}-|#)?(\\d{1,9})$`, 'i');
+	// SQLite は AND・OR を左から評価し、決まった時点で残りを読まないので、2 語目からのコメントの検索は
+	// 前の語に当たった課題の分だけになる
+	return and(...terms.map((kw) => termCond(kw, numberRe)));
+}
+
+function termCond(kw: string, numberRe: RegExp): SQL | undefined {
 	// LIKE は使わない（D1 は LIKE のパターンが 50 バイトまでで、日本語 17 文字ほどで失敗する）。
 	// instr なら長さの制限がなく、% や _ も文字のまま比べる。lower は LIKE と同じく英字だけを小文字にする
 	const has = (col: SQLWrapper) => sql`instr(lower(${col}), lower(${kw})) > 0`;
@@ -476,9 +492,7 @@ function keywordCond(projectKey: string, q: string | undefined): SQL | undefined
 		// コメントは課題ごとの索引（comment_issue_idx）で引く。削除したコメントは行ごと消えるので当たらない
 		sql`exists (select 1 from ${comment} where ${comment.issueId} = ${issue.id} and ${has(comment.body)})`
 	];
-	// キーは URL から来ることがある（一覧の batch はプロジェクトの行を待たない）。正規表現の記号は文字として扱う
-	const key = projectKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-	const m = kw.match(new RegExp(`^(?:${key}-|#)?(\\d{1,9})$`, 'i'));
+	const m = kw.match(numberRe);
 	if (m) conds.push(eq(issue.number, Number(m[1])));
 	if (/^[a-z][a-z0-9_]*-\d+$/i.test(kw)) conds.push(eq(issue.backlogKey, kw.toUpperCase()));
 	return or(...conds);

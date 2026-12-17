@@ -36,7 +36,7 @@ export interface ListFilters {
 	milestoneIds?: string[];
 	reporterIds?: string[];
 	due?: DueFilter;
-	/** タイトル・本文・コメントの部分一致か番号の一致 */
+	/** 空白で区切った語をすべて含む（語ごとにタイトル・本文・コメントの部分一致か番号の一致） */
 	q?: string;
 }
 
