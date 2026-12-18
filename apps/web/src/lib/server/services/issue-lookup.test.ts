@@ -56,6 +56,25 @@ describe('findIssueByKey', () => {
 		}
 	});
 
+	it('同じ元のキーを複数のプロジェクトに取り込んだときは、削除していないもの・キーが同じプロジェクトのものを先にする', async () => {
+		// 試しに取り込んだ TRIAL（削除済み）・別のプロジェクト OTHER・本番の OLD に、Backlog の OLD-9 がある
+		await seedProject(db, { key: 'TRIAL', members: [member] });
+		await seedProject(db, { key: 'OTHER', members: [member] });
+		await seedProject(db, { key: 'OLD', members: [member] });
+		for (const key of ['TRIAL', 'OTHER', 'OLD']) {
+			await createIssue(as(admin), key, { title: `${key} の OLD-9` });
+			await db
+				.update(issue)
+				.set({ backlogKey: 'OLD-9', createdAt: new Date(2024, 0, 1) })
+				.where(eq(issue.title, `${key} の OLD-9`));
+		}
+		await db.update(issue).set({ deletedAt: new Date() }).where(eq(issue.title, 'TRIAL の OLD-9'));
+		expect(await findIssueByKey(as(member), 'OLD-9')).toEqual({ projectKey: 'OLD', number: 1 });
+		// キーが同じプロジェクトになければ、削除していないもの
+		await db.update(issue).set({ backlogKey: null }).where(eq(issue.title, 'OLD の OLD-9'));
+		expect(await findIssueByKey(as(member), 'OLD-9')).toEqual({ projectKey: 'OTHER', number: 1 });
+	});
+
 	it('課題の表を全部読まない（元のキーも見られるプロジェクトごとの索引で引く）・1 往復', async () => {
 		for (const a of [member, admin]) {
 			const log = recordStatements(db);
