@@ -406,9 +406,9 @@ test('ゲストがコメントし、他の人の課題をタイムラインと�
 	await page.unroute('**/projects/SHEET/attachments');
 	await page.getByRole('button', { name: '登録', exact: true }).click();
 	await expect(page.locator('.markdown').getByText('確認しました')).toBeVisible();
-	// 本文の課題キーは、同じタブで開くその課題へのリンクになる
+	// 本文の課題キーは、同じタブで開くその課題へのリンクになる（/view が取り込んだ課題の元の Backlog のキーも探して転送する）
 	const issueRef = page.locator('.markdown').getByRole('link', { name: 'SHEET-2', exact: true });
-	await expect(issueRef).toHaveAttribute('href', '/projects/SHEET/issues/2');
+	await expect(issueRef).toHaveAttribute('href', '/view/SHEET-2?from=SHEET');
 	await expect(issueRef).not.toHaveAttribute('target');
 	// モードは localStorage に残るので、後の手順のために見たまま編集へ戻す（登録でたたんだ欄を広げてから）
 	await commentBox.click();
@@ -1802,7 +1802,7 @@ test('本文の Markdown の書き方を保ち、長い行は折り返す', asyn
 	const body = page.locator('.card.body .markdown');
 	await expect(body.getByRole('link', { name: 'MARKDOWN-1' })).toHaveAttribute(
 		'href',
-		'/projects/MARKDOWN/issues/1'
+		'/view/MARKDOWN-1?from=MARKDOWN'
 	);
 	await expect(body).toContainText('NOPE-1 を見る');
 	await expect(body.getByRole('link', { name: 'NOPE-1' })).toHaveCount(0);

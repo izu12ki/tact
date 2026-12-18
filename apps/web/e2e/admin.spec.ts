@@ -1467,3 +1467,25 @@ test('課題 CSV の直せる不備は、確認画面に出して直して取り
 	).toBeVisible();
 	await expect(page.getByText(`カテゴリー（Backlog）: ${longCategory}`)).toBeVisible();
 });
+
+// 取り込みで番号が変わった課題（REF-1 は先に起票した #1 があるので #3 になる）を指す本文中のキーは、元の課題を開く
+test('取り込んだ本文の課題キーは、番号が変わった課題でも元の課題を開く', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'REF', 'キーのリンク');
+	await createIssue(page, 'REF', '先に起票した課題');
+	const csv = [
+		'"キーID","キー","件名","詳細","状態","登録者","登録日"',
+		'"1","REF-1","元の 1 番","","未対応","","2024/01/10 09:15"',
+		'"2","REF-2","参照する課題","REF-1 を参照","未対応","","2024/01/11 09:15"'
+	].join('\n');
+	await page.goto('/projects/REF/settings');
+	await page
+		.getByLabel('課題 CSV')
+		.setInputFiles({ name: 'ref.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+	await page.getByRole('button', { name: '取り込む（2 件）' }).click();
+	await expect(page.getByTestId('issue-import-result')).toContainText('課題 2 件');
+	await page.goto('/projects/REF/issues/2');
+	await page.locator('.markdown').getByRole('link', { name: 'REF-1', exact: true }).click();
+	await expect(page).toHaveURL(/\/projects\/REF\/issues\/3$/);
+	await expect(page.getByRole('heading', { name: '元の 1 番' })).toBeVisible();
+});

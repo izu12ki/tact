@@ -114,6 +114,8 @@ function escapeText(node: HastParents): void {
 export interface RenderOptions {
 	/** 課題キー（PROJ-12）をリンクにするプロジェクトのキー。見られるプロジェクトだけを渡す */
 	projectKeys?: ReadonlySet<string>;
+	/** 本文のある課題のプロジェクトのキー。課題キーのリンク先を、このプロジェクトに取り込んだ課題から探す */
+	fromProject?: string;
 }
 
 export function renderMarkdown(src: string, options: RenderOptions = {}): string {
@@ -153,13 +155,18 @@ export function renderMarkdown(src: string, options: RenderOptions = {}): string
 				};
 				return el;
 			},
-			// アプリ内の移動なので、外部リンクと違って同じタブで開く
+			// アプリ内の移動なので、外部リンクと違って同じタブで開く。/view は課題を探して転送するサーバーの処理なので、
+			// マウスを重ねただけでは先読みしない（押したときだけ）
 			issueRef: (_state, node) => {
 				const r = node as unknown as IssueRefMdast;
 				const el: Element = {
 					type: 'element',
 					tagName: 'a',
-					properties: { href: issueRefHref(r), className: ['issue-ref'] },
+					properties: {
+						href: issueRefHref(r, options.fromProject),
+						className: ['issue-ref'],
+						dataSveltekitPreloadData: 'tap'
+					},
 					children: [{ type: 'text', value: `${r.key}-${r.number}` }]
 				};
 				return el;

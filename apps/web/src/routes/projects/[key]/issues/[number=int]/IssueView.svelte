@@ -267,13 +267,15 @@
 	const commentHtml = $derived.by(() => {
 		const render = renderMarkdown;
 		const keys = projectKeys;
+		const from = projectKey;
 		// 描画中に足していくだけの控えなので、変更を通知しない Map でよい
 		// eslint-disable-next-line svelte/prefer-svelte-reactivity
 		const cache = new Map<string, string>();
 		return (body: string) => {
 			if (!render) return '';
 			let html = cache.get(body);
-			if (html === undefined) cache.set(body, (html = render(body, { projectKeys: keys })));
+			if (html === undefined)
+				cache.set(body, (html = render(body, { projectKeys: keys, fromProject: from })));
 			return html;
 		};
 	});
@@ -392,7 +394,9 @@
 	}
 	const issue = $derived(core.issue);
 	/** 本文の HTML（コメントと同じくブラウザで変換する）。変換の関数を読み込むまでは undefined */
-	const descriptionHtml = $derived(renderMarkdown?.(issue.description, { projectKeys }));
+	const descriptionHtml = $derived(
+		renderMarkdown?.(issue.description, { projectKeys, fromProject: projectKey })
+	);
 	/** 属性フォームの各項目の、表示中の課題での値（入力の初期値と、変えたかどうかの比較に使う） */
 	const shown = $derived({
 		title: issue.title,
