@@ -114,6 +114,8 @@ function escapeText(node: HastParents): void {
 export interface RenderOptions {
 	/** 課題キー（PROJ-12）をリンクにするプロジェクトのキー。見られるプロジェクトだけを渡す */
 	projectKeys?: ReadonlySet<string>;
+	/** 本文のある課題のプロジェクトのキー。課題キーのリンク先を、このプロジェクトに取り込んだ課題から探す */
+	fromProject?: string;
 }
 
 export function renderMarkdown(src: string, options: RenderOptions = {}): string {
@@ -161,7 +163,7 @@ export function renderMarkdown(src: string, options: RenderOptions = {}): string
 					type: 'element',
 					tagName: 'a',
 					properties: {
-						href: issueRefHref(r),
+						href: issueRefHref(r, options.fromProject),
 						className: ['issue-ref'],
 						dataSveltekitPreloadData: 'tap'
 					},
