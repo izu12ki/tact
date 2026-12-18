@@ -506,8 +506,13 @@
 	// 保存していないタイトル・本文の入力のバックアップ（$lib/drafts.ts）。ユーザー ID は値で持ち、
 	// page.data が取り直されても（ID が同じなら）書き込みを作り直さない
 	const userId = $derived(me?.id);
+	// 課題の ID も持たせ、同じ番号の別の課題（完全に削除して番号を使い直した）のバックアップを出さない。
+	// 表示中の詳細が別の課題のもの（切り替えの途中）なら ID は持たせない（今の課題のバックアップを消さないように）
+	const issueId = $derived(
+		detail.ref.key === projectKey && detail.ref.number === number ? detail.issue.id : undefined
+	);
 	const editTarget = $derived<DraftTarget | null>(
-		userId ? { kind: 'edit', userId, projectKey, number } : null
+		userId ? { kind: 'edit', userId, projectKey, number, issueId } : null
 	);
 	const editWriter = $derived(editTarget && draftWriter(editTarget));
 	// 課題を切り替えたとき・画面を離れるときは、待たずに書く
@@ -553,7 +558,7 @@
 
 	// 送っていないコメントのバックアップ。新しいコメントの欄だけ（既存のコメントの編集は対象外）
 	const commentTarget = $derived<DraftTarget | null>(
-		userId ? { kind: 'comment', userId, projectKey, number } : null
+		userId ? { kind: 'comment', userId, projectKey, number, issueId } : null
 	);
 	const commentWriter = $derived(commentTarget && draftWriter(commentTarget));
 	$effect(() => {

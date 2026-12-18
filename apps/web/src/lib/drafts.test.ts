@@ -48,7 +48,13 @@ const brokenStorage = {
 	}
 } as Storage;
 
-const edit: DraftTarget = { kind: 'edit', userId: 'u1', projectKey: 'ACME', number: 3 };
+const edit: DraftTarget = {
+	kind: 'edit',
+	userId: 'u1',
+	projectKey: 'ACME',
+	number: 3,
+	issueId: 'i3'
+};
 
 describe('drafts', () => {
 	let storage: Storage;
@@ -87,8 +93,29 @@ describe('drafts', () => {
 			title: 't',
 			body: 'b',
 			savedAt: 1000,
-			base
+			base,
+			issueId: 'i3'
 		});
+	});
+
+	it('同じ番号の別の課題（完全に削除して番号を使い直した）のバックアップは読まずに消す', () => {
+		for (const kind of ['edit', 'comment'] as const) {
+			writeDraft({ ...edit, kind }, { body: 'b' }, { body: '' }, { storage, now: 1 });
+			expect(readDraft({ ...edit, kind, issueId: 'i9' }, { storage, now: 2 })).toBeNull();
+		}
+		expect(storage.length).toBe(0);
+	});
+
+	it('課題の ID が分からない（切り替えの途中）ときは確かめずに読む', () => {
+		writeDraft(edit, { body: 'b' }, { body: '' }, { storage, now: 1 });
+		expect(readDraft({ ...edit, issueId: undefined }, { storage, now: 2 })).toMatchObject({
+			body: 'b'
+		});
+	});
+
+	it('課題の ID を持たない前の形のバックアップも読める', () => {
+		storage.setItem(draftKey(edit), JSON.stringify({ body: 'b', savedAt: 1 }));
+		expect(readDraft(edit, { storage, now: 2 })).toEqual({ body: 'b', savedAt: 1 });
 	});
 
 	it('開いたときの値と同じ（前後の空白を除く）なら書かずに消す', () => {
