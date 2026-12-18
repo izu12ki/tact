@@ -1,7 +1,8 @@
-// Backlog の取り込みで「不明なユーザー」にした登録者・コメントの投稿者を、後から本人に付け替える（管理者だけ）。
-// 取り込みは、対応付けられなかった人の元の名前を本文・コメントの先頭に `（Backlog: 名前）` と空行で残すので
-// （issue-import.ts の originalName）、その名前で探し、付け替えるときに先頭の名前と空行を消す。
-// 担当者は課題の画面やまとめて操作で変えられるので、ここでは扱わない。
+// Backlog の取り込みで「不明なユーザー」にした登録者・コメントの投稿者と、空にした担当者を、後から本人に付け替える
+// （管理者だけ）。取り込みは、対応付けられなかった登録者・投稿者の元の名前を本文・コメントの先頭に
+// `（Backlog: 名前）` と空行で残し（issue-import.ts の originalName）、担当者の名前を本文の末尾の移行情報に
+// `- 担当者（Backlog）: 名前` の行で残すので、その名前で探す。付け替えるときは先頭の名前と空行を消す。
+// 移行情報の行は記録として残す。
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import * as v from 'valibot';
 import { authorize } from '../authz';
@@ -19,6 +20,8 @@ export interface UnknownAuthor {
 	name: string;
 	/** 登録者がこの名前の課題の数 */
 	issues: number;
+	/** 担当者がこの名前で、担当者を空にしたままの課題の数 */
+	assigned: number;
 	/** 投稿者がこの名前のコメントの数 */
 	comments: number;
 }
@@ -28,6 +31,10 @@ const HEAD = 200;
 const ORIGINAL_NAME = /^（Backlog: (.+?)）\n\n/;
 /** 付け替えるときに消す先頭（取り込みの composeDescription・composeComment と同じ形） */
 const prefixOf = (name: string) => `${originalName(name)}\n\n`;
+/** 移行情報の担当者の行の頭（composeDescription の行。移行情報の 1 行目は元のキーなので、必ず前に改行がある） */
+const ASSIGNEE_NOTE = '\n- 担当者（Backlog）: ';
+/** 担当者を空にしたままの課題 */
+const unassigned = sql`json_array_length(${issue.assigneeIds}) = 0`;
 
 const projectIssueIds = (ctx: AppContext, p: ProjectRow) =>
 	ctx.db.select({ id: issue.id }).from(issue).where(eq(issue.projectId, p.id));
@@ -46,11 +53,25 @@ export async function listUnknownAuthors(
 	key: string
 ): Promise<{ authors: UnknownAuthor[]; users: { id: string; name: string; email: string }[] }> {
 	const p = await requireTarget(ctx, key);
-	const [issues, comments, users] = await ctx.db.batch([
+	// 担当者の行の後ろ（行の終わりまでが名前）
+	const afterNote = sql`substr(${issue.description}, instr(${issue.description}, ${ASSIGNEE_NOTE}) + length(${ASSIGNEE_NOTE}))`;
+	const [issues, assigned, comments, users] = await ctx.db.batch([
 		ctx.db
 			.select({ head: sql<string>`substr(${issue.description}, 1, ${HEAD})` })
 			.from(issue)
 			.where(and(eq(issue.projectId, p.id), eq(issue.reporterId, UNKNOWN_USER_ID))),
+		ctx.db
+			.select({
+				name: sql<string>`substr(${afterNote}, 1, instr(${afterNote} || char(10), char(10)) - 1)`
+			})
+			.from(issue)
+			.where(
+				and(
+					eq(issue.projectId, p.id),
+					unassigned,
+					sql`instr(${issue.description}, ${ASSIGNEE_NOTE}) > 0`
+				)
+			),
 		ctx.db
 			.select({ head: sql<string>`substr(${comment.body}, 1, ${HEAD})` })
 			.from(comment)
@@ -64,15 +85,15 @@ export async function listUnknownAuthors(
 			.orderBy(asc(user.name), asc(user.email))
 	]);
 	const byName = new Map<string, UnknownAuthor>();
-	const count = (head: string, kind: 'issues' | 'comments') => {
-		const name = ORIGINAL_NAME.exec(head)?.[1];
+	const count = (name: string | undefined, kind: 'issues' | 'assigned' | 'comments') => {
 		if (!name) return;
-		const a = byName.get(name) ?? { name, issues: 0, comments: 0 };
+		const a = byName.get(name) ?? { name, issues: 0, assigned: 0, comments: 0 };
 		a[kind] += 1;
 		byName.set(name, a);
 	};
-	for (const r of issues) count(r.head, 'issues');
-	for (const r of comments) count(r.head, 'comments');
+	for (const r of issues) count(ORIGINAL_NAME.exec(r.head)?.[1], 'issues');
+	for (const r of assigned) count(r.name, 'assigned');
+	for (const r of comments) count(ORIGINAL_NAME.exec(r.head)?.[1], 'comments');
 	return {
 		authors: [...byName.values()].sort((a, b) => a.name.localeCompare(b.name, 'ja')),
 		users
@@ -86,13 +107,14 @@ const ReassignInput = v.object({
 
 /**
  * 元の名前が name の、不明なユーザーにした登録者・投稿者を userId のユーザーに付け替え、先頭の元の名前を消す。
+ * 担当者がその名前で空のままの課題は、そのユーザーを担当者にする（取り込んだ後に担当者を選んだ課題は変えない）。
  * 参加していないユーザー（管理者を除く）はプロジェクトに参加させる。更新日時は変えない。書き込みは 1 回の batch
  */
 export async function reassignUnknownAuthor(
 	ctx: AppContext,
 	key: string,
 	input: unknown
-): Promise<{ issues: number; comments: number }> {
+): Promise<{ issues: number; assigned: number; comments: number }> {
 	const p = await requireTarget(ctx, key);
 	assertWritable(p);
 	const { name, userId } = parse(ReassignInput, input);
@@ -132,6 +154,18 @@ export async function reassignUnknownAuthor(
 			)
 			.returning({ id: issue.id }),
 		ctx.db
+			.update(issue)
+			.set({ assigneeIds: [userId], updatedAt: sql`${issue.updatedAt}` })
+			.where(
+				and(
+					eq(issue.projectId, p.id),
+					unassigned,
+					// 行の終わりまで一致させる（「山田」で「山田 太郎」の行に当たらないように）
+					sql`instr(${issue.description} || char(10), ${`${ASSIGNEE_NOTE}${name}\n`}) > 0`
+				)
+			)
+			.returning({ id: issue.id }),
+		ctx.db
 			.update(comment)
 			.set({
 				authorId: userId,
@@ -149,5 +183,5 @@ export async function reassignUnknownAuthor(
 			.returning({ id: comment.id }),
 		...join
 	]);
-	return { issues: results[0].length, comments: results[1].length };
+	return { issues: results[0].length, assigned: results[1].length, comments: results[2].length };
 }

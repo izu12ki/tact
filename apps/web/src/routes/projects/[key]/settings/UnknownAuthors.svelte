@@ -17,7 +17,11 @@
 	let result = $state('');
 
 	const countText = (a: Found['authors'][number]) =>
-		[a.issues > 0 && `登録 ${a.issues}`, a.comments > 0 && `コメント ${a.comments}`]
+		[
+			a.issues > 0 && `登録 ${a.issues}`,
+			a.assigned > 0 && `担当 ${a.assigned}`,
+			a.comments > 0 && `コメント ${a.comments}`
+		]
 			.filter(Boolean)
 			.join('・');
 
@@ -48,13 +52,20 @@
 		result = '';
 		try {
 			const r = await reassignUnknown({ key: projectKey, name, userId });
-			result = `${name} を ${target?.name ?? '選んだユーザー'} に付け替えました（課題 ${r.issues} 件・コメント ${r.comments} 件）`;
+			result = `${name} を ${target?.name ?? '選んだユーザー'} に付け替えました（登録 ${r.issues} 件・担当 ${r.assigned} 件・コメント ${r.comments} 件）`;
 			delete chosen[name];
+		} catch (err) {
+			message = failure(err, '付け替えられませんでした');
+			pending = false;
+			return;
+		}
+		// 付け替えた後の読み直しに失敗しても、付け替えは済んでいる（「探し直す」で読み直せる）
+		try {
 			found = await findUnknownAuthors({ key: projectKey });
 			// 参加させたユーザーを、同じ画面のメンバーの一覧に出す
 			await invalidateAll();
-		} catch (err) {
-			message = failure(err, '付け替えられませんでした');
+		} catch {
+			found = null;
 		} finally {
 			pending = false;
 		}
@@ -66,11 +77,7 @@
 		<h2 class="card-title">不明なユーザーを本人に付け替える</h2>
 		<p class="card-desc">
 			Backlog
-			から取り込むときに不明なユーザーにした登録者とコメントの投稿者を、後から本人に付け替えます。本文・コメントの先頭に残した元の名前で探し、付け替えると先頭の名前を消します。プロジェクトに参加していないユーザーは参加させます。
-		</p>
-		<p class="card-desc">
-			担当者は付け替えません。課題一覧のキーワードで「担当者（Backlog）:
-			名前」を探し、まとめて操作で担当者を変えてください。
+			から取り込むときに不明なユーザーにした登録者・コメントの投稿者と、空にした担当者を、後から本人に付け替えます。本文に残した元の名前で探し、付け替えると本文・コメントの先頭の名前を消します。取り込んだ後に担当者を選んだ課題の担当者は変えません。プロジェクトに参加していないユーザーは参加させます。
 		</p>
 	</div>
 	<div>

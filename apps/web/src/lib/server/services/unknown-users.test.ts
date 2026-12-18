@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { BacklogIssueRow } from '#lib/backlog-issues.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
-import { comment, issue, projectMember, user } from '../db/schema';
+import { comment, issue, issueAssignee, projectMember, user } from '../db/schema';
 import {
 	createTestBase,
 	createTestDb,
@@ -89,8 +89,11 @@ describe('unknown-users', () => {
 					{ at: new Date(2024, 0, 3).getTime(), author: '架空 小林', body: 'コメント 2' }
 				]
 			}),
-			row({ reporter: '山田 太郎' }),
-			row({ reporter: '架空 小林', description: '' })
+			row({ reporter: '山田 太郎', assignee: '山田 太郎' }),
+			row({ reporter: '架空 小林', description: '' }),
+			// 担当者だけ。名前が前方で重なる別の人（山田）は分ける
+			row({ assignee: '山田 太郎' }),
+			row({ assignee: '山田' })
 		]);
 	});
 
@@ -108,8 +111,9 @@ describe('unknown-users', () => {
 		const r = await listUnknownAuthors(as(admin), 'DEMO');
 		expect(roundTrips(db) - before).toBe(2);
 		expect(r.authors).toEqual([
-			{ name: '架空 小林', issues: 1, comments: 1 },
-			{ name: '山田 太郎', issues: 2, comments: 1 }
+			{ name: '架空 小林', issues: 1, assigned: 0, comments: 1 },
+			{ name: '山田', issues: 0, assigned: 1, comments: 0 },
+			{ name: '山田 太郎', issues: 2, assigned: 2, comments: 1 }
 		]);
 		// 付け替え先の候補は有効なユーザー（不明なユーザーは除く）
 		expect(r.users.map((u) => u.id).sort()).toEqual([admin.id, member.id, outsider.id].sort());
@@ -118,11 +122,26 @@ describe('unknown-users', () => {
 	it('付け替えると、登録者・投稿者が本人になり、先頭の元の名前が消え、参加していなければ参加させる（更新日時は変えない）', async () => {
 		const before = await issueByKey('DEMO-1');
 		const [beforeComment] = await commentsOf(before.id);
+		const beforeAssigned = await issueByKey('DEMO-2');
+		// 取り込んだ後に担当者を選んだ課題は変えない
+		await db
+			.update(issue)
+			.set({ assigneeIds: [member.id] })
+			.where(eq(issue.backlogKey, 'DEMO-4'));
 		const result = await reassignUnknownAuthor(as(admin), 'DEMO', {
 			name: '山田 太郎',
 			userId: outsider.id
 		});
-		expect(result).toEqual({ issues: 2, comments: 1 });
+		expect(result).toEqual({ issues: 2, assigned: 1, comments: 1 });
+		const d2 = await issueByKey('DEMO-2');
+		expect(d2.assigneeIds).toEqual([outsider.id]);
+		expect(d2.updatedAt).toEqual(beforeAssigned.updatedAt);
+		// 移行情報の行は残す
+		expect(d2.description).toContain('- 担当者（Backlog）: 山田 太郎');
+		const mine = await db.select().from(issueAssignee).where(eq(issueAssignee.userId, outsider.id));
+		expect(mine.map((r) => r.issueId)).toEqual([d2.id]);
+		expect((await issueByKey('DEMO-4')).assigneeIds).toEqual([member.id]);
+		expect((await issueByKey('DEMO-5')).assigneeIds).toEqual([]);
 		const d1 = await issueByKey('DEMO-1');
 		expect(d1.reporterId).toBe(outsider.id);
 		expect(d1.description.startsWith('本文 1\n\n---\n\n- Backlog から移行: DEMO-1')).toBe(true);
@@ -145,16 +164,22 @@ describe('unknown-users', () => {
 			.where(and(eq(projectMember.projectId, projectId), eq(projectMember.userId, outsider.id)));
 		expect(joined).toHaveLength(1);
 		expect((await listUnknownAuthors(as(admin), 'DEMO')).authors).toEqual([
-			{ name: '架空 小林', issues: 1, comments: 1 }
+			{ name: '架空 小林', issues: 1, assigned: 0, comments: 1 },
+			{ name: '山田', issues: 0, assigned: 1, comments: 0 }
 		]);
 	});
 
 	it('ほかのプロジェクトの不明なユーザーは付け替えない', async () => {
 		await seedProject(db, { key: 'OTHER' });
 		n = 100;
-		await importUnmapped('OTHER', [row({ key: 'OTHER-1', reporter: '山田 太郎' })]);
+		await importUnmapped('OTHER', [
+			row({ key: 'OTHER-1', reporter: '山田 太郎', assignee: '山田 太郎' })
+		]);
 		await reassignUnknownAuthor(as(admin), 'DEMO', { name: '山田 太郎', userId: member.id });
-		expect((await issueByKey('OTHER-1')).reporterId).toBe(UNKNOWN_USER_ID);
+		expect(await issueByKey('OTHER-1')).toMatchObject({
+			reporterId: UNKNOWN_USER_ID,
+			assigneeIds: []
+		});
 	});
 
 	it('付け替え先は有効なユーザーだけ（無効・不明なユーザー・いない ID は validation）', async () => {
@@ -198,6 +223,6 @@ describe('unknown-users', () => {
 			const detail = plan.rows.map((r) => String(r.detail)).join('\n');
 			expect(detail, text).not.toMatch(/SCAN (issue|comment)\b/);
 		}
-		expect(checked).toBeGreaterThanOrEqual(4);
+		expect(checked).toBeGreaterThanOrEqual(6);
 	});
 });

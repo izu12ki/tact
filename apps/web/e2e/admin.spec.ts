@@ -1517,13 +1517,15 @@ test('課題 CSV の同じ名前の別人は、担当者ID で分けて対応付
 	await expect(page.getByText('担当者（Backlog）: 佐藤 健')).toHaveCount(0);
 });
 
-// 取り込みで不明なユーザーにした登録者・コメントの投稿者を、後から設定で本人に付け替える
-test('不明なユーザーにした登録者とコメントの投稿者を、後から本人に付け替える', async ({ page }) => {
+// 取り込みで不明なユーザーにした登録者・コメントの投稿者と空にした担当者を、後から設定で本人に付け替える
+test('不明なユーザーにした登録者・担当者・コメントの投稿者を、後から本人に付け替える', async ({
+	page
+}) => {
 	await login(page, ADMIN);
 	await createProject(page, 'UNK', '付け替え');
 	const csv = [
-		'"キーID","キー","件名","詳細","状態","登録者","登録日","コメント1"',
-		'"1","UNK-1","付け替える課題","元の詳細","未対応","高橋 一郎","2024/01/10 09:15","2024/01/12 10:00 高橋 一郎\\n元のコメント"'
+		'"キーID","キー","件名","詳細","状態","担当者","登録者","登録日","コメント1"',
+		'"1","UNK-1","付け替える課題","元の詳細","未対応","高橋 一郎","高橋 一郎","2024/01/10 09:15","2024/01/12 10:00 高橋 一郎\\n元のコメント"'
 	].join('\n');
 	await page.goto('/projects/UNK/settings');
 	await page
@@ -1535,13 +1537,13 @@ test('不明なユーザーにした登録者とコメントの投稿者を、�
 	await page.getByRole('button', { name: '探す', exact: true }).click();
 	const table = page.getByRole('table', { name: '不明なユーザーの付け替え' });
 	await expect(table.getByRole('row')).toHaveCount(2);
-	await expect(table).toContainText('登録 1・コメント 1');
+	await expect(table).toContainText('登録 1・担当 1・コメント 1');
 	await page
 		.getByLabel('高橋 一郎 の付け替え先')
 		.selectOption({ label: '管理者（admin@example.com）' });
 	await page.getByRole('button', { name: '付け替える' }).click();
 	await expect(page.getByTestId('unknown-authors-result')).toHaveText(
-		'高橋 一郎 を 管理者 に付け替えました（課題 1 件・コメント 1 件）'
+		'高橋 一郎 を 管理者 に付け替えました（登録 1 件・担当 1 件・コメント 1 件）'
 	);
 	await expect(page.getByTestId('unknown-authors-empty')).toBeVisible();
 
@@ -1549,4 +1551,5 @@ test('不明なユーザーにした登録者とコメントの投稿者を、�
 	await expect(page.locator('.markdown').getByText('元のコメント')).toBeVisible();
 	await expect(page.getByText('元の詳細')).toBeVisible();
 	await expect(page.getByText('（Backlog: 高橋 一郎）')).toHaveCount(0);
+	await expect(page.locator('#issue-assignee-page-value')).toHaveText('管理者');
 });
