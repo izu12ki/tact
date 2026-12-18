@@ -21,7 +21,7 @@ import {
 	user
 } from '../db/schema';
 import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
-import { importIssues, planIssueImport, type IssueImportPlan } from './issue-import';
+import { importIssues, planIssueImport, splitText, type IssueImportPlan } from './issue-import';
 import { listCategories } from './issue-fields';
 import { createCustomField, listCustomFields } from './custom-fields';
 import { listIssueTypes } from './issue-fields';
@@ -67,6 +67,17 @@ function row(over: Partial<BacklogIssueRow> = {}): BacklogIssueRow {
 		...over
 	};
 }
+
+describe('splitText', () => {
+	it('max 文字以内ずつに分け、つなぐと元に戻る。改行の直後で切り、サロゲートペアの途中では切らない', () => {
+		expect(splitText('ab\ncd\nef', 6)).toEqual(['ab\ncd\n', 'ef']);
+		expect(splitText('abcdef', 4)).toEqual(['abcd', 'ef']);
+		expect(splitText('ab😀cd', 3)).toEqual(['ab', '😀c', 'd']);
+		expect(splitText('', 3)).toEqual(['']);
+		// 1 文字ずつしか入らなくても止まる
+		expect(splitText('😀', 1).join('')).toBe('😀');
+	});
+});
 
 describe('issue-import: plan', () => {
 	let db: DB;
@@ -227,30 +238,64 @@ describe('issue-import: plan', () => {
 			row({ key: 'DEMO', keyId: null }),
 			row({ key: 'DEMO-100', keyId: 100 }),
 			row({ key: 'DEMO-100', keyId: 100 }),
-			row({ title: 'あ'.repeat(201) }),
+			row({ title: '' }),
 			row({ createdAt: null }),
-			row({ startDate: '2024-02-30' }),
-			row({ dueDate: '2024/13/01' }),
-			row({ startDate: '2024-02-02', dueDate: '2024-02-01' }),
-			row({ categories: ['あ'.repeat(51)] }),
-			row({ description: 'あ'.repeat(50_000) }),
-			row({ comments: [{ at: null, author: '', body: 'あ'.repeat(20_001) }] }),
 			row({ title: 'あ'.repeat(200), startDate: '2024-02-29', dueDate: '2024-02-29' })
 		]);
 		expect(p.rowErrors.map((e) => [e.rowNumber, e.key, e.reason])).toEqual([
 			[2, 'DEMO', 'キーの形式が正しくありません'],
 			[4, 'DEMO-100', 'CSV 内でキーが重複しています'],
-			[6, 'DEMO-5', '登録日の形式が正しくありません'],
-			[7, 'DEMO-6', '開始日の形式が正しくありません'],
-			[8, 'DEMO-7', '期限日の形式が正しくありません'],
-			[9, 'DEMO-8', '開始日が期限日より後です'],
-			[10, 'DEMO-9', '種別・カテゴリー・マイルストーン・状態の名前は50文字までです'],
-			[11, 'DEMO-10', '詳細が50,000文字を超えています'],
-			[12, 'DEMO-11', 'コメントが20,000文字を超えています']
+			[5, 'DEMO-4', '件名がありません'],
+			[6, 'DEMO-5', '登録日の形式が正しくありません']
 		]);
-		// 件名が 200 文字を超える行は、切り詰めて取り込む
-		expect(p.issues).toBe(3);
-		expect(p.longTitles).toEqual(['DEMO-4']);
+		expect(p.issues).toBe(2);
+		expect(p.adjusted).toEqual([]);
+	});
+
+	it('直せる不備のある行は直して取り込み、課題ごとに何を直すかを返す', async () => {
+		const long = (c: string) => c.repeat(51);
+		const p = await plan([
+			row({ title: 'あ'.repeat(201) }),
+			row({ startDate: '2024-02-02', dueDate: '2024-02-01' }),
+			row({ startDate: '2024-02-30', dueDate: '2024/13/01' }),
+			row({ type: long('種'), status: long('状'), milestones: [long('マ'), long('二')] }),
+			row({ categories: ['機能A', long('カ')] }),
+			row({ description: 'あ'.repeat(50_000) }),
+			row({ comments: [{ at: null, author: '', body: 'あ'.repeat(20_001) }] })
+		]);
+		expect(p.rowErrors).toEqual([]);
+		expect(p.issues).toBe(7);
+		expect(p.adjusted).toEqual([
+			{ key: 'DEMO-1', notes: ['件名を200文字に切り詰めます'] },
+			{ key: 'DEMO-2', notes: ['開始日を入れません（期限日より後）'] },
+			{
+				key: 'DEMO-3',
+				notes: [
+					'開始日を入れません（日付の形式が正しくない）',
+					'期限日を入れません（日付の形式が正しくない）'
+				]
+			},
+			{
+				key: 'DEMO-4',
+				notes: [
+					'種別の名前を50文字に切り詰めます',
+					'状態の名前を50文字に切り詰めます',
+					'マイルストーンの名前を50文字に切り詰めます'
+				]
+			},
+			{ key: 'DEMO-5', notes: ['カテゴリーの名前を50文字に切り詰めます'] },
+			{ key: 'DEMO-6', notes: ['詳細の続きをコメントに分けます'] },
+			{ key: 'DEMO-7', notes: ['20,000文字を超えるコメントを分けて登録します'] }
+		]);
+		// 切り詰めた名前で作る（2 回目の取り込みでも同じ名前に入る）
+		expect(p.created).toMatchObject({
+			types: [`${'種'.repeat(49)}…`],
+			statuses: [`${'状'.repeat(49)}…`],
+			milestones: [`${'マ'.repeat(49)}…`],
+			categories: ['機能A', `${'カ'.repeat(49)}…`]
+		});
+		// 分けた分もコメントの件数に入る（詳細の続き 1 件・長いコメント 2 件）
+		expect(p.comments).toBe(1 + 2);
 	});
 
 	it('取り込み済みのキーを返す（削除済みを含む）', async () => {
@@ -517,6 +562,95 @@ describe('issue-import: run', () => {
 				'- Backlog から移行: DEMO-1\n- 顧客: 架空商事\n- 見積額: 1,000\n\n  税別'
 			].join('\n\n')
 		);
+	});
+
+	it('直した課題は元の値を本文の末尾に残し、長い詳細・コメントは分けて、つなぐと元に戻る', async () => {
+		const longName = 'カ'.repeat(51);
+		// 改行の位置で分ける（行の途中で切らない）。絵文字（サロゲートペア）も途中で切らない
+		const body = Array.from({ length: 1200 }, (_, i) => `${i}行目の本文😀`.padEnd(60, 'あ')).join(
+			'\n'
+		);
+		const commentBody = '😀'.repeat(25_000);
+		const result = await run([
+			row({
+				startDate: '2024-02-02',
+				dueDate: '2024-02-01',
+				categories: [longName],
+				milestones: ['v1', 'v2'],
+				reporter: '山田 太郎',
+				description: body,
+				comments: [{ at: new Date(2024, 0, 2).getTime(), author: '山田 太郎', body: commentBody }]
+			})
+		]);
+		expect(result).toMatchObject({ issues: 1, skipped: 0 });
+		const d1 = (await issuesByKey()).get('DEMO-1')!;
+		expect(d1).toMatchObject({ startDate: null, dueDate: '2024-02-01' });
+		expect(d1.description.length).toBeLessThanOrEqual(50_000);
+		const [head, notes] = d1.description.split('\n\n---\n\n');
+		expect(notes).toBe(
+			[
+				'- Backlog から移行: DEMO-1',
+				'- 開始日（Backlog）: 2024-02-02（期限日より後のため入れていません）',
+				`- カテゴリー（Backlog）: ${longName}`,
+				'- マイルストーン（Backlog）: v2'
+			].join('\n')
+		);
+		const MARK = '\n\n（詳細の続きはコメントに分けました）';
+		expect(head.startsWith('（Backlog: 山田 太郎）\n\n')).toBe(true);
+		expect(head.endsWith(MARK)).toBe(true);
+		const cs = await db
+			.select()
+			.from(comment)
+			.where(eq(comment.issueId, d1.id))
+			.orderBy(asc(comment.createdAt), asc(comment.id));
+		for (const c of cs) expect(c.body.length).toBeLessThanOrEqual(20_000);
+		const strip = (text: string, header: RegExp) => {
+			expect(text).toMatch(header);
+			return text.replace(header, '');
+		};
+		const rest = cs.filter((c) => c.body.includes('（詳細の続き '));
+		const parts = cs.filter((c) => c.body.includes('（分けて登録したコメント '));
+		expect(rest.length).toBeGreaterThan(0);
+		expect(parts).toHaveLength(3);
+		expect(rest.length + parts.length).toBe(cs.length);
+		expect(result.comments).toBe(cs.length);
+		// 詳細の続きは課題の登録日時、分けたコメントは元のコメントの日時
+		for (const c of rest) expect(c.createdAt).toEqual(d1.createdAt);
+		for (const c of parts) expect(c.createdAt).toEqual(new Date(2024, 0, 2));
+		const restored =
+			head.slice('（Backlog: 山田 太郎）\n\n'.length, -MARK.length) +
+			rest
+				.map((c, i) =>
+					strip(
+						c.body,
+						new RegExp(`^（Backlog: 山田 太郎）\\n\\n（詳細の続き ${i + 1}/${rest.length}）\\n\\n`)
+					)
+				)
+				.join('');
+		expect(restored).toBe(body);
+		// 行の途中では切らない（分けた続きは行の頭から）
+		for (const c of rest) expect(c.body).toMatch(/）\n\n\d+行目/);
+		const joined = parts
+			.map((c, i) =>
+				strip(
+					c.body,
+					new RegExp(`^（Backlog: 山田 太郎）\\n\\n（分けて登録したコメント ${i + 1}/3）\\n\\n`)
+				)
+			)
+			.join('');
+		expect(joined).toBe(commentBody);
+		const categories = await db.select().from(category).where(eq(category.projectId, projectId));
+		expect(categories.map((c) => c.name)).toEqual([`${'カ'.repeat(49)}…`]);
+	});
+
+	it('名前を切り詰めたカテゴリーは、次の取り込みでも同じカテゴリーに入る', async () => {
+		const longName = 'カ'.repeat(60);
+		await run([row({ categories: [longName] })]);
+		await run([row({ categories: [longName] })]);
+		const categories = await db.select().from(category).where(eq(category.projectId, projectId));
+		expect(categories).toHaveLength(1);
+		const byKey = await issuesByKey();
+		expect(byKey.get('DEMO-2')!.categoryIds).toEqual(byKey.get('DEMO-1')!.categoryIds);
 	});
 
 	describe('カスタム属性', () => {

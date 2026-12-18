@@ -1439,3 +1439,31 @@ test('Webhook のテスト送信とコメントが、署名付きで受け口に
 		await new Promise<void>((r) => server.close(() => r()));
 	}
 });
+
+// 直せる不備（開始日が期限日より後・50 文字を超える名前）があっても、課題ごと落とさずに直して取り込む
+test('課題 CSV の直せる不備は、確認画面に出して直して取り込む', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'FIX', '直して取り込む');
+	const longCategory = 'カ'.repeat(51);
+	const csv = [
+		'"キーID","キー","カテゴリー名","件名","詳細","状態","登録者","登録日","開始日","期限日"',
+		`"1","FIX-1","${longCategory}","開始日が後の課題","","未対応","","2024/01/10 09:15","2024/02/02","2024/02/01"`
+	].join('\n');
+	await page.goto('/projects/FIX/settings');
+	await page
+		.getByLabel('課題 CSV')
+		.setInputFiles({ name: 'fix.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+	await expect(page.getByTestId('issue-import-summary')).toHaveText(
+		'課題 1 件（#1）とコメント 0 件を取り込みます'
+	);
+	await expect(page.getByTestId('issue-import-adjusted')).toContainText(
+		'FIX-1: 開始日を入れません（期限日より後）、カテゴリーの名前を50文字に切り詰めます'
+	);
+	await page.getByRole('button', { name: '取り込む（1 件）' }).click();
+	await expect(page.getByTestId('issue-import-result')).toContainText('課題 1 件');
+	await page.goto('/projects/FIX/issues/1');
+	await expect(
+		page.getByText('開始日（Backlog）: 2024-02-02（期限日より後のため入れていません）')
+	).toBeVisible();
+	await expect(page.getByText(`カテゴリー（Backlog）: ${longCategory}`)).toBeVisible();
+});
