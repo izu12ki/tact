@@ -53,7 +53,9 @@ function row(over: Partial<BacklogIssueRow> = {}): BacklogIssueRow {
 		priority: '中',
 		resolution: '',
 		assignee: '',
+		assigneeId: '',
 		reporter: '',
+		reporterId: '',
 		parentKey: '',
 		createdAt: new Date(2024, 0, 1, 9, 0).getTime(),
 		updatedAt: null,
@@ -170,32 +172,47 @@ describe('issue-import: plan', () => {
 		]);
 		expect(p.people).toEqual([
 			{
+				key: 'name:開発花子',
 				name: '開発　花子',
 				uses: { reporter: 0, assignee: 2, comment: 1 },
+				samples: ['DEMO-1', 'DEMO-2'],
+				sameName: false,
 				userId: dev.id,
 				match: 'auto'
 			},
 			{
+				key: 'name:佐藤一郎',
 				name: '佐藤一郎',
 				uses: { reporter: 1, assignee: 0, comment: 0 },
+				samples: ['DEMO-1'],
+				sameName: false,
 				userId: null,
 				match: 'ambiguous'
 			},
 			{
+				key: 'name:山田太郎',
 				name: '山田 太郎',
 				uses: { reporter: 1, assignee: 0, comment: 0 },
+				samples: ['DEMO-2'],
+				sameName: false,
 				userId: null,
 				match: 'pending'
 			},
 			{
+				key: 'name:架空商事小林',
 				name: '架空商事 小林',
 				uses: { reporter: 0, assignee: 0, comment: 1 },
+				samples: ['DEMO-2'],
+				sameName: false,
 				userId: null,
 				match: 'none'
 			},
 			{
+				key: 'name:無効太郎',
 				name: '無効 太郎',
 				uses: { reporter: 0, assignee: 0, comment: 1 },
+				samples: ['DEMO-2'],
+				sameName: false,
 				userId: null,
 				match: 'none'
 			}
@@ -206,6 +223,62 @@ describe('issue-import: plan', () => {
 		expect(p.users.find((u) => u.id === member.id)).toMatchObject({ member: true });
 		expect(p.users.find((u) => u.id === dev.id)).toMatchObject({ member: false });
 		expect(p.users.find((u) => u.id === admin.id)).toMatchObject({ member: true });
+	});
+
+	it('同じ名前の別人は担当者ID・登録者ID で分け、自動では選ばない。ID のない列は、その名前の ID が 1 つならその人', async () => {
+		await seedUser(db, 'member', '佐藤 健');
+		const solo = await seedUser(db, 'member', '鈴木 一郎');
+		const p = await plan([
+			row({ assignee: '佐藤 健', assigneeId: '2001', reporter: '鈴木 一郎', reporterId: '3001' }),
+			row({
+				assignee: '佐藤 健',
+				assigneeId: '2002',
+				reporter: '佐藤 健',
+				reporterId: '2001',
+				comments: [
+					{ at: null, author: '佐藤 健', body: 'どちらの佐藤さんか分からない' },
+					{ at: null, author: '鈴木 一郎', body: 'ID が 1 つなので鈴木さん' }
+				]
+			})
+		]);
+		expect(p.people).toEqual([
+			{
+				key: 'id:2001',
+				name: '佐藤 健',
+				uses: { reporter: 1, assignee: 1, comment: 0 },
+				samples: ['DEMO-1', 'DEMO-2'],
+				sameName: true,
+				userId: null,
+				match: 'same_name'
+			},
+			{
+				key: 'id:3001',
+				name: '鈴木 一郎',
+				uses: { reporter: 1, assignee: 0, comment: 1 },
+				samples: ['DEMO-1', 'DEMO-2'],
+				sameName: false,
+				userId: solo.id,
+				match: 'auto'
+			},
+			{
+				key: 'id:2002',
+				name: '佐藤 健',
+				uses: { reporter: 0, assignee: 1, comment: 0 },
+				samples: ['DEMO-2'],
+				sameName: true,
+				userId: null,
+				match: 'same_name'
+			},
+			{
+				key: 'name:佐藤健',
+				name: '佐藤 健',
+				uses: { reporter: 0, assignee: 0, comment: 1 },
+				samples: ['DEMO-2'],
+				sameName: true,
+				userId: null,
+				match: 'same_name'
+			}
+		]);
 	});
 
 	it('同名のステータスがあればそちらを優先する', async () => {
@@ -351,7 +424,7 @@ describe('issue-import: plan', () => {
 });
 
 const autoPeople = (plan: IssueImportPlan) =>
-	plan.people.map((x) => ({ name: x.name, userId: x.userId }));
+	plan.people.map((x) => ({ key: x.key, userId: x.userId }));
 
 describe('issue-import: run', () => {
 	let db: DB;
@@ -372,7 +445,7 @@ describe('issue-import: run', () => {
 	});
 
 	const ctx = () => ctxOf(base, admin);
-	async function run(rows: BacklogIssueRow[], people?: { name: string; userId: string | null }[]) {
+	async function run(rows: BacklogIssueRow[], people?: { key: string; userId: string | null }[]) {
 		const plan = await planIssueImport(ctx(), 'DEMO', { rows });
 		return importIssues(ctx(), 'DEMO', { rows, people: people ?? autoPeople(plan) });
 	}
@@ -885,18 +958,52 @@ describe('issue-import: run', () => {
 		expect(await count(issue)).toBe(1);
 	});
 
+	it('ID で分けた同じ名前の人を、別々のユーザーに対応付けて取り込む', async () => {
+		const satoA = await seedUser(db, 'member', '佐藤 健');
+		const satoB = await seedUser(db, 'member', '佐藤 健');
+		const rows = [
+			row({ assignee: '佐藤 健', assigneeId: '2001', reporter: '佐藤 健', reporterId: '2001' }),
+			row({
+				assignee: '佐藤 健',
+				assigneeId: '2002',
+				reporter: '佐藤 健',
+				reporterId: '2002',
+				comments: [{ at: null, author: '佐藤 健', body: 'どちらか分からない' }]
+			})
+		];
+		await run(rows, [
+			{ key: 'id:2001', userId: satoA.id },
+			{ key: 'id:2002', userId: satoB.id },
+			{ key: 'name:佐藤健', userId: null }
+		]);
+		const byKey = await issuesByKey();
+		expect(byKey.get('DEMO-1')).toMatchObject({ assigneeIds: [satoA.id], reporterId: satoA.id });
+		expect(byKey.get('DEMO-2')).toMatchObject({ assigneeIds: [satoB.id], reporterId: satoB.id });
+		const [c] = await db
+			.select()
+			.from(comment)
+			.where(eq(comment.issueId, byKey.get('DEMO-2')!.id));
+		expect(c).toMatchObject({
+			authorId: 'unknown-user',
+			body: '（Backlog: 佐藤 健）\n\nどちらか分からない'
+		});
+	});
+
 	it('対応先を手で選べ、候補にない人は validation', async () => {
 		const rows = fixture('issues.csv');
 		const plan = await planIssueImport(ctx(), 'DEMO', { rows });
+		const keyOf = (name: string) => plan.people.find((x) => x.name === name)!.key;
 		const people = autoPeople(plan).map((x) =>
-			x.name === '架空商事 小林' ? { ...x, userId: admin.id } : x
+			x.key === keyOf('架空商事 小林') ? { ...x, userId: admin.id } : x
 		);
 		const disabled = await seedUser(db, 'member', '無効');
 		await db.update(user).set({ disabledAt: new Date() }).where(eq(user.id, disabled.id));
 		await expect(
 			importIssues(ctx(), 'DEMO', {
 				rows,
-				people: people.map((x) => (x.name === '山田 太郎' ? { ...x, userId: disabled.id } : x))
+				people: people.map((x) =>
+					x.key === keyOf('山田 太郎') ? { ...x, userId: disabled.id } : x
+				)
 			})
 		).rejects.toMatchObject({
 			code: 'validation',

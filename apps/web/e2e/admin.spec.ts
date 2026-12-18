@@ -374,9 +374,9 @@ test('Backlog のユーザー CSV からまとめて招待し、課題 CSV を�
 		'8 行目（DEMO-7）: 件名がありません'
 	);
 	const people = page.getByRole('table', { name: '人の対応付け' });
-	// 各行の選択肢に全ユーザーの名前が入るので、1 列目の名前で行を探す
+	// 各行の選択肢に全ユーザーの名前が入るので、1 列目の名前で行を探す（名前の下に出てくる課題のキーが並ぶ）
 	const personRow = (name: string) =>
-		people.getByRole('row').filter({ has: page.getByRole('cell', { name, exact: true }) });
+		people.getByRole('row').filter({ has: page.getByText(name, { exact: true }) });
 	// 全角空白の違いは無視して、開発 花子を自動で選ぶ
 	await expect(page.getByLabel('開発　花子 の対応先')).toHaveValue(/.+/);
 	await expect(personRow('開発　花子')).toContainText('名前が一致');
@@ -1488,4 +1488,31 @@ test('取り込んだ本文の課題キーは、番号が変わった課題で�
 	await page.locator('.markdown').getByRole('link', { name: 'REF-1', exact: true }).click();
 	await expect(page).toHaveURL(/\/projects\/REF\/issues\/3$/);
 	await expect(page.getByRole('heading', { name: '元の 1 番' })).toBeVisible();
+});
+
+// 同じ名前の別人は担当者ID で分けて、別々に対応付ける（ID のないコメントの投稿者は名前だけの行になる）
+test('課題 CSV の同じ名前の別人は、担当者ID で分けて対応付ける', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'SAME', '同じ名前');
+	const csv = [
+		'"キーID","キー","件名","詳細","状態","担当者ID","担当者","登録者","登録日","コメント1"',
+		'"1","SAME-1","A の課題","","未対応","2001","佐藤 健","","2024/01/10 09:15",""',
+		'"2","SAME-2","B の課題","","未対応","2002","佐藤 健","","2024/01/11 09:15","2024/01/12 10:00 佐藤 健\\nどちらの佐藤さん？"'
+	].join('\n');
+	await page.goto('/projects/SAME/settings');
+	await page
+		.getByLabel('課題 CSV')
+		.setInputFiles({ name: 'same.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+	const people = page.getByRole('table', { name: '人の対応付け' });
+	await expect(people.getByRole('row')).toHaveCount(4);
+	await expect(people).toContainText('CSV に同じ名前の別の人がいるため選んでいません');
+	const forA = page.getByLabel('佐藤 健（SAME-1） の対応先');
+	await expect(forA).toHaveValue('');
+	await forA.selectOption({ label: '管理者（admin@example.com）' });
+	await page.getByRole('button', { name: '取り込む（2 件）' }).click();
+	await expect(page.getByTestId('issue-import-result')).toContainText('課題 2 件');
+	await page.goto('/projects/SAME/issues/2');
+	await expect(page.getByText('担当者（Backlog）: 佐藤 健')).toBeVisible();
+	await page.goto('/projects/SAME/issues/1');
+	await expect(page.getByText('担当者（Backlog）: 佐藤 健')).toHaveCount(0);
 });

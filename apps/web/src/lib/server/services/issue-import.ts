@@ -41,13 +41,26 @@ import { assertWritable, forgetProject, requireProject, type ProjectRow } from '
 import { UNKNOWN_USER_ID, unknownUserInsert } from './users';
 
 export interface IssueImportPerson {
+	/**
+	 * 人を見分けるキー。Backlog のユーザー ID（担当者ID・登録者ID）があれば `id:<ID>`、なければ `name:<空白を除いた名前>`。
+	 * 実行時の対応表はこのキーで送る
+	 */
+	key: string;
 	/** CSV の表記（キー ID 順で最初に出たもの） */
 	name: string;
 	uses: { reporter: number; assignee: number; comment: number };
+	/** 出てくる課題のキー（キー ID 順に PERSON_SAMPLES 件まで）。同じ名前の人を見分けるのに出す */
+	samples: string[];
+	/** 同じ名前（空白を除く）の別の人がいる。自動では選ばない */
+	sameName: boolean;
 	/** 自動で選んだ人。match が 'auto' 以外は null */
 	userId: string | null;
-	match: 'auto' | 'ambiguous' | 'pending' | 'none';
+	/** same_name: CSV に同じ名前の別の人がいる（担当者ID・登録者ID が違う、または ID のないコメントの投稿者） */
+	match: 'auto' | 'ambiguous' | 'pending' | 'none' | 'same_name';
 }
+
+/** 人ごとに出す課題のキーの数 */
+const PERSON_SAMPLES = 3;
 
 export interface IssueImportUser {
 	id: string;
@@ -131,7 +144,9 @@ const RowSchema = v.object({
 	priority: Short,
 	resolution: Short,
 	assignee: Short,
+	assigneeId: v.optional(Short, ''),
 	reporter: Short,
+	reporterId: v.optional(Short, ''),
 	parentKey: Short,
 	createdAt: At,
 	updatedAt: At,
@@ -155,7 +170,7 @@ const PlanInput = v.object({ rows: Rows });
 const ImportInput = v.object({
 	rows: Rows,
 	people: v.pipe(
-		v.array(v.object({ name: Short, userId: v.nullable(Short) })),
+		v.array(v.object({ key: Short, userId: v.nullable(Short) })),
 		v.maxLength(MAX_IMPORT_ISSUES * 2 + MAX_IMPORT_COMMENTS)
 	),
 	/**
@@ -337,6 +352,7 @@ function splitLong(r: BacklogIssueRow): LongSplit | null {
 			...rest.map((body, i) => ({
 				at: r.createdAt,
 				author: r.reporter,
+				authorId: r.reporterId,
 				body: restHeader(i + 1, rest.length) + body
 			}))
 		);
@@ -417,6 +433,8 @@ export interface BuiltImport {
 	typeNextPosition: number;
 	/** 続きの番号は、プロジェクトの次の番号とこの値の大きいほうから振る（Backlog の番号のままの課題の最大 + 1） */
 	renumberFrom: number;
+	/** CSV の名前と Backlog のユーザー ID から、人のキー（IssueImportPerson.key）を返す。名前が空なら null */
+	personKeyOf: (name: string, id: string) => string | null;
 }
 
 /** 計画と実行で共通の組み立て（人の対応付けは除く） */
@@ -639,6 +657,25 @@ export async function buildImport(
 	}
 
 	// ---- 人 ----
+	// Backlog のユーザー ID があれば ID で、なければ名前で見分ける。ID のない名前（コメントの投稿者など）は、
+	// CSV の中でその名前の ID が 1 つだけならその人、2 つ以上（同じ名前の別人）なら名前だけの人にする
+	const idsByName = new Map<string, Set<string>>();
+	for (const r of valid) {
+		for (const [name, id] of [
+			[r.assignee, r.assigneeId],
+			[r.reporter, r.reporterId]
+		]) {
+			if (!name || !id) continue;
+			const k = personKey(name);
+			idsByName.set(k, (idsByName.get(k) ?? new Set()).add(id));
+		}
+	}
+	const personKeyOf = (name: string, id: string): string | null => {
+		if (!name) return null;
+		if (id) return `id:${id}`;
+		const ids = idsByName.get(personKey(name));
+		return ids?.size === 1 ? `id:${[...ids][0]}` : `name:${personKey(name)}`;
+	};
 	const pendingNames = new Set(pending.map((x) => personKey(x.name!)));
 	const usersByKey = new Map<string, string[]>();
 	for (const u of users) {
@@ -646,34 +683,56 @@ export async function buildImport(
 		usersByKey.set(k, [...(usersByKey.get(k) ?? []), u.id]);
 	}
 	const people = new Map<string, IssueImportPerson>();
-	const use = (name: string, kind: keyof IssueImportPerson['uses']) => {
-		if (!name) return;
-		const k = personKey(name);
-		let person = people.get(k);
+	const use = (
+		r: BacklogIssueRow,
+		name: string,
+		id: string,
+		kind: keyof IssueImportPerson['uses']
+	) => {
+		const key = personKeyOf(name, id);
+		if (!key) return;
+		let person = people.get(key);
 		if (!person) {
-			const matched = usersByKey.get(k) ?? [];
-			const match =
-				matched.length === 1
-					? 'auto'
-					: matched.length > 1
-						? 'ambiguous'
-						: pendingNames.has(k)
-							? 'pending'
-							: 'none';
 			person = {
+				key,
 				name,
 				uses: { reporter: 0, assignee: 0, comment: 0 },
-				userId: match === 'auto' ? matched[0] : null,
-				match
+				samples: [],
+				sameName: false,
+				userId: null,
+				match: 'none'
 			};
-			people.set(k, person);
+			people.set(key, person);
 		}
 		person.uses[kind] += 1;
+		if (person.samples.length < PERSON_SAMPLES && !person.samples.includes(r.key)) {
+			person.samples.push(r.key);
+		}
 	};
 	for (const r of valid) {
-		use(r.assignee, 'assignee');
-		use(r.reporter, 'reporter');
-		for (const c of r.comments) use(c.author, 'comment');
+		use(r, r.assignee, r.assigneeId, 'assignee');
+		use(r, r.reporter, r.reporterId, 'reporter');
+		for (const c of r.comments) use(r, c.author, '', 'comment');
+	}
+	const peopleByName = new Map<string, number>();
+	for (const person of people.values()) {
+		const k = personKey(person.name);
+		peopleByName.set(k, (peopleByName.get(k) ?? 0) + 1);
+	}
+	for (const person of people.values()) {
+		const k = personKey(person.name);
+		const matched = usersByKey.get(k) ?? [];
+		person.sameName = peopleByName.get(k)! > 1;
+		person.match = person.sameName
+			? 'same_name'
+			: matched.length === 1
+				? 'auto'
+				: matched.length > 1
+					? 'ambiguous'
+					: pendingNames.has(k)
+						? 'pending'
+						: 'none';
+		person.userId = person.match === 'auto' ? matched[0] : null;
 	}
 	const memberIds = new Set(members.map((m) => m.userId));
 
@@ -727,7 +786,8 @@ export async function buildImport(
 		newMilestones: milestoneSet.created,
 		statusInsertAt: done ? done.position : Math.max(-1, ...statuses.map((s) => s.position)) + 1,
 		typeNextPosition: Math.max(-1, ...types.map((t) => t.position)) + 1,
-		renumberFrom
+		renumberFrom,
+		personKeyOf
 	};
 }
 
@@ -792,18 +852,23 @@ export async function importIssues(
 	if (issues.length === 0) throw new AppError('validation', '取り込める課題がありません');
 
 	const users = new Map(plan.users.map((u) => [u.id, u]));
+	const names = new Map(plan.people.map((x) => [x.key, x.name]));
 	const mapping = new Map<string, string | null>();
 	for (const x of people) {
 		if (x.userId && !users.has(x.userId)) {
-			throw new AppError('validation', `対応先のユーザーが見つかりません（${x.name}）`);
+			throw new AppError(
+				'validation',
+				`対応先のユーザーが見つかりません（${names.get(x.key) ?? x.key}）`
+			);
 		}
-		mapping.set(personKey(x.name), x.userId);
+		mapping.set(x.key, x.userId);
 	}
 	let needsUnknown = false;
 	const joins = new Set<string>();
 	/** 対応付けた人の id。いなければ null（参加者でない人はプロジェクトに足す） */
-	const userOf = (name: string): string | null => {
-		const id = name ? (mapping.get(personKey(name)) ?? null) : null;
+	const userOf = (name: string, backlogId = ''): string | null => {
+		const key = built.personKeyOf(name, backlogId);
+		const id = key ? (mapping.get(key) ?? null) : null;
 		if (id && !users.get(id)!.member) joins.add(id);
 		return id;
 	};
@@ -820,8 +885,8 @@ export async function importIssues(
 	let renumberedCount = 0;
 	const issueValues = issues.map((it) => {
 		const r = it.row;
-		const reporter = userOf(r.reporter);
-		const assignee = userOf(r.assignee);
+		const reporter = userOf(r.reporter, r.reporterId);
+		const assignee = userOf(r.assignee, r.assigneeId);
 		if (!reporter) needsUnknown = true;
 		return {
 			id: it.id,
@@ -861,7 +926,7 @@ export async function importIssues(
 	});
 	const commentValues = issues.flatMap((it) =>
 		it.comments.map((c) => {
-			const author = userOf(c.author);
+			const author = userOf(c.author, c.authorId);
 			if (!author) needsUnknown = true;
 			const at = new Date(c.at ?? it.row.createdAt!);
 			return {
