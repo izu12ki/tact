@@ -2,7 +2,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
 import { eq } from 'drizzle-orm';
-import { comment as commentTable, commentReaction, issue as issueTable } from '../db/schema';
+import {
+	comment as commentTable,
+	commentReaction,
+	issue as issueTable,
+	notification,
+	userUnread
+} from '../db/schema';
 import {
 	createTestBase,
 	createTestDb,
@@ -68,6 +74,20 @@ describe('comments', () => {
 		await toggleReaction(as(member), 'ACME', 1, c.id, { emoji: '👍' });
 		await deleteComment(as(guest), 'ACME', 1, c.id);
 		expect(await updatedAt()).toEqual(old);
+	});
+
+	it('コメントを消すと、そのコメントの通知も消え、未読数が減る', async () => {
+		await addComment(as(guest), 'ACME', 1, { body: 'g' });
+		const [c] = await listComments(as(guest), 'ACME', 1);
+		const unread = async () =>
+			(await db.select().from(userUnread).where(eq(userUnread.userId, member.id)))[0]
+				?.notifications;
+		expect(await unread()).toBe(1);
+		await deleteComment(as(guest), 'ACME', 1, c.id);
+		expect(await db.select().from(notification).where(eq(notification.commentId, c.id))).toEqual(
+			[]
+		);
+		expect(await unread()).toBe(0);
 	});
 
 	it('空のコメントは validation', async () => {

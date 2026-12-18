@@ -16,6 +16,7 @@ import {
 	issueIdSql,
 	jstDay,
 	holdRequests,
+	HOME,
 	login,
 	logout,
 	ORIGIN,
@@ -2338,4 +2339,86 @@ test('ふりがな（アルファベット）でメンションでき、アイ�
 	await expect(page.getByText('アイコン写真を外しました')).toBeVisible();
 	await expect(sidebarAvatar).toHaveAttribute('data-initial', '写');
 	await expect.poll(async () => (await page.request.get(src)).status()).toBe(404);
+});
+
+test('管理者は削除した課題・課題すべて・プロジェクトを完全に削除でき、同じキーで作り直せる', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await createProject(page, 'PURGE', '試し取り込み');
+	await createIssue(page, 'PURGE', '消す課題');
+	await page.getByRole('button', { name: '課題を削除' }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: '課題を削除する' }).click();
+	await createIssue(page, 'PURGE', '残す課題');
+
+	// 削除した課題を 1 件、完全に削除する。古い画面（別のタブ）から同じ課題を消しても、エラーにせず一覧を新しくする
+	const purgeFromList = async (p: typeof page) => {
+		const deleted = p.locator('details.deleted');
+		await deleted
+			.getByRole('listitem')
+			.filter({ hasText: '消す課題' })
+			.getByRole('button', { name: '完全に削除' })
+			.click();
+		await p.getByRole('alertdialog').getByRole('button', { name: '完全に削除する' }).click();
+		await expect(deleted).toHaveCount(0);
+	};
+	const stale = await page.context().newPage();
+	for (const p of [page, stale]) {
+		await p.goto('/projects/PURGE');
+		await p.locator('details.deleted summary', { hasText: '削除した課題 1 件' }).click();
+	}
+	await purgeFromList(page);
+	await expect(page.getByText('課題を 1 件完全に削除しました')).toBeVisible();
+	await expect(page.getByRole('link', { name: '残す課題' })).toBeVisible();
+	await purgeFromList(stale);
+	await expect(stale.getByText('すでに完全に削除されています')).toBeVisible();
+	await stale.close();
+
+	// 残す課題（2 番）に送っていないコメントを残す（番号を使い直した別の課題では出さない）
+	await page.getByRole('link', { name: '残す課題' }).click();
+	const commentBox = page
+		.locator('form.new-comment')
+		.getByRole('textbox', { name: 'コメントを追加' });
+	await expect(commentBox).toHaveAttribute('contenteditable', 'true');
+	await commentBox.click();
+	await page.keyboard.type('消える課題への書きかけ');
+	const hasCommentDraft = () =>
+		page.evaluate(() => Object.keys(localStorage).some((k) => k.endsWith(':PURGE:comment:2')));
+	await expect.poll(hasCommentDraft).toBe(true);
+
+	// 課題をすべて完全に削除する。キーを打つまで確定できない
+	await page.goto('/projects/PURGE/settings');
+	await page.getByRole('button', { name: '課題をすべて完全に削除' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await expect(dialog).toContainText('課題 1 件');
+	const confirm = dialog.getByRole('button', { name: '完全に削除する' });
+	await expect(confirm).toBeDisabled();
+	await dialog.getByLabel('確認のため「PURGE」と入力してください').fill('purge');
+	await expect(confirm).toBeDisabled();
+	await dialog.getByLabel('確認のため「PURGE」と入力してください').fill('PURGE');
+	await confirm.click();
+	await expect(page.getByText('課題を 1 件完全に削除しました')).toBeVisible();
+	await page.goto('/projects/PURGE');
+	await expect(page.getByRole('link', { name: '残す課題' })).toHaveCount(0);
+	await createIssue(page, 'PURGE', '新しい課題');
+	await expect(page).toHaveURL(/\/projects\/PURGE\/issues\/1$/);
+	// 2 番を使い直した課題では、前の 2 番の書きかけを出さずに消す
+	await createIssue(page, 'PURGE', '二つ目の新しい課題');
+	await expect(page).toHaveURL(/\/projects\/PURGE\/issues\/2$/);
+	await expect(commentBox).toHaveAttribute('contenteditable', 'true');
+	await expect.poll(hasCommentDraft).toBe(false);
+	await expect(page.getByText('保存されていない入力があります')).toHaveCount(0);
+
+	// プロジェクトを完全に削除すると、キーが空いて同じキーで作り直せる
+	await page.goto('/projects/PURGE/settings');
+	await page.getByRole('button', { name: 'プロジェクトを完全に削除' }).click();
+	await page
+		.getByRole('alertdialog')
+		.getByLabel('確認のため「PURGE」と入力してください')
+		.fill('PURGE');
+	await page.getByRole('alertdialog').getByRole('button', { name: '完全に削除する' }).click();
+	await expect(page).toHaveURL(HOME);
+	await page.goto('/projects/PURGE');
+	await expect(page.getByRole('heading', { name: '404' })).toBeVisible();
+	await createProject(page, 'PURGE', '作り直したプロジェクト');
 });

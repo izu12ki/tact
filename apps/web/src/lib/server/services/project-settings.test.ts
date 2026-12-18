@@ -1,3 +1,4 @@
+import type { Client, InArgs } from '@libsql/client';
 import { describe, expect, it } from 'vitest';
 import type { Actor } from '../authz';
 import {
@@ -18,13 +19,30 @@ import {
 	listMilestones
 } from './issue-fields';
 import { addProjectTeam, addTeamMember, createTeam } from './teams';
-import { getProjectSettingsRows } from './project-settings';
+import { createIssue, deleteIssue } from './issues';
+import { getProjectSettingsRows, issueCountQueries } from './project-settings';
 import { listMembers, requireProject } from './projects';
 import { byProjectId } from './project-access';
 import { listUsers } from './users';
 import { createWebhook, webhooksQuery } from './webhooks';
 
 describe('getProjectSettingsRows', () => {
+	it('課題の数は件数表と削除した課題の索引から引き、プロジェクトの課題を全部は読まない', async () => {
+		const db = await createTestDb();
+		const client = (db as unknown as { $client: Client }).$client;
+		const plans = [];
+		for (const q of issueCountQueries(db, byProjectId('p'))) {
+			const { sql: text, params } = q.toSQL();
+			const r = await client.execute({ sql: `EXPLAIN QUERY PLAN ${text}`, args: params as InArgs });
+			plans.push(r.rows.map((row) => String(row.detail)).join('\n'));
+		}
+		expect(plans).toEqual([
+			expect.stringContaining('project_issue_count'),
+			expect.stringContaining('issue_deleted_idx')
+		]);
+		for (const plan of plans) expect(plan).not.toMatch(/SCAN|issue_timeline_idx|issue_board_idx/);
+	});
+
 	it('returns the same rows as the single-purpose functions in one round trip', async () => {
 		const db = await createTestDb();
 		const base = createTestBase(db);
@@ -55,6 +73,12 @@ describe('getProjectSettingsRows', () => {
 			{ sendMail: false }
 		);
 
+		// 課題の数は削除した課題を含み、ほかのプロジェクトの課題は数えない
+		await createIssue(as(member), 'ACME', { title: 'A' });
+		await createIssue(as(member), 'ACME', { title: 'B' });
+		await deleteIssue(as(member), 'ACME', 2);
+		await createIssue(as(admin), 'OTHER', { title: 'C' });
+
 		const ctx = as(admin);
 		const p = await requireProject(ctx, 'ACME');
 		const before = roundTrips(db);
@@ -72,7 +96,8 @@ describe('getProjectSettingsRows', () => {
 			webhooks: await webhooksQuery(db, byProjectId(p.id)),
 			projectTeams: [],
 			memberTeams: [],
-			allTeams: []
+			allTeams: [],
+			issueCount: 2
 		});
 		expect(rows.webhooks.map((w) => w.name)).toEqual(['ACME の受け口']);
 		expect(rows.invitations.map((i) => [i.email, i.projects.map((x) => x.name)])).toEqual([

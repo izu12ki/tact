@@ -17,7 +17,8 @@
 		trigger,
 		dialog = $bindable(),
 		onclose,
-		onresult
+		onresult,
+		confirmText
 	}: {
 		/** 送信先の form action（onconfirm を渡す場合は不要） */
 		action?: string;
@@ -42,10 +43,17 @@
 		onclose?: () => void;
 		/** form action の応答が返ったときに呼ぶ */
 		onresult?: (result: ActionResult) => void;
+		/**
+		 * 渡すと、この文字を打つまで確定ボタンを押せない（完全削除などの取り返しのつかない操作）。
+		 * 打った値は confirm の名前で送るので、サーバーでも確かめる
+		 */
+		confirmText?: string;
 	} = $props();
 
 	const titleId = $props.id();
 	let pending = $state(false);
+	let typed = $state('');
+	const blocked = $derived(confirmText !== undefined && typed !== confirmText);
 </script>
 
 {#snippet body()}
@@ -67,7 +75,10 @@
 
 	<dialog
 		bind:this={dialog}
-		{onclose}
+		onclose={() => {
+			typed = '';
+			onclose?.();
+		}}
 		role="alertdialog"
 		aria-modal="true"
 		aria-labelledby={titleId}
@@ -79,11 +90,23 @@
 			</button>
 		</header>
 		{#if description}<p>{description}</p>{/if}
+		{#if confirmText !== undefined}
+			<label class="confirm-text">
+				<span class="label">確認のため「{confirmText}」と入力してください</span>
+				<input
+					class="input mono"
+					name="confirm"
+					autocomplete="off"
+					spellcheck="false"
+					bind:value={typed}
+				/>
+			</label>
+		{/if}
 		<div class="actions">
 			<button type="button" class="btn btn-outline" onclick={() => dialog?.close()}>
 				{cancelLabel}
 			</button>
-			<button type="submit" class="btn btn-primary" disabled={pending}>
+			<button type="submit" class="btn btn-primary" disabled={pending || blocked}>
 				{confirmLabel}
 			</button>
 		</div>
@@ -185,6 +208,11 @@
 		text-align: center;
 		white-space: pre-line;
 		overflow-wrap: anywhere;
+	}
+	.confirm-text {
+		display: grid;
+		gap: 6px;
+		padding: 16px 20px 0;
 	}
 	.actions {
 		display: flex;

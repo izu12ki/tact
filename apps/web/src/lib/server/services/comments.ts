@@ -7,7 +7,14 @@ import { cachedRead } from '../db/cached-read';
 import { inList } from '../db/limits';
 import { customEmojiName } from '../../custom-emoji';
 import { REACTION_EMOJIS, type ReactionGroup } from '../../reactions';
-import { comment, commentReaction, issue as issueTable, issueChange, user } from '../db/schema';
+import {
+	comment,
+	commentReaction,
+	issue as issueTable,
+	issueChange,
+	notification,
+	user
+} from '../db/schema';
 import { AppError } from '../errors';
 import { notify } from '../notifications';
 import { parse } from '../validation';
@@ -277,8 +284,10 @@ export async function deleteComment(
 ): Promise<boolean> {
 	const c = await findOwnedComment(ctx, key, number, commentId);
 	const remove = ctx.db.delete(comment).where(eq(comment.id, c.id));
+	// 通知の comment_id には外部キーがないので、そのコメントの通知はここで消す（db/schema.ts の notification）
+	const removeNotifications = ctx.db.delete(notification).where(eq(notification.commentId, c.id));
 	if (!c.changes?.length) {
-		await remove;
+		await ctx.db.batch([removeNotifications, remove]);
 		return false;
 	}
 	// 一緒に登録した属性の変更は残す。同じ ID・作成日時・作者で変更履歴に移す
@@ -290,6 +299,7 @@ export async function deleteComment(
 			changes: c.changes,
 			createdAt: c.createdAt
 		}),
+		removeNotifications,
 		remove
 	]);
 	return true;

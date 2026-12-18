@@ -4,9 +4,10 @@ import { parseIssueSort } from '#lib/issue-sort.ts';
 import { todayJst } from '#lib/labels.ts';
 import { ISSUE_PAGE_SIZE, lastPage, parsePage, withPage } from '#lib/pagination.ts';
 import { appContext } from '#lib/server/context.ts';
-import { handleLoad } from '#lib/server/errors.ts';
+import { handleAction, handleLoad } from '#lib/server/errors.ts';
 import { getIssueListRows } from '#lib/server/services/issue-list.ts';
-import type { PageServerLoad } from './$types';
+import { purgeDeletedIssues } from '#lib/server/services/purge.ts';
+import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, url }) => {
 	const ctx = appContext(locals);
@@ -21,4 +22,19 @@ export const load: PageServerLoad = async ({ locals, params, url }) => {
 	if (page > last) redirect(303, `${url.pathname}${withPage(q, last)}`);
 	const { issues, total, assignees, categories, milestones, deletedIssues } = rows;
 	return { issues, total, page, assignees, categories, milestones, deletedIssues, filters, sort };
+};
+
+export const actions: Actions = {
+	/** 削除した課題の完全削除（管理者だけ）。number が 'all' ならすべて */
+	purgeDeleted: async ({ request, locals, params }) => {
+		const number = String((await request.formData()).get('number') ?? '');
+		return handleAction(async () => {
+			const { count } = await purgeDeletedIssues(
+				appContext(locals),
+				params.key,
+				number === 'all' ? 'all' : Number(number)
+			);
+			return { purged: count };
+		});
+	}
 };

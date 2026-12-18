@@ -37,6 +37,7 @@ import {
 	updateProject
 } from '#lib/server/services/projects.ts';
 import { removeProjectIconImage, setProjectIconImage } from '#lib/server/services/project-icons.ts';
+import { purgeAllIssues, purgeProject } from '#lib/server/services/purge.ts';
 import { getProjectSettingsRows } from '#lib/server/services/project-settings.ts';
 import { addProjectTeams, removeProjectTeam } from '#lib/server/services/teams.ts';
 import {
@@ -64,7 +65,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			webhooks,
 			projectTeams,
 			memberTeams,
-			allTeams
+			allTeams,
+			issueCount
 		} = await getProjectSettingsRows(ctx, params.key);
 		// 個人として追加できる人。チーム経由でだけ参加している人も選べる（個人としても追加すると、チームから外れても残る）
 		const direct = new Set(members.filter((m) => m.direct).map((m) => m.id));
@@ -93,7 +95,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			categories,
 			milestones,
 			customFields,
-			webhooks
+			webhooks,
+			issueCount
 		};
 	});
 };
@@ -153,6 +156,20 @@ export const actions: Actions = {
 		const archived = (await request.formData()).get('archived') === 'true';
 		return handleAction(async () => {
 			await setProjectArchived(appContext(locals), params.key, archived);
+		});
+	},
+	purgeIssues: async ({ request, locals, params }) => {
+		const confirm = String((await request.formData()).get('confirm') ?? '');
+		return handleAction(async () => {
+			const { count } = await purgeAllIssues(appContext(locals), params.key, confirm);
+			return { purged: count };
+		});
+	},
+	purgeProject: async ({ request, locals, params }) => {
+		const confirm = String((await request.formData()).get('confirm') ?? '');
+		return handleAction(async () => {
+			await purgeProject(appContext(locals), params.key, confirm);
+			redirect(303, '/');
 		});
 	},
 	addMembers: async ({ request, locals, params }) => {

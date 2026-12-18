@@ -15,6 +15,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import AvatarStack from '#lib/components/AvatarStack.svelte';
+	import ConfirmAction from '#lib/components/ConfirmAction.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
 	import {
 		BULK_EDIT_MAX,
@@ -29,13 +30,14 @@
 	import { nextIssueSort, withIssueSort, type IssueSortKey } from '#lib/issue-sort.ts';
 	import { formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
 	import { ISSUE_PAGE_SIZE, lastPage, withPage } from '#lib/pagination.ts';
+	import { toast } from '#lib/toast.svelte.ts';
 	import IssueBulkEdit from './IssueBulkEdit.svelte';
 	import IssueExport from './IssueExport.svelte';
 	import IssueFilterBar from './IssueFilterBar.svelte';
 	import { bulkEditNumbers } from './issue-bulk-edit.remote';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	let exporter: IssueExport | undefined = $state();
 	let editor: IssueBulkEdit | undefined = $state();
 
@@ -58,6 +60,12 @@
 	let pickingAll = $state(false);
 	let pickError = $state('');
 	const canBulkEdit = $derived(data.canBulkEdit && !data.project.archivedAt);
+	$effect(() => {
+		// 0 件はほかの管理者が先に消した（古い画面から送った）とき。一覧は送信後に読み直しているので消えている
+		if (form?.purged === 0) toast.success('すでに完全に削除されています');
+		else if (form?.purged !== undefined)
+			toast.success(`課題を ${form.purged} 件完全に削除しました`);
+	});
 	const pageNumbers = $derived(data.issues.map((i) => i.number));
 	const allOnPage = $derived(pageNumbers.length > 0 && pageNumbers.every((n) => selected.has(n)));
 	const full = $derived(selected.size >= BULK_EDIT_MAX);
@@ -363,6 +371,20 @@
 			<summary class="text-[0.8125rem] text-muted-foreground">
 				<Trash2 size={14} />削除した課題 {data.deletedIssues.length} 件
 			</summary>
+			{#if data.isAdmin}
+				<div class="purge-all">
+					<ConfirmAction
+						action="?/purgeDeleted"
+						fields={{ number: 'all' }}
+						title="削除した課題の完全削除"
+						description={`削除した課題 ${data.deletedIssues.length} 件を完全に削除します。\nコメント・変更履歴・添付ファイルも消え、元に戻せません。`}
+						confirmLabel="完全に削除する"
+						triggerClass="btn btn-outline btn-sm"
+					>
+						{#snippet trigger()}すべて完全に削除{/snippet}
+					</ConfirmAction>
+				</div>
+			{/if}
 			<ul>
 				{#each data.deletedIssues as d (d.number)}
 					<li>
@@ -373,6 +395,18 @@
 						<span class="ml-auto shrink-0 text-xs text-muted-foreground">
 							{d.deletedByName ?? '—'} が {d.deletedAt ? formatDateTime(d.deletedAt) : ''} に削除
 						</span>
+						{#if data.isAdmin}
+							<ConfirmAction
+								action="?/purgeDeleted"
+								fields={{ number: String(d.number) }}
+								title="削除した課題の完全削除"
+								description={`${data.project.key}-${d.number}「${d.title}」を完全に削除します。\nコメント・変更履歴・添付ファイルも消え、元に戻せません。`}
+								confirmLabel="完全に削除する"
+								triggerClass="btn btn-outline btn-sm shrink-0"
+							>
+								{#snippet trigger()}完全に削除{/snippet}
+							</ConfirmAction>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -386,6 +420,11 @@
 		align-items: center;
 		gap: 6px;
 		cursor: pointer;
+	}
+	.purge-all {
+		display: flex;
+		justify-content: flex-end;
+		margin-top: 8px;
 	}
 	.deleted ul {
 		display: grid;

@@ -457,7 +457,15 @@ export const issue = sqliteTable(
 		index('issue_deleted_idx')
 			.on(t.projectId, t.deletedAt)
 			.where(sql`${t.deletedAt} is not null`),
-		uniqueIndex('issue_project_backlog_key_uq').on(t.projectId, t.backlogKey)
+		uniqueIndex('issue_project_backlog_key_uq').on(t.projectId, t.backlogKey),
+		// 種別・カテゴリーを消すときの外部キー（SET NULL）で引く。ないと消す 1 行ごとに全プロジェクトの課題を読む
+		// （db/fk-index.test.ts）。旧カテゴリーの列は常に null なので、この部分索引は空のまま
+		index('issue_type_idx')
+			.on(t.typeId)
+			.where(sql`${t.typeId} is not null`),
+		index('issue_category_idx')
+			.on(t.legacyCategoryId)
+			.where(sql`${t.legacyCategoryId} is not null`)
 	]
 );
 
@@ -638,6 +646,10 @@ export const attachment = sqliteTable(
 	(t) => [
 		uniqueIndex('attachment_r2_key_uq').on(t.r2Key),
 		index('attachment_issue_idx').on(t.issueId),
+		// コメントを消すときの外部キー（SET NULL）で引く。コメントに付けた添付だけの索引（db/fk-index.test.ts）
+		index('attachment_comment_idx')
+			.on(t.commentId)
+			.where(sql`${t.commentId} is not null`),
 		index('attachment_uploader_idx').on(t.uploaderId, t.issueId)
 	]
 );
@@ -660,6 +672,9 @@ export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
  * WITHOUT ROWID は Drizzle で書けないので、マイグレーションの SQL（*_append_tables_layout）で付けている。
  * この表を作り直すマイグレーションでは WITHOUT ROWID とトリガーを付け直すこと（db/notification-indexes.test.ts・
  * db/user-unread.test.ts が確かめる）
+ * issue_id・comment_id には外部キーを付けない。付けると、課題・コメントを 1 行消すたびに SQLite がこの表を全部読んで
+ * 子の行を探す（この 2 列の索引はなく、足すと通知の挿入と削除の書き込みが増える）。課題・コメントを消すときは、
+ * アプリがその通知を 1 回の文で消す（services/purge.ts、services/comments.ts の deleteComment）
  */
 export const notification = sqliteTable(
 	'notification',
@@ -671,14 +686,15 @@ export const notification = sqliteTable(
 		actorId: text('actor_id')
 			.notNull()
 			.references(() => user.id),
-		/** まとめ通知では null */
-		issueId: text('issue_id').references(() => issue.id, { onDelete: 'cascade' }),
+		/** まとめ通知では null。外部キーなし（表の説明を参照） */
+		issueId: text('issue_id'),
 		/** まとめ通知の対象プロジェクト。課題ごとの通知では null */
 		projectId: text('project_id').references(() => project.id, { onDelete: 'cascade' }),
 		type: text({ enum: NOTIFICATION_TYPES }).notNull(),
 		/** まとめ通知の課題数 */
 		count: integer(),
-		commentId: text('comment_id').references(() => comment.id, { onDelete: 'cascade' }),
+		/** 外部キーなし（表の説明を参照） */
+		commentId: text('comment_id'),
 		fromStatus: text('from_status'),
 		toStatus: text('to_status'),
 		readAt: integer('read_at', { mode: 'timestamp_ms' }),

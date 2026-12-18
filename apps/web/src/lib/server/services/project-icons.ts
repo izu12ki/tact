@@ -9,7 +9,8 @@ import { AppError } from '../errors';
 import { normalizeContentType } from './attachments';
 import { forgetProject, requireProject, requireProjectById } from './projects';
 
-const r2KeyOf = (id: string) => `project-icon/${id}`;
+/** プロジェクトのアイコン画像の R2 のキー（完全削除でも使う。services/purge.ts） */
+export const r2KeyOf = (id: string) => `project-icon/${id}`;
 
 /** 画像を差し替える。古い画像は後で消す */
 export async function setProjectIconImage(

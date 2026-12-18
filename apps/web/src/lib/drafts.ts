@@ -2,14 +2,24 @@
 // 次に同じ画面を開いたときに「復元する / 破棄する」を出すために使う。
 // localStorage が使えない環境（プライベートモード・容量超過）でも例外を出さず、バックアップを取らないだけにする
 
-/** バックアップの対象。同じブラウザを別のユーザーが使っても混ざらないよう、ユーザー ID でも分ける */
+/**
+ * バックアップの対象。同じブラウザを別のユーザーが使っても混ざらないよう、ユーザー ID でも分ける。
+ * 課題の編集・コメントは課題の ID（分かっていれば）も値に持ち、同じ番号の別の課題（完全に削除して番号を使い直した）
+ * では読まない。キーに入れないのは、ID を持たない前の形のバックアップも読めるようにするため
+ */
 export type DraftTarget =
 	| { kind: 'new'; userId: string; projectKey: string; parent: number | null }
-	| { kind: 'edit' | 'comment'; userId: string; projectKey: string; number: number };
+	| {
+			kind: 'edit' | 'comment';
+			userId: string;
+			projectKey: string;
+			number: number;
+			issueId?: string;
+	  };
 export type DraftValues = { title?: string; body: string };
 /** 編集を始めたときのタイトル・本文（後から他の人が変えたかを見分けるため） */
 export type DraftBase = { title: string; body: string };
-export type Draft = DraftValues & { savedAt: number; base?: DraftBase };
+export type Draft = DraftValues & { savedAt: number; base?: DraftBase; issueId?: string };
 
 /** これより古いバックアップは読むときに消す */
 export const DRAFT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -50,7 +60,9 @@ export function readDraft(
 	} catch {
 		// 壊れた値は下で消す
 	}
-	if (!draft || now - draft.savedAt > DRAFT_TTL_MS) {
+	const issueId = t.kind === 'new' ? undefined : t.issueId;
+	const otherIssue = !!issueId && !!draft?.issueId && draft.issueId !== issueId;
+	if (!draft || now - draft.savedAt > DRAFT_TTL_MS || otherIssue) {
 		remove(key, storage);
 		return null;
 	}
@@ -65,6 +77,7 @@ function isDraft(v: unknown): v is Draft {
 		typeof v.body === 'string' &&
 		typeof v.savedAt === 'number' &&
 		(v.title === undefined || typeof v.title === 'string') &&
+		(v.issueId === undefined || typeof v.issueId === 'string') &&
 		(v.base === undefined ||
 			(isRecord(v.base) && typeof v.base.title === 'string' && typeof v.base.body === 'string'))
 	);
@@ -92,7 +105,12 @@ export function writeDraft(
 			storage.removeItem(key);
 			return;
 		}
-		const draft: Draft = { ...values, savedAt: now, ...(base ? { base } : {}) };
+		const draft: Draft = {
+			...values,
+			savedAt: now,
+			...(base ? { base } : {}),
+			...(t.kind !== 'new' && t.issueId ? { issueId: t.issueId } : {})
+		};
 		storage.setItem(key, JSON.stringify(draft));
 	} catch {
 		// 書けなければバックアップを取らないだけ

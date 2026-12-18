@@ -45,7 +45,9 @@ describe('schema', () => {
 });
 
 describe('notification', () => {
-	it('課題を消すと通知も消える', async () => {
+	// 課題を 1 行消すたびに通知の表を全部読まないよう、issue_id に外部キーを付けていない。課題の通知はアプリが消す
+	// （services/purge.ts）
+	it('課題を消しても、通知は外部キーでは消えない', async () => {
 		const db = await createTestDb();
 		const base = createTestBase(db);
 		const member = await seedUser(db, 'member');
@@ -60,7 +62,7 @@ describe('notification', () => {
 			type: 'assigned'
 		});
 		await db.delete(issue);
-		expect(await db.select().from(notification)).toHaveLength(0);
+		expect(await db.select().from(notification)).toHaveLength(1);
 	});
 });
 
