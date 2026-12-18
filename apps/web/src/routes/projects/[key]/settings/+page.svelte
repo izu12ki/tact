@@ -35,6 +35,7 @@
 	import type { PageProps } from './$types';
 	import BacklogIssueImport from './BacklogIssueImport.svelte';
 	import CustomFieldSettings from './CustomFieldSettings.svelte';
+	import UnknownAuthors from './UnknownAuthors.svelte';
 	import WebhookSettings from './WebhookSettings.svelte';
 
 	let { data, form }: PageProps = $props();
@@ -826,7 +827,10 @@
 		test={form && 'webhookTest' in form ? form.webhookTest : null}
 	/>
 
-	{#if writable}<BacklogIssueImport projectKey={data.project.key} />{/if}
+	{#if writable}
+		<BacklogIssueImport projectKey={data.project.key} />
+		<UnknownAuthors projectKey={data.project.key} />
+	{/if}
 
 	<div
 		class="card flex-row flex-wrap items-center justify-between gap-4"
