@@ -154,6 +154,10 @@ describe('renderMarkdown', () => {
 		});
 		it('キーを渡さなければリンクにしない', () =>
 			expect(renderMarkdown('DEMO-1')).not.toContain('<a'));
+		it('本文のある課題のプロジェクトを渡すと、リンク先に付ける（そのプロジェクトに取り込んだ課題を先に探す）', () =>
+			expect(
+				hrefs(renderMarkdown('DEMO-1', { projectKeys: keys, fromProject: 'WEB_APP' }))
+			).toEqual(['/view/DEMO-1?from=WEB_APP']));
 	});
 });
 
