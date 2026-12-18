@@ -2351,19 +2351,28 @@ test('管理者は削除した課題・課題すべて・プロジェクトを�
 	await page.getByRole('alertdialog').getByRole('button', { name: '課題を削除する' }).click();
 	await createIssue(page, 'PURGE', '残す課題');
 
-	// 削除した課題を 1 件、完全に削除する
-	await page.goto('/projects/PURGE');
-	const deleted = page.locator('details.deleted');
-	await deleted.locator('summary', { hasText: '削除した課題 1 件' }).click();
-	await deleted
-		.getByRole('listitem')
-		.filter({ hasText: '消す課題' })
-		.getByRole('button', { name: '完全に削除' })
-		.click();
-	await page.getByRole('alertdialog').getByRole('button', { name: '完全に削除する' }).click();
+	// 削除した課題を 1 件、完全に削除する。古い画面（別のタブ）から同じ課題を消しても、エラーにせず一覧を新しくする
+	const purgeFromList = async (p: typeof page) => {
+		const deleted = p.locator('details.deleted');
+		await deleted
+			.getByRole('listitem')
+			.filter({ hasText: '消す課題' })
+			.getByRole('button', { name: '完全に削除' })
+			.click();
+		await p.getByRole('alertdialog').getByRole('button', { name: '完全に削除する' }).click();
+		await expect(deleted).toHaveCount(0);
+	};
+	const stale = await page.context().newPage();
+	for (const p of [page, stale]) {
+		await p.goto('/projects/PURGE');
+		await p.locator('details.deleted summary', { hasText: '削除した課題 1 件' }).click();
+	}
+	await purgeFromList(page);
 	await expect(page.getByText('課題を 1 件完全に削除しました')).toBeVisible();
-	await expect(deleted).toHaveCount(0);
 	await expect(page.getByRole('link', { name: '残す課題' })).toBeVisible();
+	await purgeFromList(stale);
+	await expect(stale.getByText('すでに完全に削除されています')).toBeVisible();
+	await stale.close();
 
 	// 課題をすべて完全に削除する。キーを打つまで確定できない
 	await page.goto('/projects/PURGE/settings');

@@ -169,15 +169,40 @@ describe('purge', () => {
 		expect(await count(issue, eq(issue.projectId, acmeId))).toBe(1);
 	});
 
-	it('生きている課題の番号では消さない', async () => {
+	it('生きている課題・無い番号では消さず、0 件を返す（ほかの管理者が先に消したときもエラーにしない）', async () => {
 		await createIssue(as(member), 'ACME', { title: 'A' });
-		await expect(purgeDeletedIssues(as(admin), 'ACME', 1)).rejects.toMatchObject({
-			code: 'not_found'
-		});
-		await expect(purgeDeletedIssues(as(admin), 'ACME', 99)).rejects.toMatchObject({
-			code: 'not_found'
-		});
+		await createIssue(as(member), 'ACME', { title: 'B' });
+		await deleteIssue(as(member), 'ACME', 2);
+		expect(await purgeDeletedIssues(as(admin), 'ACME', 1)).toEqual({ count: 0 });
+		expect(await purgeDeletedIssues(as(admin), 'ACME', 99)).toEqual({ count: 0 });
+		expect(await purgeDeletedIssues(as(admin), 'ACME', 2)).toEqual({ count: 1 });
+		expect(await purgeDeletedIssues(as(admin), 'ACME', 2)).toEqual({ count: 0 });
 		expect(await count(issue)).toBe(1);
+	});
+
+	it('番号が正の整数でなければ validation', async () => {
+		await createIssue(as(member), 'ACME', { title: 'A' });
+		await deleteIssue(as(member), 'ACME', 1);
+		for (const n of [NaN, 0, -1, 1.5, Infinity]) {
+			await expect(purgeDeletedIssues(as(admin), 'ACME', n)).rejects.toMatchObject({
+				code: 'validation'
+			});
+		}
+		expect(await count(issue)).toBe(1);
+	});
+
+	it('親と子を一緒に消すとき、子の親を書き換えない（消す行への余計な書き込みとウォッチの未読をなくす）', async () => {
+		await createIssue(as(member), 'ACME', { title: '親' });
+		await createIssue(as(member), 'ACME', { title: '子', parentNumber: 1 });
+		await db.insert(watch).values({ userId: other.id, issueId: await idOf(acmeId, 2) });
+		await db.run(sql`CREATE TEMP TABLE parent_cleared (id TEXT)`);
+		await db.run(
+			sql.raw(`CREATE TEMP TRIGGER log_parent_cleared AFTER UPDATE OF parent_id ON main.issue
+				BEGIN INSERT INTO parent_cleared VALUES (new.id); END`)
+		);
+		expect(await purgeAllIssues(as(admin), 'ACME', 'ACME')).toEqual({ count: 2 });
+		expect(await db.all(sql`SELECT id FROM parent_cleared`)).toEqual([]);
+		expect((await unreadOf(other.id))?.watching ?? 0).toBe(0);
 	});
 
 	it("'all' は削除した課題だけ消す", async () => {

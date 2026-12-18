@@ -29,7 +29,9 @@ function assertConfirmed(p: ProjectRow, confirm: string): void {
 }
 
 /**
- * cond に当たる課題を消す文。件数・添付（R2 のキーを返す）・通知・課題の順。
+ * cond に当たる課題を消す文。件数・添付（R2 のキーを返す）・通知・子課題・残りの課題の順。
+ * 子課題を先に消すのは、親を先に消すと外部キー（ON DELETE SET NULL）が子の親を書き換え、すぐ消す行への書き込みと
+ * ウォッチの未読（watch_unread トリガー）が増えるから（子課題は 1 階層までなので、2 回で親より先に消せる）。
  * attachments を渡すと、課題に付いた添付の代わりにその条件の添付を消す（プロジェクトの削除で仮置きも含める）
  */
 function purgeIssuesStatements(ctx: AppContext, cond: SQL, attachments?: SQL) {
@@ -42,6 +44,7 @@ function purgeIssuesStatements(ctx: AppContext, cond: SQL, attachments?: SQL) {
 			.where(attachments ?? inList(attachment.issueId, ids))
 			.returning({ r2Key: attachment.r2Key }),
 		db.delete(notification).where(inList(notification.issueId, ids)),
+		db.delete(issue).where(and(cond, isNotNull(issue.parentId))),
 		db.delete(issue).where(cond)
 	] as const;
 }
@@ -55,12 +58,18 @@ function deleteObjectsLater(ctx: AppContext, keys: string[]): void {
 	}
 }
 
-/** 削除した課題を完全に削除する（number なら 1 件、'all' ならすべて）。生きている課題は消さない */
+/**
+ * 削除した課題を完全に削除する（number なら 1 件、'all' ならすべて）。生きている課題は消さない。
+ * 当たる課題が無ければ（ほかの管理者が先に消した・古い画面から送った）0 件を返す
+ */
 export async function purgeDeletedIssues(
 	ctx: AppContext,
 	key: string,
 	target: number | 'all'
 ): Promise<{ count: number }> {
+	if (target !== 'all' && !(Number.isSafeInteger(target) && target > 0)) {
+		throw new AppError('validation', '課題の番号が正しくありません');
+	}
 	const p = await requirePurgeTarget(ctx, key);
 	const cond = and(
 		eq(issue.projectId, p.id),
@@ -68,7 +77,6 @@ export async function purgeDeletedIssues(
 		target === 'all' ? undefined : eq(issue.number, target)
 	)!;
 	const [[{ n }], removed] = await ctx.db.batch(purgeIssuesStatements(ctx, cond));
-	if (target !== 'all' && n === 0) throw new AppError('not_found', '削除した課題が見つかりません');
 	deleteObjectsLater(
 		ctx,
 		removed.map((r) => r.r2Key)

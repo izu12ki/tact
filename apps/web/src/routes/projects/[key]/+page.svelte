@@ -61,7 +61,10 @@
 	let pickError = $state('');
 	const canBulkEdit = $derived(data.canBulkEdit && !data.project.archivedAt);
 	$effect(() => {
-		if (form?.purged !== undefined) toast.success(`課題を ${form.purged} 件完全に削除しました`);
+		// 0 件はほかの管理者が先に消した（古い画面から送った）とき。一覧は送信後に読み直しているので消えている
+		if (form?.purged === 0) toast.success('すでに完全に削除されています');
+		else if (form?.purged !== undefined)
+			toast.success(`課題を ${form.purged} 件完全に削除しました`);
 	});
 	const pageNumbers = $derived(data.issues.map((i) => i.number));
 	const allOnPage = $derived(pageNumbers.length > 0 && pageNumbers.every((n) => selected.has(n)));
