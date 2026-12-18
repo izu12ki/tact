@@ -23,7 +23,8 @@
 		auto: '名前が一致',
 		ambiguous: '同じ名前のユーザーが複数います',
 		pending: '招待中（未承諾）',
-		none: '該当なし'
+		none: '該当なし',
+		same_name: 'CSV に同じ名前の別の人がいるため選んでいません'
 	};
 
 	let input = $state<HTMLInputElement>();
@@ -35,7 +36,7 @@
 	let notationKeys = $state.raw<string[]>([]);
 	/** 確認画面。rows は送る行（変換済み）。実行時は行・人の対応表・リリース予定日を送る（サーバーが計画を作り直す） */
 	let preview = $state.raw<{ plan: Plan; rows: BacklogIssueRow[] } | null>(null);
-	/** Backlog の名前ごとの対応先の user id。'' は不明なユーザー */
+	/** 人のキー（Person.key。Backlog のユーザー ID か名前）ごとの対応先の user id。'' は不明なユーザー */
 	let chosen = $state<Record<string, string>>({});
 	/** 新しく作るマイルストーンの名前ごとのリリース予定日（'YYYY-MM-DD'。'' は日付なし） */
 	let releaseDates = $state<Record<string, string>>({});
@@ -44,7 +45,7 @@
 	let result = $state('');
 
 	const usersById = $derived(new Map((preview?.plan.users ?? []).map((u) => [u.id, u])));
-	const unmatched = $derived((preview?.plan.people ?? []).filter((p) => !chosen[p.name]));
+	const unmatched = $derived((preview?.plan.people ?? []).filter((p) => !chosen[p.key]));
 	const created = $derived.by(() => {
 		const c = preview?.plan.created;
 		if (!c) return [];
@@ -104,8 +105,8 @@
 		message = '';
 		try {
 			const plan = await previewIssueImport({ key: projectKey, rows });
-			const auto = new Map(plan.people.map((p) => [p.name, p.userId ?? '']));
-			chosen = carryOver(chosen, [...auto.keys()], (name) => auto.get(name) ?? '');
+			const auto = new Map(plan.people.map((p) => [p.key, p.userId ?? '']));
+			chosen = carryOver(chosen, [...auto.keys()], (key) => auto.get(key) ?? '');
 			releaseDates = carryOver(releaseDates, plan.created.milestones, () => '');
 			preview = { plan, rows };
 		} catch (err) {
@@ -148,7 +149,7 @@
 			const r = await runIssueImport({
 				key: projectKey,
 				rows: preview.rows,
-				people: preview.plan.people.map((p) => ({ name: p.name, userId: chosen[p.name] || null })),
+				people: preview.plan.people.map((p) => ({ key: p.key, userId: chosen[p.key] || null })),
 				milestones: preview.plan.created.milestones.map((name) => ({
 					name,
 					releaseDate: releaseDates[name] ?? ''
@@ -385,18 +386,27 @@
 							<span role="columnheader">このツールのユーザー</span>
 							<span role="columnheader">メモ</span>
 						</div>
-						{#each plan.people as person (person.name)}
-							{@const selected = usersById.get(chosen[person.name])}
+						{#each plan.people as person (person.key)}
+							{@const selected = usersById.get(chosen[person.key])}
+							{@const label = person.sameName
+								? `${person.name}（${person.samples.join('、')}）`
+								: person.name}
 							<div role="row" class="row">
-								<span role="cell" class="truncate font-medium">{person.name}</span>
+								<span role="cell" class="grid min-w-0">
+									<span class="truncate font-medium">{person.name}</span>
+									<!-- 同じ名前の別人を見分けられるよう、出てくる課題のキーを出す -->
+									<span class="mono truncate text-[0.75rem] text-muted-foreground">
+										{person.samples.join('、')}
+									</span>
+								</span>
 								<span role="cell" class="text-[0.8125rem] text-muted-foreground">
 									{usesText(person.uses)}
 								</span>
 								<span role="cell">
 									<select
 										class="select w-full"
-										aria-label={`${person.name} の対応先`}
-										bind:value={chosen[person.name]}
+										aria-label={`${label} の対応先`}
+										bind:value={chosen[person.key]}
 										disabled={pending}
 									>
 										<option value="">不明なユーザー</option>

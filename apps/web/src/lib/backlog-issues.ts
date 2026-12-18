@@ -10,6 +10,8 @@ export interface BacklogComment {
 	/** epoch ミリ秒。日時が読めなければ null */
 	at: number | null;
 	author: string;
+	/** 投稿者の Backlog のユーザー ID。CSV のコメントにはないので、サーバーが詳細の続きを登録者の名前で作るときだけ入れる */
+	authorId?: string;
 	body: string;
 }
 
@@ -30,7 +32,11 @@ export interface BacklogIssueRow {
 	priority: string;
 	resolution: string;
 	assignee: string;
+	/** 「担当者ID」（Backlog のユーザー ID）。同じ名前の別人を見分けるのに使う。列がなければ '' */
+	assigneeId: string;
 	reporter: string;
+	/** 「登録者ID」。列がなければ '' */
+	reporterId: string;
 	/** 大文字にしたもの */
 	parentKey: string;
 	createdAt: number | null;
@@ -58,6 +64,8 @@ const OPTIONAL = [
 	'マイルストーン',
 	'完了理由',
 	'担当者',
+	'担当者ID',
+	'登録者ID',
 	'親課題キー',
 	'開始日',
 	'期限日',
@@ -79,8 +87,6 @@ const UNUSED = [
 	'優先度ID',
 	'マイルストーンID',
 	'完了理由ID',
-	'担当者ID',
-	'登録者ID',
 	'更新者ID',
 	'更新者',
 	'共有'
@@ -225,7 +231,10 @@ export function readBacklogIssues(
 			priority: cell('優先度'),
 			resolution: cell('完了理由'),
 			assignee: cell('担当者'),
+			// 担当者がいない課題の ID の列は空か 0 のことがあるので、名前があるときだけ読む
+			assigneeId: cell('担当者') ? cell('担当者ID') : '',
 			reporter: cell('登録者'),
+			reporterId: cell('登録者') ? cell('登録者ID') : '',
 			parentKey: cell('親課題キー').toUpperCase(),
 			createdAt: toEpoch(cell('登録日')),
 			updatedAt: toEpoch(cell('更新日')),
