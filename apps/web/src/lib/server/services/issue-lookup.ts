@@ -33,8 +33,14 @@ export async function findIssueByKey(
 			.from(issue)
 			.innerJoin(project, eq(project.id, issue.projectId))
 			.where(and(eq(issue.backlogKey, `${prefix}-${number}`), inList(issue.projectId, visible)))
-			// 元のキーが同じ課題を、別のプロジェクトにも取り込んでいるときは、アーカイブしていないものを先にする
-			.orderBy(sql`${project.archivedAt} is not null`, desc(issue.createdAt))
+			// 元のキーが同じ課題を、別のプロジェクトにも取り込んでいるとき（試しに取り込んだものなど）は、
+			// 削除していないもの → キーが元のキーと同じプロジェクト → アーカイブしていないもの → 新しいものの順
+			.orderBy(
+				sql`${issue.deletedAt} is not null`,
+				sql`${project.key} <> ${prefix}`,
+				sql`${project.archivedAt} is not null`,
+				desc(issue.createdAt)
+			)
 			.limit(1),
 		ctx.db
 			.select(found)
