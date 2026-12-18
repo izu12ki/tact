@@ -60,4 +60,8 @@ export function linkIssueKeys(tree: Root, keys: ReadonlySet<string>): void {
 	walk(tree);
 }
 
-export const issueRefHref = (r: IssueRefMdast) => `/projects/${r.key}/issues/${r.number}`;
+/**
+ * 課題キーのリンク先。/view は Backlog から取り込んだ課題の元のキーを先に探すので、取り込みで番号が変わった課題
+ * （PROJ-12 が #57 になった、別のキーのプロジェクトに取り込んだ）を指す本文中のキーも、その課題を開く
+ */
+export const issueRefHref = (r: IssueRefMdast) => `/view/${r.key}-${r.number}`;

@@ -116,21 +116,19 @@ describe('renderMarkdown', () => {
 
 		it('見られるプロジェクトのキーは、同じタブで開く課題へのリンクにする', () => {
 			const html = render('DEMO-12 と WEB_APP-3 を参照');
-			expect(hrefs(html)).toEqual(['/projects/DEMO/issues/12', '/projects/WEB_APP/issues/3']);
-			expect(html).toContain('<a href="/projects/DEMO/issues/12" class="issue-ref">DEMO-12</a>');
+			// 取り込みで番号が変わった課題も開けるよう、元の Backlog のキーを先に探す /view を通す
+			expect(hrefs(html)).toEqual(['/view/DEMO-12', '/view/WEB_APP-3']);
+			expect(html).toContain(
+				'<a href="/view/DEMO-12" class="issue-ref" data-sveltekit-preload-data="tap">DEMO-12</a>'
+			);
 			expect(html).not.toContain('target');
 		});
 		it('日本語に挟まれていてもリンクにする', () =>
-			expect(hrefs(render('これはDEMO-3の件'))).toEqual(['/projects/DEMO/issues/3']));
+			expect(hrefs(render('これはDEMO-3の件'))).toEqual(['/view/DEMO-3']));
 		it('見出し・強調・表・箇条書きの中もリンクにする', () =>
 			expect(
 				hrefs(render('# DEMO-1\n\n**DEMO-2**\n\n- DEMO-3\n\n| a |\n| - |\n| DEMO-4 |'))
-			).toEqual([
-				'/projects/DEMO/issues/1',
-				'/projects/DEMO/issues/2',
-				'/projects/DEMO/issues/3',
-				'/projects/DEMO/issues/4'
-			]));
+			).toEqual(['/view/DEMO-1', '/view/DEMO-2', '/view/DEMO-3', '/view/DEMO-4']));
 		it('知らないキー・前後に英数字が続くもの・先頭ゼロ・小文字はリンクにしない', () => {
 			for (const src of [
 				'UTF-8',
@@ -151,7 +149,7 @@ describe('renderMarkdown', () => {
 				'[DEMO-1](https://example.com/)',
 				'https://example.com/DEMO-1'
 			]) {
-				expect(hrefs(render(src)), src).not.toContain('/projects/DEMO/issues/1');
+				expect(hrefs(render(src)), src).not.toContain('/view/DEMO-1');
 			}
 		});
 		it('キーを渡さなければリンクにしない', () =>

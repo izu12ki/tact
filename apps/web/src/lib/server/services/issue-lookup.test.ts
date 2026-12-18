@@ -3,7 +3,16 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
 import { issue } from '../db/schema';
-import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
+import type { Client, InArgs } from '@libsql/client';
+import {
+	createTestBase,
+	createTestDb,
+	ctxOf,
+	recordStatements,
+	roundTrips,
+	seedProject,
+	seedUser
+} from '../test-utils';
 import { findIssueByKey } from './issue-lookup';
 import { createIssue } from './issues';
 
@@ -44,6 +53,29 @@ describe('findIssueByKey', () => {
 		expect(await findIssueByKey(as(admin), 'OLD-7')).toEqual({ projectKey: 'NEW', number: 1 });
 		for (const bad of ['ACME', 'ACME-', '1-2', 'ACME-1-2', "ACME-1' or 1=1"]) {
 			expect(await findIssueByKey(as(member), bad), bad).toBeNull();
+		}
+	});
+
+	it('課題の表を全部読まない（元のキーも見られるプロジェクトごとの索引で引く）・1 往復', async () => {
+		for (const a of [member, admin]) {
+			const log = recordStatements(db);
+			const before = roundTrips(db);
+			await findIssueByKey(as(a), 'ACME-3');
+			expect(roundTrips(db) - before).toBe(1);
+			const client = (db as unknown as { $client: Client }).$client;
+			let checked = 0;
+			for (const st of log) {
+				const { sql: text, args } = typeof st === 'string' ? { sql: st, args: [] } : st;
+				if (!/^select/i.test(text)) continue;
+				checked++;
+				const plan = await client.execute({
+					sql: `EXPLAIN QUERY PLAN ${text}`,
+					args: args as InArgs
+				});
+				const detail = plan.rows.map((r) => String(r.detail)).join('\n');
+				expect(detail, text).not.toMatch(/SCAN issue\b/);
+			}
+			expect(checked).toBe(2);
 		}
 	});
 });
