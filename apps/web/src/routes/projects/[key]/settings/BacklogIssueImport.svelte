@@ -341,13 +341,19 @@
 				</div>
 			{/if}
 
-			{#if plan.longTitles.length > 0}
-				<div class="alert" data-testid="issue-import-long-titles">
+			{#if plan.adjusted.length > 0}
+				<div class="alert">
 					<TriangleAlert color="var(--c-amber)" />
-					<p class="m-0">
-						次の課題は件名が200文字を超えるため、200文字に切り詰めて取り込みます。元の件名は本文の末尾に残します:
-						<span class="mono">{plan.longTitles.join('、')}</span>
-					</p>
+					<div class="grid gap-1" data-testid="issue-import-adjusted">
+						<p class="m-0">
+							次の課題は、そのままでは入らない値を直して取り込みます。元の値は本文の末尾に残し、長い詳細・コメントは分けてコメントにします
+						</p>
+						<ul class="m-0 grid gap-0.5 pl-5 text-[0.8125rem]">
+							{#each plan.adjusted as a (a.key)}
+								<li><span class="mono">{a.key}</span>: {a.notes.join('、')}</li>
+							{/each}
+						</ul>
+					</div>
 				</div>
 			{/if}
 

@@ -9,6 +9,7 @@ import {
 	MAX_IMPORT_COMMENTS,
 	MAX_IMPORT_ISSUES,
 	personKey,
+	type BacklogComment,
 	type BacklogIssueRow,
 	type IssueImportResult
 } from '#lib/backlog-issues.ts';
@@ -75,8 +76,11 @@ export interface IssueImportPlan {
 	/** 対応先の候補。名前順 */
 	users: IssueImportUser[];
 	rowErrors: { rowNumber: number; key: string; reason: string }[];
-	/** 件名が長いので切り詰めて取り込む課題のキー（元の件名は本文の末尾に残す） */
-	longTitles: string[];
+	/**
+	 * そのままでは入らない値を直して取り込む課題（キー ID 順）と、直すこと。長い件名・名前は切り詰め、
+	 * 開始日が期限日より後・形式が違う日付は入れず（元の値は本文の末尾に残す）、長い詳細・コメントは分けてコメントにする
+	 */
+	adjusted: { key: string; notes: string[] }[];
 	/** このプロジェクトに取り込み済みのキー（削除済みを含む）。1 つでもあれば取り込めない */
 	alreadyImported: string[];
 	/** 値を本文末尾に残す知らない列（カスタム属性など）の名前。取り込む行で最初に出た順 */
@@ -179,17 +183,65 @@ function splitKey(key: string): { prefix: string; number: number } {
 	return { prefix: key.slice(0, at), number: Number(key.slice(at + 1)) };
 }
 
-/**
- * 件名を TITLE_MAX 文字に収める。超える分は「…」にし、絵文字などのサロゲートペアの途中では切らない。
- * 元の件名は composeDescription が本文の末尾に残す
- */
-export function clipTitle(title: string): string {
-	if (title.length <= TITLE_MAX) return title;
-	let end = TITLE_MAX - 1;
-	const last = title.charCodeAt(end - 1);
-	if (last >= 0xd800 && last <= 0xdbff) end -= 1;
-	return `${title.slice(0, end)}…`;
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+/** text を max 文字に収める。超える分は「…」にし、絵文字などのサロゲートペアの途中では切らない */
+function clip(text: string, max: number): string {
+	if (text.length <= max) return text;
+	let end = max - 1;
+	if (isHighSurrogate(text.charCodeAt(end - 1))) end -= 1;
+	return `${text.slice(0, end)}…`;
 }
+
+/** 件名を TITLE_MAX 文字に収める。元の件名は composeDescription が本文の末尾に残す */
+export const clipTitle = (title: string) => clip(title, TITLE_MAX);
+
+/**
+ * 種別・状態・カテゴリー・マイルストーンの名前を NAME_MAX 文字に収める。作るときも探すときもこの名前を使うので、
+ * 次の取り込みでも同じものに入る。元の名前は composeDescription が本文の末尾に残す
+ */
+const clipName = (name: string) => clip(name, NAME_MAX);
+
+/** 長い詳細・コメントを分けるとき、この文字数の範囲に改行があれば、その直後で切る（行の途中で切らない） */
+const BREAK_WINDOW = 2000;
+
+/** text を max 文字以内ずつに分ける。つなぐと元に戻る。改行の直後で切り、なければ max で（サロゲートペアの途中では切らない） */
+export function splitText(text: string, max: number): string[] {
+	const parts: string[] = [];
+	let rest = text;
+	while (rest.length > max) {
+		const nl = rest.lastIndexOf('\n', max - 1);
+		let at = nl >= 0 && nl + 1 > max - BREAK_WINDOW ? nl + 1 : max;
+		// 1 文字ずつしか入らないときだけは、サロゲートペアの途中でも切る（進まなくならないように）
+		if (at === max && at > 1 && isHighSurrogate(rest.charCodeAt(max - 1))) at -= 1;
+		parts.push(rest.slice(0, at));
+		rest = rest.slice(at);
+	}
+	parts.push(rest);
+	return parts;
+}
+
+/** 開始日・期限日のうち入れる値と、入れない理由（形式が違う、開始日が期限日より後） */
+function datesOf(r: BacklogIssueRow) {
+	const bad = (d: string) => !v.is(DateOrEmptySchema, d);
+	const due = bad(r.dueDate) ? '' : r.dueDate;
+	const startReason = bad(r.startDate)
+		? ('format' as const)
+		: r.startDate && due && r.startDate > due
+			? ('order' as const)
+			: null;
+	return {
+		startDate: startReason ? '' : r.startDate,
+		dueDate: due,
+		startReason,
+		dueReason: bad(r.dueDate) ? ('format' as const) : null
+	};
+}
+
+const DATE_DROPPED = {
+	format: '日付として読めないため入れていません',
+	order: '期限日より後のため入れていません'
+};
 
 /** 移行情報の 1 項目。複数行の値は、空でない 2 行目以降を字下げしてリストの続きにする */
 const noteItem = (label: string, value: string) =>
@@ -207,12 +259,23 @@ export function composeDescription(
 	o: { reporterName: string | null; assigneeName: string | null; parentKey: string | null }
 ): string {
 	const resolutionNote = r.resolution && !RESOLUTION_BY_LABEL.has(r.resolution);
+	const dates = datesOf(r);
+	const long = (name: string) => name.length > NAME_MAX;
+	const clippedCategories = r.categories.filter(long);
+	// マイルストーンは 1 つ目だけ入る。切り詰めた 1 つ目と 2 つ目以降の元の名前を残す
+	const otherMilestones = r.milestones.filter((m, i) => i > 0 || long(m));
 	const lines = [
 		`- Backlog から移行: ${r.key}`,
 		r.title.length > TITLE_MAX && `- 件名（Backlog）: ${r.title}`,
+		dates.startReason &&
+			`- 開始日（Backlog）: ${r.startDate}（${DATE_DROPPED[dates.startReason]}）`,
+		dates.dueReason && `- 期限日（Backlog）: ${r.dueDate}（${DATE_DROPPED[dates.dueReason]}）`,
+		long(r.type) && `- 種別（Backlog）: ${r.type}`,
+		long(r.status) && `- 状態（Backlog）: ${r.status}`,
+		clippedCategories.length > 0 && `- カテゴリー（Backlog）: ${clippedCategories.join('、')}`,
 		o.assigneeName && `- 担当者（Backlog）: ${o.assigneeName}`,
 		o.parentKey && `- 親課題（Backlog）: ${o.parentKey}`,
-		r.milestones.length > 1 && `- マイルストーン（Backlog）: ${r.milestones.slice(1).join('、')}`,
+		otherMilestones.length > 0 && `- マイルストーン（Backlog）: ${otherMilestones.join('、')}`,
 		r.version && `- 発生バージョン: ${r.version}`,
 		// 時間は項目に入れる。数として読めない値だけ文字で残す
 		unreadHours(r.estimatedHours) && `- 予定時間: ${r.estimatedHours}`,
@@ -230,30 +293,86 @@ export function composeDescription(
 export const composeComment = (body: string, authorName: string | null) =>
 	authorName ? `${originalName(authorName)}\n\n${body}` : body;
 
-/** 行のエラー。長さは元の名前を足した場合で数える（対応付けで結果が変わらないように） */
+/** 詳細を分けたとき、本文に残す頭の後ろに付ける一文 */
+export const DESCRIPTION_CONTINUED = '\n\n（詳細の続きはコメントに分けました）';
+const restHeader = (i: number, n: number) => `（詳細の続き ${i}/${n}）\n\n`;
+const partHeader = (i: number, n: number) => `（分けて登録したコメント ${i}/${n}）\n\n`;
+/** 見出しの長さの上限（分ける数は 99 までとして数える。本文・コメントは 10 万文字までなので足りる） */
+const HEADER_ROOM = Math.max(restHeader(99, 99).length, partHeader(99, 99).length);
+
+/** 行のエラー（直せないもの） */
 function rowError(r: BacklogIssueRow, seen: Set<string>): string | null {
 	if (!KEY.test(r.key) || r.keyId === null) return 'キーの形式が正しくありません';
 	if (seen.has(r.key)) return 'CSV 内でキーが重複しています';
 	seen.add(r.key);
 	if (r.title === '') return '件名がありません';
 	if (r.createdAt === null) return '登録日の形式が正しくありません';
-	if (!v.is(DateOrEmptySchema, r.startDate)) return '開始日の形式が正しくありません';
-	if (!v.is(DateOrEmptySchema, r.dueDate)) return '期限日の形式が正しくありません';
-	if (r.startDate && r.dueDate && r.startDate > r.dueDate) return '開始日が期限日より後です';
-	const names = [r.type, r.status, r.milestones[0] ?? '', ...r.categories];
-	if (names.some((n) => n.length > NAME_MAX)) {
-		return '種別・カテゴリー・マイルストーン・状態の名前は50文字までです';
-	}
-	const description = composeDescription(r, {
+	return null;
+}
+
+/**
+ * 長い詳細・コメントを分けた結果。長さは元の名前を足した場合で数える（対応付けで分け方が変わらないように）。
+ * 本文の移行情報だけで上限を超えるときは null（行のエラー）。詳細の続きは comments の先頭
+ */
+type LongSplit = { description: string; comments: BacklogComment[]; split: boolean };
+function splitLong(r: BacklogIssueRow): LongSplit | null {
+	// 知らない列はカスタム属性に入る分も含めて数える（属性に入れば本文は短くなるので、上限は超えない）
+	const full = composeDescription(r, {
 		reporterName: r.reporter || null,
 		assigneeName: r.assignee || null,
 		parentKey: r.parentKey || null
 	});
-	if (description.length > DESCRIPTION_MAX) return '詳細が50,000文字を超えています';
-	if (r.comments.some((c) => composeComment(c.body, c.author || null).length > COMMENT_MAX)) {
-		return 'コメントが20,000文字を超えています';
+	let description = r.description;
+	const comments: BacklogComment[] = [];
+	const room = (author: string) =>
+		COMMENT_MAX - composeComment('', author || null).length - HEADER_ROOM;
+	if (full.length > DESCRIPTION_MAX) {
+		const headMax =
+			DESCRIPTION_MAX - (full.length - r.description.length) - DESCRIPTION_CONTINUED.length;
+		if (headMax <= 0) return null;
+		const [head] = splitText(r.description, headMax);
+		const rest = splitText(r.description.slice(head.length), room(r.reporter));
+		description = head + DESCRIPTION_CONTINUED;
+		comments.push(
+			...rest.map((body, i) => ({
+				at: r.createdAt,
+				author: r.reporter,
+				body: restHeader(i + 1, rest.length) + body
+			}))
+		);
 	}
-	return null;
+	let split = false;
+	for (const c of r.comments) {
+		if (composeComment(c.body, c.author || null).length <= COMMENT_MAX) {
+			comments.push(c);
+			continue;
+		}
+		split = true;
+		const parts = splitText(c.body, room(c.author));
+		comments.push(
+			...parts.map((body, i) => ({ ...c, body: partHeader(i + 1, parts.length) + body }))
+		);
+	}
+	return { description, comments, split };
+}
+
+/** 確認画面に出す、直して取り込むこと */
+function adjustNotes(r: BacklogIssueRow, s: { description: string; split: boolean }): string[] {
+	const dates = datesOf(r);
+	const clipped = (label: string, names: string[]) =>
+		names.some((n) => n.length > NAME_MAX) && `${label}の名前を50文字に切り詰めます`;
+	return [
+		r.title.length > TITLE_MAX && '件名を200文字に切り詰めます',
+		dates.startReason === 'order' && '開始日を入れません（期限日より後）',
+		dates.startReason === 'format' && '開始日を入れません（日付の形式が正しくない）',
+		dates.dueReason && '期限日を入れません（日付の形式が正しくない）',
+		clipped('種別', [r.type]),
+		clipped('状態', [r.status]),
+		clipped('カテゴリー', r.categories),
+		clipped('マイルストーン', r.milestones.slice(0, 1)),
+		s.description !== r.description && '詳細の続きをコメントに分けます',
+		s.split && '20,000文字を超えるコメントを分けて登録します'
+	].filter((x) => typeof x === 'string');
 }
 
 /** 取り込む 1 件。分類項目は ID（新しく作るものは作る予定の ID）に解決済み */
@@ -276,6 +395,12 @@ export interface PreparedIssue {
 	customValues: CustomValues;
 	/** 属性に入らず、本文の移行情報に残す知らない列 */
 	extra: BacklogIssueRow['extra'];
+	/** 本文に入れる詳細（長いときは頭だけ。続きは comments の先頭） */
+	description: string;
+	/** 登録するコメント（古い順）。詳細の続きと、長いコメントを分けたもの */
+	comments: BacklogComment[];
+	/** 確認画面に出す、直して取り込むこと */
+	notes: string[];
 }
 
 export interface BuiltImport {
@@ -307,10 +432,17 @@ export async function buildImport(
 	const seen = new Set<string>();
 	const rowErrors: IssueImportPlan['rowErrors'] = [];
 	const valid: BacklogIssueRow[] = [];
+	const splits = new Map<BacklogIssueRow, LongSplit>();
 	for (const r of rows) {
-		const reason = rowError(r, seen);
-		if (reason) rowErrors.push({ rowNumber: r.rowNumber, key: r.key, reason });
-		else valid.push(r);
+		const error = rowError(r, seen);
+		const split = error ? null : splitLong(r);
+		if (split) {
+			valid.push(r);
+			splits.set(r, split);
+		} else {
+			const reason = error ?? '移行情報（本文の末尾に残す列など）が50,000文字を超えています';
+			rowErrors.push({ rowNumber: r.rowNumber, key: r.key, reason });
+		}
 	}
 	valid.sort((a, b) => a.keyId! - b.keyId!);
 	const lookupKeys = [
@@ -429,9 +561,9 @@ export async function buildImport(
 
 	const takenNumbers = new Set(taken.map((x) => x.number));
 	const prepared = valid.map((r): PreparedIssue => {
-		const categoryIds = r.categories.map(categorySet.idOf);
+		const categoryIds = r.categories.map((c) => categorySet.idOf(clipName(c)));
 		const own = ownNumber(r);
-		const typeId = r.type ? typeSet.idOf(r.type) : null;
+		const typeId = r.type ? typeSet.idOf(clipName(r.type)) : null;
 		// 名前（trim）が属性と一致し、その種別に出す属性で、読める値は属性へ。それ以外は本文に残す。
 		// この取り込みで作る種別は、どの属性の出す種別にも入っていないので、出す種別を決めていない属性だけ当たる
 		const customValues: CustomValues = {};
@@ -448,17 +580,20 @@ export async function buildImport(
 		return {
 			id: uuidv7(),
 			row: r,
-			statusKey: statusOf(r.status),
+			statusKey: statusOf(clipName(r.status)),
 			typeId,
 			categoryIds,
-			milestoneId: r.milestones[0] ? milestoneSet.idOf(r.milestones[0]) : null,
+			milestoneId: r.milestones[0] ? milestoneSet.idOf(clipName(r.milestones[0])) : null,
 			priority: BACKLOG_PRIORITY[r.priority] ?? 'none',
 			resolution: RESOLUTION_BY_LABEL.get(r.resolution) ?? null,
 			parentId: null,
 			parentNote: null,
 			number: own !== null && !takenNumbers.has(own) ? own : null,
 			customValues,
-			extra
+			extra,
+			description: splits.get(r)!.description,
+			comments: splits.get(r)!.comments,
+			notes: adjustNotes(r, splits.get(r)!)
 		};
 	});
 
@@ -552,7 +687,7 @@ export async function buildImport(
 	const done = statuses.find((s) => s.key === 'done');
 	const plan: IssueImportPlan = {
 		issues: prepared.length,
-		comments: valid.reduce((n, r) => n + r.comments.length, 0),
+		comments: prepared.reduce((n, it) => n + it.comments.length, 0),
 		firstNumber: numbers.length > 0 ? Math.min(...numbers) : p.nextIssueNumber,
 		lastNumber: numbers.length > 0 ? Math.max(...numbers) : p.nextIssueNumber,
 		renumbered,
@@ -566,7 +701,9 @@ export async function buildImport(
 		people: [...people.values()],
 		users: users.map((u) => ({ ...u, member: u.role === 'admin' || memberIds.has(u.id) })),
 		rowErrors: rowErrors.sort((a, b) => a.rowNumber - b.rowNumber),
-		longTitles: valid.filter((r) => r.title.length > TITLE_MAX).map((r) => r.key),
+		adjusted: prepared.flatMap((it) =>
+			it.notes.length > 0 ? [{ key: it.row.key, notes: it.notes }] : []
+		),
 		alreadyImported: valid
 			.filter((r) => importedByKey.has(r.key))
 			.map((r) => r.key)
@@ -695,7 +832,7 @@ export async function importIssues(
 				sql`max((select ${project.nextIssueNumber} from ${project} where ${project.id} = ${p.id}), ${renumberFrom}) + ${sql.raw(String(renumberedCount++))}`,
 			title: clipTitle(r.title),
 			description: composeDescription(
-				{ ...r, extra: it.extra },
+				{ ...r, description: it.description, extra: it.extra },
 				{
 					reporterName: reporter ? null : r.reporter || null,
 					assigneeName: assignee ? null : r.assignee || null,
@@ -710,8 +847,8 @@ export async function importIssues(
 			assigneeIds: assignee ? [assignee] : [],
 			parentId: it.parentId,
 			reporterId: reporter ?? UNKNOWN_USER_ID,
-			startDate: r.startDate || null,
-			dueDate: r.dueDate || null,
+			startDate: datesOf(r).startDate || null,
+			dueDate: datesOf(r).dueDate || null,
 			estimatedHours: parseHours(r.estimatedHours),
 			actualHours: parseHours(r.actualHours),
 			categoryIds: categoryIdsValue(p.id, it.categoryIds),
@@ -723,7 +860,7 @@ export async function importIssues(
 		};
 	});
 	const commentValues = issues.flatMap((it) =>
-		it.row.comments.map((c) => {
+		it.comments.map((c) => {
 			const author = userOf(c.author);
 			if (!author) needsUnknown = true;
 			const at = new Date(c.at ?? it.row.createdAt!);
