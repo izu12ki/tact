@@ -182,5 +182,16 @@
 	"pager_page": "{page} ページ目",
 	"select_placeholder": "選択してください",
 	"select_no_options": "選択肢がありません",
-	"timeline_weekday_letters": "日月火水木金土"
+	"timeline_weekday_letters": "日月火水木金土",
+	"error_export_ids_max": "ID は {max} 個まで指定できます",
+	"error_bulk_op_id": "操作 ID が正しくありません",
+	"error_bulk_numbers_array": "課題番号の配列で指定してください",
+	"error_bulk_numbers_empty": "1 件以上指定してください",
+	"error_bulk_chunk_max": "1 回に {max} 件までです",
+	"error_bulk_duplicate": "同じ課題が複数回指定されています",
+	"error_bulk_comment_too_long": "コメントは20,000文字以内で入力してください",
+	"error_bulk_nothing_to_change": "変える項目かコメントを入力してください",
+	"bulk_skipped_not_found": "課題が見つかりません",
+	"bulk_skipped_deleted": "削除されています",
+	"error_watching_issue_required": "課題を指定してください"
 }

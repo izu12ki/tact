@@ -24,8 +24,7 @@ export const actions: Actions = {
 		try {
 			await locals.auth.api.resetPassword({ body: { token, newPassword } });
 		} catch (e) {
-			if (e instanceof APIError)
-				return fail(400, { message: 'リンクが無効か期限切れです。もう一度やり直してください' });
+			if (e instanceof APIError) return fail(400, { message: m.error_reset_link_expired() });
 			throw e;
 		}
 		redirect(303, '/login');

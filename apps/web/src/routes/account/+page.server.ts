@@ -68,7 +68,10 @@ type FailData = { message: string; fields: Record<string, string[]> };
 
 /** 現在のパスワードを間違え続けてパスワードの変更をロックしたときの文言。ms はロックが解けるまでの時間 */
 const lockedMessage = (ms: number) =>
-	`現在のパスワードを${PASSWORD_CHANGE_FAILURE_LIMIT.max}回間違えたため、パスワードの変更を一時的にロックしています。${Math.ceil(ms / 60_000)}分後にもう一度お試しください`;
+	m.error_password_change_locked({
+		max: PASSWORD_CHANGE_FAILURE_LIMIT.max,
+		minutes: Math.ceil(ms / 60_000)
+	});
 
 /** カード内にエラーを出すため、失敗結果にカードの印（slack: true など）を付ける */
 async function cardAction<T, K extends 'slack' | 'apiKey'>(key: K, fn: () => Promise<T>) {
@@ -145,7 +148,7 @@ export const actions: Actions = {
 				const nowLockedFor = await passwordChangeLockedFor(db, actor.id);
 				if (nowLockedFor > 0)
 					return fail(429, { message: lockedMessage(nowLockedFor), fields: {} });
-				return fail(400, { message: '現在のパスワードが違います', fields: {} });
+				return fail(400, { message: m.error_current_password_wrong(), fields: {} });
 			}
 			await recordPasswordChangeSuccess(db, actor.id);
 			return { passwordSaved: true };

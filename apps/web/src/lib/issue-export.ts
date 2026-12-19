@@ -15,9 +15,9 @@ export const EXPORT_ISSUE_CHUNK = 25;
 /** 1 回のリクエストで取るコメントの数 */
 export const EXPORT_COMMENT_PAGE = 150;
 
-/** 上限を超えたときの文言（サーバーで使う。件数を先に確かめる画面は、表示言語の export_over_limit を出す） */
+/** 上限を超えたときの文言（サーバーで使う。件数を先に確かめる画面も同じ export_over_limit を出す） */
 export const overLimitMessage = (max: number) =>
-	`${max.toLocaleString('en-US')} 件を超えています。絞り込んでから出力してください`;
+	m.export_over_limit({ max: max.toLocaleString('en-US') });
 
 /** ID の一覧を取っている間に一覧が変わり続けたとき（取り直しても揃わない） */
 export class ExportListChangedError extends Error {

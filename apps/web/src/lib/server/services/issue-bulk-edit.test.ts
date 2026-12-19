@@ -2,7 +2,6 @@ import type { Client, InArgs } from '@libsql/client';
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { uuidv7 } from 'uuidv7';
-import { BULK_EDIT_OVER_LIMIT } from '#lib/issue-bulk-edit.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
 import {
@@ -341,7 +340,7 @@ describe('listBulkEditNumbers', () => {
 		await createIssue(as(admin), 'ACME', { title: '501' });
 		const e = await listBulkEditNumbers(as(admin), 'ACME', '?status=all').catch((x: unknown) => x);
 		expect(e).toBeInstanceOf(AppError);
-		expect((e as AppError).message).toBe(BULK_EDIT_OVER_LIMIT);
+		expect((e as AppError).message).toBe('500 件を超えています。絞り込んでください');
 	});
 
 	it('閲覧者は拒む', async () => {

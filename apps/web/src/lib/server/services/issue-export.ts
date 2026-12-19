@@ -16,6 +16,7 @@ import {
 import { parseListFilters } from '#lib/issue-filters.ts';
 import { parseIssueSort } from '#lib/issue-sort.ts';
 import { todayJst } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize, authorizeHeavy, authorizeHeavyRole } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -35,7 +36,7 @@ import { checkProjectAccess, ofProject, projectAccessRead } from './project-acce
 
 function checkIds(ids: string[]) {
 	if (ids.length > EXPORT_ISSUE_CHUNK)
-		throw new AppError('validation', `ID は ${EXPORT_ISSUE_CHUNK} 個まで指定できます`);
+		throw new AppError('validation', m.error_export_ids_max({ max: EXPORT_ISSUE_CHUNK }));
 }
 
 /**
@@ -112,7 +113,7 @@ export async function listBulkEditNumbers(
 	]);
 	authorizeHeavy(ctx.actor, 'bulkEdit', toHeavyOpsPolicy(policy));
 	checkProjectAccess(ctx, access);
-	if (rows.length > BULK_EDIT_MAX) throw new AppError('validation', BULK_EDIT_OVER_LIMIT);
+	if (rows.length > BULK_EDIT_MAX) throw new AppError('validation', BULK_EDIT_OVER_LIMIT());
 	return { numbers: rows.map((r) => r.number) };
 }
 
