@@ -1,4 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
+import { m } from '#lib/paraglide/messages.js';
 import { appContext } from '#lib/server/context.ts';
 import { handleAction, handleLoad } from '#lib/server/errors.ts';
 import {
@@ -69,8 +70,8 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 			issueCount
 		} = await getProjectSettingsRows(ctx, params.key);
 		// 個人として追加できる人。チーム経由でだけ参加している人も選べる（個人としても追加すると、チームから外れても残る）
-		const direct = new Set(members.filter((m) => m.direct).map((m) => m.id));
-		const viaTeam = new Set(members.filter((m) => !m.direct).map((m) => m.id));
+		const direct = new Set(members.filter((x) => x.direct).map((x) => x.id));
+		const viaTeam = new Set(members.filter((x) => !x.direct).map((x) => x.id));
 		const candidates = users
 			.filter((u) => !u.disabledAt && u.role !== 'admin' && !direct.has(u.id))
 			.map((u) => ({
@@ -78,7 +79,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 				name: u.name,
 				email: u.email,
 				role: u.role,
-				note: viaTeam.has(u.id) ? 'チーム経由で参加中' : undefined
+				note: viaTeam.has(u.id) ? m.settings_member_via_team() : undefined
 			}))
 			.sort((a, b) => a.name.localeCompare(b.name, 'ja'));
 		const teamIds = new Set(projectTeams.map((t) => t.id));

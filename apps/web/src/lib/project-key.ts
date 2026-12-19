@@ -6,7 +6,5 @@ export const PROJECT_KEY_MAX = 25;
 export const PROJECT_KEY_PATTERN = '[A-Z][A-Z0-9_]{1,24}';
 /** 入力欄の pattern（大文字化はサーバーで行う） */
 export const PROJECT_KEY_INPUT_PATTERN = '[A-Za-z][A-Za-z0-9_]*';
-/** サーバーのエラーメッセージに出すキーの規則（日本語） */
-export const PROJECT_KEY_RULE = '英字で始まる2〜25文字の英数字とアンダースコア（_）';
-/** 画面に出すキーの規則（表示言語） */
+/** キーの規則（表示言語）。画面とサーバーのエラーメッセージの両方で使う */
 export const projectKeyRule = (): string => m.admin_project_key_rule();

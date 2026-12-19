@@ -28,8 +28,13 @@
 	"admin_edit_suffix": "(edit)",
 	"admin_member_count": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{count} member",
 				"countPlural=other": "{count} members"
@@ -38,8 +43,13 @@
 	],
 	"admin_count_people": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{count} person",
 				"countPlural=other": "{count} people"
@@ -48,8 +58,13 @@
 	],
 	"admin_count_teams": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{count} team",
 				"countPlural=other": "{count} teams"
@@ -81,8 +96,13 @@
 	"admin_checklist_add": "Add {items}",
 	"settings_purged": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "Permanently deleted {count} issue",
 				"countPlural=other": "Permanently deleted {count} issues"
@@ -108,8 +128,13 @@
 	"settings_members_title": "Members",
 	"settings_members_desc": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{count} member. Admins are members of every project.",
 				"countPlural=other": "{count} members. Admins are members of every project."
@@ -185,8 +210,13 @@
 	"settings_purge_issues_desc": "Deletes all issues (including deleted ones) with their comments, change history, and attachments. Project settings and members stay, and the next issue starts at number 1. This can't be undone.",
 	"settings_purge_issues_confirm_desc": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "Permanently deletes {count} issue (including deleted ones).\nThis can't be undone.",
 				"countPlural=other": "Permanently deletes {count} issues (including deleted ones).\nThis can't be undone."
@@ -198,8 +228,14 @@
 	"settings_purge_project_desc": "Deletes the project with all of its issues, settings, and memberships. The key becomes free, so you can create a project with the same key again. This can't be undone.",
 	"settings_purge_project_confirm_desc": [
 		{
-			"declarations": ["input name", "input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input name",
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "Permanently deletes \"{name}\" and {count} issue (including deleted ones).\nThis can't be undone.",
 				"countPlural=other": "Permanently deletes \"{name}\" and {count} issues (including deleted ones).\nThis can't be undone."
@@ -280,7 +316,10 @@
 				"local issuesPlural = issues: plural",
 				"local commentsPlural = comments: plural"
 			],
-			"selectors": ["issuesPlural", "commentsPlural"],
+			"selectors": [
+				"issuesPlural",
+				"commentsPlural"
+			],
 			"match": {
 				"issuesPlural=one, commentsPlural=one": "Imported {issues} issue ({range}) and {comments} comment",
 				"issuesPlural=one, commentsPlural=other": "Imported {issues} issue ({range}) and {comments} comments",
@@ -306,7 +345,10 @@
 				"local issuesPlural = issues: plural",
 				"local commentsPlural = comments: plural"
 			],
-			"selectors": ["issuesPlural", "commentsPlural"],
+			"selectors": [
+				"issuesPlural",
+				"commentsPlural"
+			],
 			"match": {
 				"issuesPlural=one, commentsPlural=one": "{issues} issue ({range}) and {comments} comment will be imported",
 				"issuesPlural=one, commentsPlural=other": "{issues} issue ({range}) and {comments} comments will be imported",
@@ -357,8 +399,13 @@
 	"import_will_join": "Will join the project",
 	"import_run": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "Import {count} issue",
 				"countPlural=other": "Import {count} issues"
@@ -426,8 +473,13 @@
 	"import_users_no_projects_hint": "\"No projects to join\" means that none of the person's projects in the CSV match a project in this tool by key (or the matching projects are archived). They can be invited only as an admin.",
 	"import_users_run": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "Import {count} person",
 				"countPlural=other": "Import {count} people"
@@ -466,8 +518,13 @@
 	"team_empty": "No teams yet",
 	"team_project_count": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{count} project",
 				"countPlural=other": "{count} projects"
@@ -547,5 +604,76 @@
 	"error_invite_email_taken": "A user with this email address already exists.",
 	"error_invite_mail_failed": "Couldn't send the invitation email.",
 	"error_invite_mail_failed_reason": "Couldn't send the invitation email. {reason}.",
-	"error_invite_not_found": "Couldn't find the invitation."
+	"error_invite_not_found": "Couldn't find the invitation.",
+	"error_custom_field_name_required": "Enter a field name.",
+	"error_custom_field_name_too_long": "Keep the field name to 50 characters or fewer.",
+	"error_custom_field_description_too_long": "Keep the description to 200 characters or fewer.",
+	"error_custom_field_type_required": "Choose a type.",
+	"error_custom_field_items_required": "Enter at least 1 option.",
+	"error_custom_field_items_max": "A field can have up to {max} options.",
+	"error_custom_field_item_name_required": "Enter a name for each option.",
+	"error_custom_field_item_name_too_long": "Keep option names to 50 characters or fewer.",
+	"error_custom_field_item_name_comma": "Option names can't contain \",\".",
+	"error_custom_field_item_name_duplicate": "Give each option a different name.",
+	"error_custom_field_name_taken": "A custom field with this name already exists.",
+	"error_custom_field_name_reserved": "This name is the same as a CSV column. Use a different name.",
+	"error_custom_field_not_found": "Couldn't find the custom field.",
+	"error_issue_type_not_found": "Couldn't find the issue type.",
+	"error_color_required": "Choose a color.",
+	"error_category_name_required": "Enter a category name.",
+	"error_category_name_too_long": "Keep the category name to 50 characters or fewer.",
+	"error_category_name_taken": "A category with this name already exists.",
+	"error_category_not_found": "Couldn't find the category.",
+	"error_milestone_name_required": "Enter a milestone name.",
+	"error_milestone_name_too_long": "Keep the milestone name to 50 characters or fewer.",
+	"error_milestone_name_taken": "A milestone with this name already exists.",
+	"error_milestone_not_found": "Couldn't find the milestone.",
+	"error_status_name_required": "Enter a status name.",
+	"error_status_name_too_long": "Keep the status name to 50 characters or fewer.",
+	"error_status_name_taken": "A status with this name already exists.",
+	"error_status_not_found": "Couldn't find the status.",
+	"error_status_undeletable": "This status can't be deleted.",
+	"error_issue_type_name_required": "Enter an issue type name.",
+	"error_issue_type_name_too_long": "Keep the issue type name to 50 characters or fewer.",
+	"error_issue_type_name_taken": "An issue type with this name already exists.",
+	"error_issue_type_template_too_long": "Keep the description template to 50,000 characters or fewer.",
+	"error_project_key_format": "Enter a key of {rule}.",
+	"error_project_name_required": "Enter a project name.",
+	"error_project_name_too_long": "Keep the project name to 100 characters or fewer.",
+	"error_project_icon_too_long": "Keep the icon to 2 characters or fewer.",
+	"error_project_archived": "Archived projects can't be changed.",
+	"error_project_key_taken": "This key is already in use.",
+	"error_add_users_none": "Choose users to add.",
+	"error_add_members_invalid": "Some of the selected users can't be added. Admins are already in every project.",
+	"error_member_via_team": "This user joined via a team, so you can't remove them individually. Remove them from the team, or remove the team from this project.",
+	"settings_member_via_team": "Joined via a team",
+	"error_team_name_required": "Enter a team name.",
+	"error_team_name_too_long": "Keep the team name to 50 characters or fewer.",
+	"error_team_name_taken": "A team with this name already exists.",
+	"error_add_team_members_invalid": "Some of the selected users can't be added.",
+	"error_add_teams_none": "Choose teams to add.",
+	"error_user_not_found": "Couldn't find the user.",
+	"error_user_disable_self": "You can't disable yourself.",
+	"error_user_disable_last_admin": "You can't disable the last admin.",
+	"error_user_role_self": "You can't change your own role.",
+	"error_user_role_last_admin": "You can't change the role of the last admin.",
+	"error_user_enable_self": "You can't enable yourself.",
+	"error_project_icon_image_required": "Choose an image.",
+	"error_project_icon_image_type": "Choose a PNG, JPEG, GIF or WebP image.",
+	"error_project_icon_image_too_large": "Choose an image of 1 MB or less.",
+	"error_project_icon_image_not_found": "Couldn't find the image.",
+	"error_api_key_name_required": "Enter a key name.",
+	"error_api_key_name_too_long": "Keep the key name to 50 characters or fewer.",
+	"error_api_key_limit": "You can have up to {max} API keys. Revoke a key you don't use.",
+	"error_api_key_not_found": "Couldn't find the API key.",
+	"error_webhook_url_scheme": "Start the URL with https:// (http:// works only for localhost).",
+	"error_webhook_url_required": "Enter a URL.",
+	"error_webhook_url_too_long": "Keep the URL to 2,000 characters or fewer.",
+	"error_webhook_event_invalid": "Choose the events to send again.",
+	"error_webhook_events_required": "Choose at least 1 event to send.",
+	"error_webhook_not_found": "Couldn't find the webhook.",
+	"error_webhook_project_limit": "A project can have up to {max} webhooks.",
+	"error_purge_key_mismatch": "The project key doesn't match.",
+	"error_purge_issue_number": "The issue number isn't valid.",
+	"error_choose_option": "Choose one of the options."
 }

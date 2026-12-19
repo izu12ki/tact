@@ -7,6 +7,7 @@ import {
 	type HeavyOpsPolicy,
 	type MinRole
 } from '../authz';
+import { m } from '#lib/paraglide/messages.js';
 import type { AppContext, BaseContext } from '../context';
 import type { DB } from '../db';
 import { instanceSetting } from '../db/schema';
@@ -56,11 +57,11 @@ export async function getHeavyOpsPolicy(ctx: BaseContext): Promise<HeavyOpsPolic
 	return toHeavyOpsPolicy(rows);
 }
 
-const MinRoleInput = v.picklist(MIN_ROLES, '選択肢から選んでください');
+const MinRoleInput = v.picklist(MIN_ROLES, () => m.error_choose_option());
 const PolicyInput = v.object({
 	api: MinRoleInput,
 	// CSV 出力はゲストに広げない（authz.ts の canHeavy）
-	export: v.picklist(['admin', 'member'], '選択肢から選んでください'),
+	export: v.picklist(['admin', 'member'], () => m.error_choose_option()),
 	bulkEdit: MinRoleInput
 });
 

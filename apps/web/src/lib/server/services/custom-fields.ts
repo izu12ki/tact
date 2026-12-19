@@ -11,6 +11,7 @@ import {
 	type CustomFieldDef,
 	type CustomFieldItem
 } from '#lib/custom-fields.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -57,11 +58,14 @@ const CommonInput = {
 	name: v.pipe(
 		v.string(),
 		v.trim(),
-		v.minLength(1, '属性名を入力してください'),
-		v.maxLength(50, '属性名は50文字以内で入力してください')
+		v.minLength(1, () => m.error_custom_field_name_required()),
+		v.maxLength(50, () => m.error_custom_field_name_too_long())
 	),
 	description: v.optional(
-		v.pipe(v.string(), v.maxLength(200, '説明は200文字以内で入力してください')),
+		v.pipe(
+			v.string(),
+			v.maxLength(200, () => m.error_custom_field_description_too_long())
+		),
 		''
 	),
 	// 画面のチェックボックスは 'on'、API は boolean。送られなければ false
@@ -80,7 +84,7 @@ const CommonInput = {
 };
 const CreateInput = v.object({
 	...CommonInput,
-	type: v.picklist(CUSTOM_FIELD_TYPES, '形式を選択してください')
+	type: v.picklist(CUSTOM_FIELD_TYPES, () => m.error_custom_field_type_required())
 });
 // type は受け取っても使わない（形式は作った後に変えられない）
 const UpdateInput = v.object(CommonInput);
@@ -92,16 +96,17 @@ function normalizeItems(
 	current: CustomFieldItem[]
 ): CustomFieldItem[] {
 	if (!hasItems(type)) return [];
-	if (given.length === 0) throw invalid('items', '選択肢を1つ以上入力してください');
-	if (given.length > MAX_CUSTOM_FIELD_ITEMS) throw invalid('items', '選択肢は100個までです');
+	if (given.length === 0) throw invalid('items', m.error_custom_field_items_required());
+	if (given.length > MAX_CUSTOM_FIELD_ITEMS)
+		throw invalid('items', m.error_custom_field_items_max({ max: MAX_CUSTOM_FIELD_ITEMS }));
 	const known = new Set(current.map((it) => it.id));
 	const used = new Set<string>();
 	const names = new Set<string>();
 	return given.map((it) => {
-		if (it.name === '') throw invalid('items', '選択肢の名前を入力してください');
-		if (it.name.length > 50) throw invalid('items', '選択肢の名前は50文字以内で入力してください');
-		if (it.name.includes(',')) throw invalid('items', '選択肢の名前に「,」は使えません');
-		if (names.has(it.name)) throw invalid('items', '選択肢の名前が重複しています');
+		if (it.name === '') throw invalid('items', m.error_custom_field_item_name_required());
+		if (it.name.length > 50) throw invalid('items', m.error_custom_field_item_name_too_long());
+		if (it.name.includes(',')) throw invalid('items', m.error_custom_field_item_name_comma());
+		if (names.has(it.name)) throw invalid('items', m.error_custom_field_item_name_duplicate());
 		names.add(it.name);
 		// 同じ id が 2 回来たら 2 つ目は新しい選択肢にする
 		const keep = it.id !== undefined && known.has(it.id) && !used.has(it.id);
@@ -117,20 +122,18 @@ async function checkIssueTypeIds(db: DB, projectId: string, ids: string[]): Prom
 	if (unique.length === 0) return [];
 	const types = new Set((await listIssueTypesOf(db, projectId)).map((t) => t.id));
 	if (unique.some((id) => !types.has(id))) {
-		throw invalid('issueTypeIds', '課題種別が見つかりません');
+		throw invalid('issueTypeIds', m.error_issue_type_not_found());
 	}
 	return unique;
 }
 
 function duplicateName(): AppError {
-	return new AppError('conflict', '同じ名前のカスタム属性が既にあります', {
-		name: ['同じ名前のカスタム属性が既にあります']
-	});
+	const message = m.error_custom_field_name_taken();
+	return new AppError('conflict', message, { name: [message] });
 }
 
 function assertName(name: string) {
-	if (isReservedFieldName(name))
-		throw invalid('name', 'この名前は CSV の列名と同じなので使えません');
+	if (isReservedFieldName(name)) throw invalid('name', m.error_custom_field_name_reserved());
 }
 
 /** 一意索引の衝突（同時に同じ名前を作った）も名前の重複として返す */
@@ -167,7 +170,7 @@ export async function createCustomField(
 		.from(customField)
 		.where(eq(customField.projectId, p.id));
 	if (existing.length >= MAX_CUSTOM_FIELDS) {
-		throw new AppError('validation', 'カスタム属性は1つのプロジェクトに30個までです');
+		throw new AppError('validation', m.settings_cf_max({ max: MAX_CUSTOM_FIELDS }));
 	}
 	if (existing.some((r) => r.name === data.name)) throw duplicateName();
 	await writing(() =>
@@ -190,7 +193,7 @@ async function requireCustomField(db: DB, projectId: string, id: string): Promis
 		.select()
 		.from(customField)
 		.where(and(eq(customField.projectId, projectId), eq(customField.id, id)));
-	if (!row) throw new AppError('not_found', 'カスタム属性が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_custom_field_not_found());
 	return row;
 }
 
@@ -253,7 +256,7 @@ export async function moveCustomField(
 	const rows = await customFieldsQuery(ctx.db, byProjectId(p.id));
 	const ids = rows.map((r) => r.id);
 	const i = ids.indexOf(id);
-	if (i === -1) throw new AppError('not_found', 'カスタム属性が見つかりません');
+	if (i === -1) throw new AppError('not_found', m.error_custom_field_not_found());
 	const j = i + dir;
 	if (j < 0 || j >= ids.length) return;
 	[ids[i], ids[j]] = [ids[j], ids[i]];

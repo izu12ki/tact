@@ -1,5 +1,6 @@
 import { and, asc, eq, exists, isNull, ne, or } from 'drizzle-orm';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -68,27 +69,27 @@ const keepsActiveAdmin = (db: DB, userId: string) =>
 
 /** 不明なユーザーは一覧に出さないので、操作もできない（有効にすると担当者などの候補に出てしまう） */
 function rejectUnknownUser(userId: string): void {
-	if (userId === UNKNOWN_USER_ID) throw new AppError('not_found', 'ユーザーが見つかりません');
+	if (userId === UNKNOWN_USER_ID) throw new AppError('not_found', m.error_user_not_found());
 }
 
 /** 条件付きの更新が 0 件だったときの理由（対象がいないのか、管理者が残らないのか） */
 async function rejectUpdate(db: DB, userId: string, message: string): Promise<never> {
 	const [target] = await db.select({ id: user.id }).from(user).where(eq(user.id, userId));
-	if (!target) throw new AppError('not_found', 'ユーザーが見つかりません');
+	if (!target) throw new AppError('not_found', m.error_user_not_found());
 	throw new AppError('validation', message);
 }
 
 export async function disableUser(ctx: AppContext, userId: string): Promise<void> {
 	authorize(ctx.actor, 'user:manage');
 	rejectUnknownUser(userId);
-	if (userId === ctx.actor.id) throw new AppError('validation', '自分自身は無効化できません');
+	if (userId === ctx.actor.id) throw new AppError('validation', m.error_user_disable_self());
 	const updated = await ctx.db
 		.update(user)
 		.set({ disabledAt: new Date() })
 		.where(and(eq(user.id, userId), keepsActiveAdmin(ctx.db, userId)))
 		.returning({ id: user.id });
 	if (updated.length === 0) {
-		await rejectUpdate(ctx.db, userId, '管理者が 1 人もいなくなるため無効化できません');
+		await rejectUpdate(ctx.db, userId, m.error_user_disable_last_admin());
 	}
 	await ctx.db.batch([
 		ctx.db.delete(session).where(eq(session.userId, userId)),
@@ -96,7 +97,7 @@ export async function disableUser(ctx: AppContext, userId: string): Promise<void
 	]);
 }
 
-const RoleInput = v.picklist(['admin', 'member', 'guest', 'viewer'], 'ロールを選択してください');
+const RoleInput = v.picklist(['admin', 'member', 'guest', 'viewer'], () => m.error_role_required());
 
 export async function changeUserRole(
 	ctx: AppContext,
@@ -106,7 +107,7 @@ export async function changeUserRole(
 	authorize(ctx.actor, 'user:manage');
 	rejectUnknownUser(userId);
 	const newRole = parse(RoleInput, role);
-	if (userId === ctx.actor.id) throw new AppError('validation', '自分自身のロールは変更できません');
+	if (userId === ctx.actor.id) throw new AppError('validation', m.error_user_role_self());
 	const updated = await ctx.db
 		.update(user)
 		.set({ role: newRole })
@@ -115,7 +116,7 @@ export async function changeUserRole(
 		)
 		.returning({ id: user.id });
 	if (updated.length === 0) {
-		await rejectUpdate(ctx.db, userId, '管理者が 1 人もいなくなるため変更できません');
+		await rejectUpdate(ctx.db, userId, m.error_user_role_last_admin());
 	}
 	// 古い権限のままのセッションを残さない。閲覧者にしたときは API キーも無効化する
 	const clearSessions = ctx.db.delete(session).where(eq(session.userId, userId));
@@ -130,13 +131,13 @@ export async function enableUser(ctx: AppContext, userId: string): Promise<void>
 	authorize(ctx.actor, 'user:manage');
 	rejectUnknownUser(userId);
 	// 無効化された管理者が、反映前のセッションで自分を戻せないようにする
-	if (userId === ctx.actor.id) throw new AppError('validation', '自分自身は有効化できません');
+	if (userId === ctx.actor.id) throw new AppError('validation', m.error_user_enable_self());
 	const updated = await ctx.db
 		.update(user)
 		.set({ disabledAt: null })
 		.where(eq(user.id, userId))
 		.returning({ id: user.id });
-	if (updated.length === 0) throw new AppError('not_found', 'ユーザーが見つかりません');
+	if (updated.length === 0) throw new AppError('not_found', m.error_user_not_found());
 }
 
 export async function isDisabledEmail(db: DB, email: string): Promise<boolean> {
