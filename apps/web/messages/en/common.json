@@ -88,5 +88,6 @@
 	"error_romaji_too_long": "Keep the name in Latin letters to {max} characters or fewer.",
 	"error_romaji_format": "Enter the name in Latin letters using only a–z and spaces (e.g. yamada taro).",
 	"error_no_password_key": "Couldn't receive the password. Turn on JavaScript, reload the page, and try again.",
-	"error_mail_plan_restricted": "On the Workers Free plan, Cloudflare Email Sending only delivers to addresses verified in your Cloudflare account (Email Routing destination addresses)"
+	"error_mail_plan_restricted": "On the Workers Free plan, Cloudflare Email Sending only delivers to addresses verified in your Cloudflare account (Email Routing destination addresses)",
+	"change_hours_value": "{hours} h"
 }

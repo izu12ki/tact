@@ -12,6 +12,7 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	inLocale,
 	recordStatements,
 	roundTrips,
 	seedProject,
@@ -83,6 +84,15 @@ describe('notifications service', () => {
 		expect((await listNotifications(as(member))).items[0].summary).toBe(
 			`コメントしました: ${'a'.repeat(80)}…`
 		);
+	});
+
+	it('文面は見ている人の表示言語で書く', async () => {
+		const { items } = await inLocale('en', () => listNotifications(as(guest)));
+		expect(items.map((n) => n.summary)).toEqual([
+			'mentioned you: @太郎 確認お願いします',
+			// ステータスの名前はプロジェクトに保存した名前（作ったときの既定の名前）のまま
+			'assigned you (status: 未着手 → 進行中)'
+		]);
 	});
 
 	it('コメントや担当の通知にステータスの変更が付いていれば、文の後ろに前後を出す', async () => {

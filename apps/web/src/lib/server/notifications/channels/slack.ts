@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { headline } from './message';
 import type { ChannelConfig, DirectMessage, SendResult, UserChannelProvider } from './types';
 
@@ -31,18 +32,18 @@ async function call(cfg: ChannelConfig, path: string, body?: unknown): Promise<S
 	}
 }
 
-export function buildSlackDm(m: DirectMessage) {
-	const head = headline(m);
-	const ref = `${m.issue.key} ${m.issue.title}`;
+export function buildSlackDm(dm: DirectMessage) {
+	const head = headline(dm);
+	const ref = `${dm.issue.key} ${dm.issue.title}`;
 	return {
 		text: esc(`${head} ${ref}`),
 		blocks: [
 			{
 				type: 'section',
-				text: { type: 'mrkdwn', text: `${esc(head)}\n*<${m.issue.url}|${esc(ref)}>*` }
+				text: { type: 'mrkdwn', text: `${esc(head)}\n*<${dm.issue.url}|${esc(ref)}>*` }
 			},
-			...(m.detail
-				? [{ type: 'context', elements: [{ type: 'mrkdwn', text: esc(m.detail) }] }]
+			...(dm.detail
+				? [{ type: 'context', elements: [{ type: 'mrkdwn', text: esc(dm.detail) }] }]
 				: [])
 		]
 	};
@@ -62,7 +63,6 @@ export const slack: UserChannelProvider = {
 		const error = r.error ?? 'unknown';
 		return { ok: false, reason: error === 'users_not_found' ? 'not_found' : 'config', error };
 	},
-	send: (cfg, externalId, m) => post(cfg, externalId, buildSlackDm(m)),
-	sendWelcome: (cfg, externalId) =>
-		post(cfg, externalId, { text: 'Tact の通知をここで受け取ります。' })
+	send: (cfg, externalId, dm) => post(cfg, externalId, buildSlackDm(dm)),
+	sendWelcome: (cfg, externalId) => post(cfg, externalId, { text: m.notify_slack_welcome() })
 };

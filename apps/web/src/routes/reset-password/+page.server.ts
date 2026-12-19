@@ -19,7 +19,8 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const token = String(fd.get('token') ?? '');
 		const newPassword = fd.get('passwordKey');
-		if (!v.is(PasswordKeySchema, newPassword)) return fail(400, { message: m.error_no_password_key() });
+		if (!v.is(PasswordKeySchema, newPassword))
+			return fail(400, { message: m.error_no_password_key() });
 		try {
 			await locals.auth.api.resetPassword({ body: { token, newPassword } });
 		} catch (e) {

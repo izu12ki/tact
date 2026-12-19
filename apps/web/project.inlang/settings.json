@@ -9,7 +9,8 @@
 			"./messages/{locale}/issue.json",
 			"./messages/{locale}/project.json",
 			"./messages/{locale}/admin.json",
-			"./messages/{locale}/account.json"
+			"./messages/{locale}/account.json",
+			"./messages/{locale}/notify.json"
 		]
 	}
 }

@@ -22,7 +22,8 @@ const m: DirectMessage = {
 		title: 'A <!channel>',
 		url: 'http://x/projects/ACME/issues/1#comment-c1'
 	},
-	detail: '<https://evil|x> & y'
+	detail: '<https://evil|x> & y',
+	locale: 'ja'
 };
 
 describe('slack.lookup', () => {

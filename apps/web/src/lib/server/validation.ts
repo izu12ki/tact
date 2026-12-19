@@ -49,7 +49,10 @@ export const DateOrEmptySchema = v.union(
 export const HoursOrEmptySchema = v.pipe(
 	v.union([v.string(), v.number()], () => m.error_hours()),
 	v.transform((x) => (typeof x === 'number' ? String(x) : x)),
-	v.check((s) => s === '' || parseHours(s) !== null, () => m.error_hours()),
+	v.check(
+		(s) => s === '' || parseHours(s) !== null,
+		() => m.error_hours()
+	),
 	v.transform((s) => (s === '' ? null : parseHours(s)))
 );
 

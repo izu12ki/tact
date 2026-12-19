@@ -14,6 +14,7 @@ import { cachedRead } from '../db/cached-read';
 import { inList } from '../db/limits';
 import { alias } from 'drizzle-orm/sqlite-core';
 import { statusName } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { can } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -103,22 +104,30 @@ function summaryOf(r: {
 	const to = r.toStatus ? (r.toStatusName ?? statusName([], r.toStatus)) : null;
 	// 1 回の保存でステータスも変わったとき（status_changed 以外の通知に前後が付く）
 	const withStatus = (text: string) =>
-		from && to ? `${text}（ステータス: ${from} → ${to}）` : text;
+		from && to ? m.notify_summary_with_status({ text, from, to }) : text;
+	const count = r.count ?? 0;
 	switch (r.type) {
 		case 'assigned':
-			return withStatus('担当者に設定しました');
+			return withStatus(m.notify_summary_assigned());
 		case 'commented':
-			return withStatus(`コメントしました: ${body}`);
+			return withStatus(m.notify_summary_commented({ body }));
 		case 'status_changed':
-			return `${r.fromStatusName ?? statusName([], r.fromStatus!)} → ${r.toStatusName ?? statusName([], r.toStatus!)}`;
+			return m.notify_summary_status_changed({
+				from: r.fromStatusName ?? statusName([], r.fromStatus!),
+				to: r.toStatusName ?? statusName([], r.toStatus!)
+			});
 		case 'mentioned':
-			return withStatus(r.commentId ? `メンションしました: ${body}` : '説明でメンションしました');
+			return withStatus(
+				r.commentId
+					? m.notify_summary_mentioned({ body })
+					: m.notify_summary_mentioned_description()
+			);
 		case 'bulk_assigned':
-			return `${r.count} 件の課題であなたを担当者に設定しました`;
+			return m.notify_summary_bulk_assigned({ count });
 		case 'bulk_mentioned':
-			return `${r.count} 件の課題であなたをメンションしました`;
+			return m.notify_summary_bulk_mentioned({ count });
 		case 'bulk_updated':
-			return `${r.count} 件の課題を更新しました`;
+			return m.notify_summary_bulk_updated({ count });
 	}
 }
 

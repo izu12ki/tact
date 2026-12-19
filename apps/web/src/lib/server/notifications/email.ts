@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import type { NotificationType } from '../db/schema';
 import type { MailMessage } from '../mailer';
 import { headline } from './channels/message';
@@ -20,22 +21,23 @@ export const MAX_NOTIFICATION_MAILS = 40;
 /** 通知メールを続けて送る間隔。メール送信サービスの上限（Resend は 1 秒に 10 回）を超えないようにする */
 export const NOTIFICATION_MAIL_INTERVAL_MS = 120;
 
-/** 通知 1 件のメール。件名は Backlog と同じく「[課題キー] 件名」 */
-export function notificationMail(to: string, m: DirectMessage, accountUrl: string): MailMessage {
-	const single = m.count === undefined;
+/** 通知 1 件のメール（受け取る人の言語。dm.locale）。件名は Backlog と同じく「[課題キー] 件名」 */
+export function notificationMail(to: string, dm: DirectMessage, accountUrl: string): MailMessage {
+	const single = dm.count === undefined;
+	const opts = { locale: dm.locale };
 	return {
 		to,
-		subject: single ? `[${m.issue.key}] ${m.issue.title}` : `[${m.issue.key}] ${headline(m)}`,
+		subject: single ? `[${dm.issue.key}] ${dm.issue.title}` : `[${dm.issue.key}] ${headline(dm)}`,
 		text: [
-			headline(m),
+			headline(dm),
 			'',
-			single ? `${m.issue.key} ${m.issue.title}` : m.issue.title,
-			...(m.detail ? [m.detail] : []),
-			m.issue.url,
+			single ? `${dm.issue.key} ${dm.issue.title}` : dm.issue.title,
+			...(dm.detail ? [dm.detail] : []),
+			dm.issue.url,
 			'',
 			'---',
-			'担当者に設定されたときと、メンションされたときにメールで知らせています。',
-			`メールでの通知はアカウント設定で止められます: ${accountUrl}`
+			m.notify_mail_reason({}, opts),
+			m.notify_mail_stop({ url: accountUrl }, opts)
 		].join('\n')
 	};
 }

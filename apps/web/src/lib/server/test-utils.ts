@@ -14,6 +14,7 @@ import { createReadBatcher } from './db/read-batch';
 import { project, projectMember, relations, user } from './db/schema';
 import type { MailMessage } from './mailer';
 import { defaultFieldInserts } from './services/issue-fields';
+import { getLocale, overwriteGetLocale, type Locale } from '#lib/paraglide/runtime.js';
 
 /**
  * 本番の D1 にある制約をテストでも再現する。違反するクエリはテストで失敗させる。
@@ -180,4 +181,18 @@ export async function seedProject(
 
 export function ctxOf(base: BaseContext, actor: Actor): AppContext {
 	return { ...base, actor };
+}
+
+/**
+ * fn の間だけ、サーバーの文言（m.*()）を locale で書く。アプリでは hooks.server.ts がリクエストの Cookie で決めるが、
+ * テストにはリクエストがないので日本語になる
+ */
+export async function inLocale<T>(locale: Locale, fn: () => Promise<T>): Promise<T> {
+	const original = getLocale;
+	overwriteGetLocale(() => locale);
+	try {
+		return await fn();
+	} finally {
+		overwriteGetLocale(original);
+	}
 }

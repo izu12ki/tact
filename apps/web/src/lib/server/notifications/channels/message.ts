@@ -1,4 +1,6 @@
-import { PRIORITY_LABEL, statusName, type Priority, type StatusDef } from '#lib/labels.ts';
+import { priorityLabel, statusName, type Priority, type StatusDef } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '#lib/paraglide/runtime.js';
 import type { IssueEvent } from '../events';
 import { excerpt } from '../format';
 import type { PlannedNotification } from '../recipients';
@@ -15,26 +17,26 @@ export interface DmSource {
 	statuses?: StatusDef[];
 }
 
-const VERB: Record<
-	Exclude<DirectMessage['type'], 'bulk_assigned' | 'bulk_mentioned' | 'bulk_updated'>,
-	string
-> = {
-	assigned: 'あなたを担当者に設定',
-	mentioned: 'あなたを メンション',
-	commented: 'コメント',
-	status_changed: 'ステータスを変更'
-};
-
-export function headline(m: DirectMessage): string {
-	switch (m.type) {
+/** 1 行目（「花子さんが コメント しました。」）。受け取る人の言語（dm.locale）で書く */
+export function headline(dm: DirectMessage): string {
+	const actor = dm.actor.name;
+	const opts = { locale: dm.locale };
+	const bulk = { actor, key: dm.issue.key, count: dm.count ?? 0 };
+	switch (dm.type) {
 		case 'bulk_assigned':
-			return `${m.actor.name}さんが ${m.issue.key} の ${m.count} 件の課題で あなたを担当者に設定しました。`;
+			return m.notify_dm_bulk_assigned(bulk, opts);
 		case 'bulk_mentioned':
-			return `${m.actor.name}さんが ${m.issue.key} の ${m.count} 件の課題で あなたをメンションしました。`;
+			return m.notify_dm_bulk_mentioned(bulk, opts);
 		case 'bulk_updated':
-			return `${m.actor.name}さんが ${m.issue.key} の課題 ${m.count} 件を更新しました。`;
-		default:
-			return `${m.actor.name}さんが ${VERB[m.type]} しました。`;
+			return m.notify_dm_bulk_updated(bulk, opts);
+		case 'assigned':
+			return m.notify_dm_assigned({ actor }, opts);
+		case 'mentioned':
+			return m.notify_dm_mentioned({ actor }, opts);
+		case 'commented':
+			return m.notify_dm_commented({ actor }, opts);
+		case 'status_changed':
+			return m.notify_dm_status_changed({ actor }, opts);
 	}
 }
 
@@ -46,9 +48,11 @@ export function bulkPath(projectKey: string, type: BulkType, userId: string): st
 
 export function bulkDirectMessage(
 	src: { baseUrl: string; project: { key: string; name: string }; actorName: string },
-	n: { userId: string; type: BulkType; count: number }
+	n: { userId: string; type: BulkType; count: number },
+	locale: Locale
 ): DirectMessage {
 	return {
+		locale,
 		type: n.type,
 		actor: { name: src.actorName },
 		issue: {
@@ -72,16 +76,24 @@ function texts(events: IssueEvent[]): Map<string | null, string> {
 	return map;
 }
 
-export function toDirectMessage(src: DmSource, n: PlannedNotification): DirectMessage {
+/** 受け取る人 1 人への 1 通。本文は受け取る人の言語（locale）で書く */
+export function toDirectMessage(
+	src: DmSource,
+	n: PlannedNotification,
+	locale: Locale
+): DirectMessage {
 	const base = `${src.baseUrl}/projects/${src.projectKey}/issues/${src.issue.number}`;
+	const status = (key: string) => statusName(src.statuses, key, locale);
 	let detail = '';
 	switch (n.type) {
 		case 'assigned':
-			detail = `優先度: ${PRIORITY_LABEL[src.issue.priority]}`;
+			detail = m.notify_dm_priority(
+				{ priority: priorityLabel(src.issue.priority, locale) },
+				{ locale }
+			);
 			break;
 		case 'status_changed':
-			if (n.fromStatus && n.toStatus)
-				detail = `${statusName(src.statuses, n.fromStatus)} → ${statusName(src.statuses, n.toStatus)}`;
+			if (n.fromStatus && n.toStatus) detail = `${status(n.fromStatus)} → ${status(n.toStatus)}`;
 			break;
 		case 'commented':
 		case 'mentioned':
@@ -90,10 +102,14 @@ export function toDirectMessage(src: DmSource, n: PlannedNotification): DirectMe
 	}
 	// 1 回の保存でステータスも変わったとき（status_changed 以外の通知に前後が付く）
 	if (n.type !== 'status_changed' && n.fromStatus && n.toStatus) {
-		const line = `ステータス: ${statusName(src.statuses, n.fromStatus)} → ${statusName(src.statuses, n.toStatus)}`;
+		const line = m.notify_dm_status(
+			{ from: status(n.fromStatus), to: status(n.toStatus) },
+			{ locale }
+		);
 		detail = detail ? `${detail}\n${line}` : line;
 	}
 	return {
+		locale,
 		type: n.type,
 		actor: { name: src.actorName },
 		issue: {

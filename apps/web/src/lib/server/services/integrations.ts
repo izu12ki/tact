@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { and, eq } from 'drizzle-orm';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
@@ -22,20 +23,14 @@ export async function getSlackStatus(
 export async function enableSlack(ctx: AppContext): Promise<void> {
 	authorize(ctx.actor, 'account:modify');
 	const cfg = channelConfig(ctx, 'slack');
-	if (!cfg) throw new AppError('validation', 'Slack 連携は未設定です（管理者に連絡してください）');
+	if (!cfg) throw new AppError('validation', m.error_slack_not_configured());
 	const email = ctx.actor.email;
 	const found = await providers.slack.lookup(cfg, email);
 	if (!found.ok) {
 		if (found.reason === 'not_found')
-			throw new AppError(
-				'validation',
-				`Slack に ${email} のアカウントが見つかりませんでした。Slack のプロフィールのメールアドレスを確認してください。`
-			);
+			throw new AppError('validation', m.error_slack_user_not_found({ email }));
 		console.error(`[slack] lookup failed ${ctx.actor.id}: ${found.error}`);
-		throw new AppError(
-			'validation',
-			'Slack 連携の設定に問題があります。管理者に連絡してください。'
-		);
+		throw new AppError('validation', m.error_slack_config());
 	}
 	await ctx.db
 		.insert(userIntegration)

@@ -4,11 +4,13 @@ import {
 	PRIORITY_LABEL,
 	DEFAULT_STATUSES,
 	STATUS_LABEL,
+	changeValueLabel,
 	formatDate,
 	formatDateTime,
 	milestoneLabel,
 	todayJst
 } from './labels';
+import { inLocale } from './server/test-utils';
 
 describe('labels', () => {
 	it('全ステータスに表示名がある', () => {
@@ -24,6 +26,22 @@ describe('labels', () => {
 			'v1.0（11/30 リリース）'
 		);
 		expect(milestoneLabel({ name: 'バックログ', releaseDate: null })).toBe('バックログ');
+	});
+});
+
+describe('changeValueLabel', () => {
+	it('日本語の画面では保存した値のまま', () => {
+		expect(changeValueLabel('priority', '高')).toBe('高');
+		expect(changeValueLabel('estimatedHours', '2.5 時間')).toBe('2.5 時間');
+	});
+	it('英語の画面では優先度・完了理由・時間を英語にし、人が付けた名前はそのまま', async () => {
+		await inLocale('en', async () => {
+			expect(changeValueLabel('priority', '高')).toBe('High');
+			expect(changeValueLabel('resolution', '対応済み')).toBe('Fixed');
+			expect(changeValueLabel('actualHours', '3 時間')).toBe('3 h');
+			expect(changeValueLabel('status', '未着手')).toBe('未着手');
+			expect(changeValueLabel('category', '高')).toBe('高');
+		});
 	});
 });
 
