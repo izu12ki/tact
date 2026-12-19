@@ -90,8 +90,8 @@ describe('notifications service', () => {
 		const { items } = await inLocale('en', () => listNotifications(as(guest)));
 		expect(items.map((n) => n.summary)).toEqual([
 			'mentioned you: @太郎 確認お願いします',
-			// ステータスの名前はプロジェクトに保存した名前（作ったときの既定の名前）のまま
-			'assigned you (status: 未着手 → 進行中)'
+			// 既定の名前のままのステータスは見ている人の言語で出す
+			'assigned you (status: To do → In progress)'
 		]);
 	});
 

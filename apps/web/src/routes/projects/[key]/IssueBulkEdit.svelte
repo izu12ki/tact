@@ -9,8 +9,10 @@
 		PRIORITIES,
 		RESOLUTIONS,
 		fieldLabel,
+		issueTypeLabel,
 		priorityLabel,
 		resolutionLabel,
+		statusLabel,
 		type StatusDef
 	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -226,13 +228,15 @@
 				<select id="bulk-type" class="select" bind:value={typeId} disabled={!editable}>
 					<option value={KEEP}>{m.bulk_keep()}</option>
 					<option value="">{m.bulk_none()}</option>
-					{#each issueTypes as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+					{#each issueTypes as t (t.id)}<option value={t.id}>
+							{issueTypeLabel(t.name)}
+						</option>{/each}
 				</select>
 
 				<label for="bulk-status">{fieldLabel('status')}</label>
 				<select id="bulk-status" class="select" bind:value={status} disabled={!editable}>
 					<option value={KEEP}>{m.bulk_keep()}</option>
-					{#each statuses as s (s.key)}<option value={s.key}>{s.name}</option>{/each}
+					{#each statuses as s (s.key)}<option value={s.key}>{statusLabel(s)}</option>{/each}
 				</select>
 
 				<label for="bulk-resolution">{fieldLabel('resolution')}</label>

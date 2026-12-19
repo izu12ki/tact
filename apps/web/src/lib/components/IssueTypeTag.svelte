@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { colorVar } from '#lib/labels.ts';
+	import { colorVar, issueTypeLabel } from '#lib/labels.ts';
 
 	let { name, color }: { name: string; color: string | null } = $props();
 </script>
 
-<span class="type-tag" style:--c={colorVar(color)}>{name}</span>
+<span class="type-tag" style:--c={colorVar(color)}>{issueTypeLabel(name)}</span>
 
 <style>
 	.type-tag {

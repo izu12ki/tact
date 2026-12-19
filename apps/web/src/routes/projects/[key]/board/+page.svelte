@@ -21,6 +21,7 @@
 		milestoneLabel,
 		PRIORITY_CLASS,
 		priorityLabel,
+		statusLabel,
 		type Status
 	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -237,7 +238,8 @@
 		style:--columns={board.statuses.length}
 		{@attach fitToViewport}
 	>
-		{#each board.statuses as { key: status, name, color } (status)}
+		{#each board.statuses as { key: status, name: stored, color } (status)}
+			{@const name = statusLabel({ key: status, name: stored })}
 			<section
 				class="column"
 				style:--c={colorVar(color)}

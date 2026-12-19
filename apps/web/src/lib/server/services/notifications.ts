@@ -13,7 +13,7 @@ import {
 import { cachedRead } from '../db/cached-read';
 import { inList } from '../db/limits';
 import { alias } from 'drizzle-orm/sqlite-core';
-import { statusName } from '#lib/labels.ts';
+import { statusLabel, statusName } from '#lib/labels.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { can } from '../authz';
 import type { AppContext } from '../context';
@@ -100,8 +100,11 @@ function summaryOf(r: {
 	count: number | null;
 }): string {
 	const body = r.commentBody ? excerpt(r.commentBody, 80) : '';
-	const from = r.fromStatus ? (r.fromStatusName ?? statusName([], r.fromStatus)) : null;
-	const to = r.toStatus ? (r.toStatusName ?? statusName([], r.toStatus)) : null;
+	// 既定の名前のままのステータスは見る人の言語で、削除されたものは既定の名前か「削除されたステータス」で出す
+	const statusOf = (key: string | null, name: string | null) =>
+		key === null ? null : name === null ? statusName([], key) : statusLabel({ key, name });
+	const from = statusOf(r.fromStatus, r.fromStatusName);
+	const to = statusOf(r.toStatus, r.toStatusName);
 	// 1 回の保存でステータスも変わったとき（status_changed 以外の通知に前後が付く）
 	const withStatus = (text: string) =>
 		from && to ? m.notify_summary_with_status({ text, from, to }) : text;
@@ -112,10 +115,7 @@ function summaryOf(r: {
 		case 'commented':
 			return withStatus(m.notify_summary_commented({ body }));
 		case 'status_changed':
-			return m.notify_summary_status_changed({
-				from: r.fromStatusName ?? statusName([], r.fromStatus!),
-				to: r.toStatusName ?? statusName([], r.toStatus!)
-			});
+			return m.notify_summary_status_changed({ from: from!, to: to! });
 		case 'mentioned':
 			return withStatus(
 				r.commentId

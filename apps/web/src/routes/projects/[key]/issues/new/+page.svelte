@@ -22,7 +22,14 @@
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
 	import { submitOnShortcut, submitShortcut } from '#lib/submit-shortcut.ts';
-	import { PRIORITIES, fieldLabel, milestoneLabel, priorityLabel } from '#lib/labels.ts';
+	import {
+		PRIORITIES,
+		fieldLabel,
+		issueTypeLabel,
+		milestoneLabel,
+		priorityLabel,
+		statusLabel
+	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
@@ -164,7 +171,7 @@
 				onchange={(e) => changeType(e.currentTarget.value)}
 			>
 				{#each data.issueTypes as t (t.id)}
-					<option value={t.id}>{t.name}</option>
+					<option value={t.id}>{issueTypeLabel(t.name)}</option>
 				{/each}
 			</select>
 		</div>
@@ -201,7 +208,7 @@
 						</label>
 						<select class="select" id="issue-status" name="status">
 							{#each data.statuses as s (s.key)}
-								<option value={s.key}>{s.name}</option>
+								<option value={s.key}>{statusLabel(s)}</option>
 							{/each}
 						</select>
 					</div>

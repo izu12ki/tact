@@ -25,7 +25,14 @@
 	import InviteLinkBox from '#lib/components/InviteLinkBox.svelte';
 	import ProjectIcon from '#lib/components/ProjectIcon.svelte';
 	import RolePill from '#lib/components/RolePill.svelte';
-	import { FIXED_STATUSES, colorFor, colorVar, roleLabel } from '#lib/labels.ts';
+	import {
+		FIXED_STATUSES,
+		colorFor,
+		colorVar,
+		issueTypeLabel,
+		roleLabel,
+		statusLabel
+	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { leaversOfTeam, memberSources } from '#lib/teams.ts';
 	import { toast } from '#lib/toast.svelte.ts';
@@ -458,12 +465,13 @@
 		{#if data.issueTypes.length > 0}
 			<ul class="list">
 				{#each data.issueTypes as t, i (t.id)}
+					{@const name = issueTypeLabel(t.name)}
 					<li class="option-row">
 						<span class="dot row-icon" style:--c={colorVar(t.color)}></span>
 						{#if writable}
 							<details class="edit">
 								<summary>
-									<span class="truncate">{t.name}</span>
+									<span class="truncate">{name}</span>
 									<Pencil size={14} class="shrink-0 text-muted-foreground" />
 									<span class="sr-only">{m.admin_edit_suffix()}</span>
 								</summary>
@@ -478,17 +486,17 @@
 										<input
 											class="input"
 											name="name"
-											aria-label={m.settings_name_label({ name: t.name })}
+											aria-label={m.settings_name_label({ name })}
 											required
 											maxlength={50}
-											value={t.name}
+											value={name}
 										/>
 										<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 									</div>
 									<ColorPicker
 										name="color"
 										value={t.color}
-										label={m.settings_color_label({ name: t.name })}
+										label={m.settings_color_label({ name })}
 									/>
 									<div class="field">
 										<label class="label" for={`issue-type-template-${t.id}`}>
@@ -506,19 +514,19 @@
 									</div>
 								</form>
 							</details>
-							{@render moveButtons('?/moveIssueType', t.id, i, data.issueTypes.length, t.name)}
+							{@render moveButtons('?/moveIssueType', t.id, i, data.issueTypes.length, name)}
 							<ConfirmAction
 								action="?/deleteIssueType"
 								fields={{ id: t.id }}
 								title={m.settings_delete_issue_type_title()}
-								description={m.settings_delete_issue_type_desc({ name: t.name })}
+								description={m.settings_delete_issue_type_desc({ name })}
 								confirmLabel={m.admin_delete_confirm()}
 								triggerClass="btn btn-ghost btn-xs"
 							>
 								{#snippet trigger()}{m.admin_delete()}{/snippet}
 							</ConfirmAction>
 						{:else}
-							<span class="min-w-0 flex-1 truncate">{t.name}</span>
+							<span class="min-w-0 flex-1 truncate">{name}</span>
 						{/if}
 					</li>
 				{/each}
@@ -552,12 +560,13 @@
 		</div>
 		<ul class="list">
 			{#each data.statuses as st, i (st.key)}
+				{@const name = statusLabel(st)}
 				<li class="option-row">
 					<span class="dot row-icon" style:--c={colorVar(st.color)}></span>
 					{#if writable}
 						<details class="edit">
 							<summary>
-								<span class="truncate">{st.name}</span>
+								<span class="truncate">{name}</span>
 								<Pencil size={14} class="shrink-0 text-muted-foreground" />
 								<span class="sr-only">{m.admin_edit_suffix()}</span>
 							</summary>
@@ -572,21 +581,21 @@
 									<input
 										class="input"
 										name="name"
-										aria-label={m.settings_name_label({ name: st.name })}
+										aria-label={m.settings_name_label({ name })}
 										required
 										maxlength={50}
-										value={st.name}
+										value={name}
 									/>
 									<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 								</div>
 								<ColorPicker
 									name="color"
 									value={st.color}
-									label={m.settings_color_label({ name: st.name })}
+									label={m.settings_color_label({ name })}
 								/>
 							</form>
 						</details>
-						{@render moveButtons('?/moveStatus', st.key, i, data.statuses.length, st.name)}
+						{@render moveButtons('?/moveStatus', st.key, i, data.statuses.length, name)}
 						{#if FIXED_STATUSES.includes(st.key)}
 							<span class="row-meta w-[52px] text-center text-xs text-muted-foreground">
 								{m.settings_default()}
@@ -596,7 +605,7 @@
 								action="?/deleteStatus"
 								fields={{ id: st.key }}
 								title={m.settings_delete_status_title()}
-								description={m.settings_delete_status_desc({ name: st.name })}
+								description={m.settings_delete_status_desc({ name })}
 								confirmLabel={m.admin_delete_confirm()}
 								triggerClass="btn btn-ghost btn-xs"
 							>
@@ -604,7 +613,7 @@
 							</ConfirmAction>
 						{/if}
 					{:else}
-						<span class="min-w-0 flex-1 truncate">{st.name}</span>
+						<span class="min-w-0 flex-1 truncate">{name}</span>
 					{/if}
 				</li>
 			{/each}

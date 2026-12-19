@@ -16,6 +16,7 @@
 		fieldLabel,
 		milestoneLabel,
 		resolutionLabel,
+		statusLabel,
 		type StatusDef
 	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -69,7 +70,7 @@
 			disabled={!perms.changeStatus}
 		>
 			{#each statuses as s (s.key)}
-				<option value={s.key}>{s.name}</option>
+				<option value={s.key}>{statusLabel(s)}</option>
 			{/each}
 		</select>
 	</div>
