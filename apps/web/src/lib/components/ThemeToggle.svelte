@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { Moon, Sun } from '@lucide/svelte';
 	import { theme } from '#lib/theme.svelte.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let { class: className = 'icon-btn icon-btn-bordered' }: { class?: string } = $props();
 
@@ -11,8 +12,8 @@
 <button
 	type="button"
 	class={className}
-	aria-label="テーマを切り替え"
-	title="テーマを切り替え"
+	aria-label={m.shell_toggle_theme()}
+	title={m.shell_toggle_theme()}
 	onclick={() => theme.toggle()}
 >
 	{#if theme.current === 'dark'}<Moon />{:else}<Sun />{/if}

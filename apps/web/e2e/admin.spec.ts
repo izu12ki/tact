@@ -1553,3 +1553,32 @@ test('不明なユーザーにした登録者・担当者・コメントの投�
 	await expect(page.getByText('（Backlog: 高橋 一郎）')).toHaveCount(0);
 	await expect(page.locator('#issue-assignee-page-value')).toHaveText('管理者');
 });
+
+test('アカウントの「言語」で英語にすると、サイドバーとパンくずが英語になり、別の画面や開き直しでも続く', async ({
+	page
+}) => {
+	await login(page, ADMIN);
+	await page.goto('/account');
+	// 選択肢の input は見えない（ラベルを押す）
+	await page.getByRole('radiogroup', { name: '言語' }).getByText('English').click();
+
+	// 画面を読み込み直して英語になる
+	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+	const nav = page.getByRole('navigation', { name: 'Main menu' });
+	const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+	await expect(crumbs).toContainText('Account');
+	await expect(page.getByRole('radio', { name: 'English' })).toBeChecked();
+
+	await nav.getByRole('link', { name: 'Notifications' }).click();
+	await expect(crumbs).toContainText('Notifications');
+	await page.goto('/issues');
+	await expect(crumbs).toContainText('My issues');
+
+	// 日本語に戻す
+	await page.goto('/account');
+	await page.getByRole('radiogroup', { name: 'Language' }).getByText('日本語').click();
+	await expect(
+		page.getByRole('navigation', { name: 'パンくずリスト' }).getByText('アカウント')
+	).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+});

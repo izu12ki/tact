@@ -20,6 +20,7 @@
 	import { isUnreadStale } from '#lib/unread-refresh.ts';
 	import { logout } from '#lib/logout.ts';
 	import { toast } from '#lib/toast.svelte.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import ProjectIcon from './ProjectIcon.svelte';
 	import TactLogo from './TactLogo.svelte';
 	import UserAvatar from './UserAvatar.svelte';
@@ -57,7 +58,7 @@
 		try {
 			await logout();
 		} catch {
-			toast.error('ログアウトできませんでした');
+			toast.error(m.nav_logout_failed());
 		}
 	}
 
@@ -126,26 +127,26 @@
 			<span class="brand-icon"><TactLogo size={32} /></span>
 			<span class="stack">
 				<span style="font-weight: 600">Tact</span>
-				<span class="sub">ワークスペース</span>
+				<span class="sub">{m.nav_workspace()}</span>
 			</span>
 		</a>
 	</div>
 
-	<nav aria-label="メインメニュー" class="nav">
+	<nav aria-label={m.nav_main_menu()} class="nav">
 		<div class="group">
 			<a href="/" class="item" aria-current={path === '/' ? 'page' : undefined}>
-				<LayoutGrid size={16} class="muted-icon" />すべてのプロジェクト
+				<LayoutGrid size={16} class="muted-icon" />{m.nav_all_projects()}
 			</a>
 			<a href="/issues" class="item row" aria-current={path === '/issues' ? 'page' : undefined}>
-				<ListTodo size={16} class="muted-icon" />自分の課題
+				<ListTodo size={16} class="muted-icon" />{m.nav_my_issues()}
 			</a>
 			<a href="/watching" class="item row" aria-current={path === '/watching' ? 'page' : undefined}>
-				<Eye size={16} class="muted-icon" />ウォッチ中
+				<Eye size={16} class="muted-icon" />{m.nav_watching()}
 				{#if watchUnreadCount > 0}
 					<span
 						class="badge"
 						data-testid="watch-unread-badge"
-						aria-label={`ウォッチ中の未読 ${watchUnreadLabel} 件`}
+						aria-label={m.nav_watching_unread({ count: watchUnreadLabel })}
 					>
 						{watchUnreadLabel}
 					</span>
@@ -156,19 +157,23 @@
 				class="item row"
 				aria-current={path === '/notifications' ? 'page' : undefined}
 			>
-				<Bell size={16} class="muted-icon" />通知
+				<Bell size={16} class="muted-icon" />{m.nav_notifications()}
 				{#if unreadCount > 0}
-					<span class="badge" data-testid="unread-badge" aria-label={`未読 ${unreadLabel} 件`}>
+					<span
+						class="badge"
+						data-testid="unread-badge"
+						aria-label={m.nav_unread({ count: unreadLabel })}
+					>
 						{unreadLabel}
 					</span>
 				{/if}
 			</a>
 			<a href="/emoji" class="item row" aria-current={path === '/emoji' ? 'page' : undefined}>
-				<Smile size={16} class="muted-icon" />カスタム絵文字
+				<Smile size={16} class="muted-icon" />{m.nav_custom_emoji()}
 			</a>
 		</div>
 		<div class="group">
-			<div class="group-label">参加プロジェクト</div>
+			<div class="group-label">{m.nav_joined_projects()}</div>
 			{#each active as p (p.key)}
 				<a
 					href={`/projects/${p.key}`}
@@ -185,27 +190,27 @@
 		</div>
 		{#if user.role === 'admin'}
 			<div class="group">
-				<div class="group-label">管理</div>
+				<div class="group-label">{m.nav_admin()}</div>
 				<a
 					href="/admin/users"
 					class="item row"
 					aria-current={path.startsWith('/admin/users') ? 'page' : undefined}
 				>
-					<Users size={16} class="muted-icon" />ユーザー
+					<Users size={16} class="muted-icon" />{m.nav_users()}
 				</a>
 				<a
 					href="/admin/teams"
 					class="item row"
 					aria-current={path.startsWith('/admin/teams') ? 'page' : undefined}
 				>
-					<UsersRound size={16} class="muted-icon" />チーム
+					<UsersRound size={16} class="muted-icon" />{m.nav_teams()}
 				</a>
 				<a
 					href="/admin/settings"
 					class="item row"
 					aria-current={path.startsWith('/admin/settings') ? 'page' : undefined}
 				>
-					<Settings size={16} class="muted-icon" />設定
+					<Settings size={16} class="muted-icon" />{m.nav_settings()}
 				</a>
 			</div>
 		{/if}
@@ -220,10 +225,10 @@
 				</div>
 				<div class="sep"></div>
 				<a href="/account" class="item row">
-					<CircleUser size={16} class="muted-icon" />アカウント
+					<CircleUser size={16} class="muted-icon" />{m.nav_account()}
 				</a>
 				<button type="button" class="item row" onclick={signOut}>
-					<LogOut size={16} class="muted-icon" />ログアウト
+					<LogOut size={16} class="muted-icon" />{m.nav_logout()}
 				</button>
 			</div>
 		{/if}

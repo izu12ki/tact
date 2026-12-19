@@ -40,3 +40,7 @@ e2e.db*
 /.perf-kit
 /perf-kit.vite.config.ts
 /dist-attrib
+
+# messages/ から生成する（Paraglide。vite のプラグインと pnpm i18n:compile）
+/src/lib/paraglide
+/project.inlang/cache
