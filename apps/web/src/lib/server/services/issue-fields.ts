@@ -17,8 +17,13 @@ import {
 	FIXED_STATUSES,
 	INITIAL_STATUS,
 	STATUS_LABEL,
+	issueTypeAliases,
+	statusAliases,
+	storedIssueTypeName,
+	storedStatusName,
 	type StatusDef
 } from '#lib/labels.ts';
+import { inList } from '../db/limits';
 import { category, issue, issueStatus, issueType, milestone } from '../db/schema';
 import { AppError } from '../errors';
 import { DateOrEmptySchema as DateOrEmpty, emptyToNull, parse } from '../validation';
@@ -309,17 +314,22 @@ export async function assertStatusOf(db: DB, projectId: string, key: string): Pr
 
 const StatusInput = v.object({ name: NameSchema('status'), color: ColorSchema });
 
-async function assertUniqueStatusName(db: DB, projectId: string, name: string, except?: string) {
-	const [dup] = await db
-		.select({ key: issueStatus.key })
+/**
+ * 同じ名前に見えるステータスを作らない。既定の名前のままのステータスは見る人の言語で出るので、どの言語の名前とも比べる
+ * （「未着手」があるのに「Todo」を足すと、英語の画面で同じ名前が 2 つ並ぶ）。ステータスは 1 プロジェクト 16 個までなので全部読む
+ */
+async function assertUniqueStatusName(
+	db: DB,
+	projectId: string,
+	status: { key: string; name: string },
+	except?: string
+) {
+	const names = new Set(statusAliases(status));
+	const rows = await db
+		.select({ key: issueStatus.key, name: issueStatus.name })
 		.from(issueStatus)
-		.where(
-			and(
-				eq(issueStatus.projectId, projectId),
-				eq(issueStatus.name, name),
-				except ? ne(issueStatus.key, except) : undefined
-			)
-		);
+		.where(eq(issueStatus.projectId, projectId));
+	const dup = rows.some((r) => r.key !== except && statusAliases(r).some((n) => names.has(n)));
 	if (dup) throw duplicate('name', 'status');
 }
 
@@ -329,7 +339,8 @@ export async function createStatus(ctx: AppContext, key: string, input: unknown)
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	const data = parse(StatusInput, input);
-	await assertUniqueStatusName(ctx.db, p.id, data.name);
+	// 追加したステータスのキーは既定のものにならないので、名前は入れたまま
+	await assertUniqueStatusName(ctx.db, p.id, { key: '', name: data.name });
 	const statuses = await ctx.db
 		.select({ key: issueStatus.key, position: issueStatus.position })
 		.from(issueStatus)
@@ -364,8 +375,9 @@ export async function updateStatus(
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	await assertStatusOf(ctx.db, p.id, statusKey);
-	const data = parse(StatusInput, input);
-	await assertUniqueStatusName(ctx.db, p.id, data.name, statusKey);
+	const parsed = parse(StatusInput, input);
+	const data = { ...parsed, name: storedStatusName(statusKey, parsed.name) };
+	await assertUniqueStatusName(ctx.db, p.id, { key: statusKey, name: data.name }, statusKey);
 	await ctx.db
 		.update(issueStatus)
 		.set(data)
@@ -468,6 +480,7 @@ const IssueTypeInput = v.object({
 	)
 });
 
+/** 同じ名前に見える種別を作らない（既定の種別の名前は、どの言語の名前とも比べる。name は storedIssueTypeName を通したもの） */
 async function assertUniqueTypeName(db: DB, projectId: string, name: string, except?: string) {
 	const [dup] = await db
 		.select({ id: issueType.id })
@@ -475,7 +488,7 @@ async function assertUniqueTypeName(db: DB, projectId: string, name: string, exc
 		.where(
 			and(
 				eq(issueType.projectId, projectId),
-				eq(issueType.name, name),
+				inList(issueType.name, issueTypeAliases(name)),
 				except ? ne(issueType.id, except) : undefined
 			)
 		);
@@ -486,7 +499,8 @@ export async function createIssueType(ctx: AppContext, key: string, input: unkno
 	authorize(ctx.actor, 'project:manage');
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
-	const data = parse(IssueTypeInput, input);
+	const parsed = parse(IssueTypeInput, input);
+	const data = { ...parsed, name: storedIssueTypeName(parsed.name) };
 	await assertUniqueTypeName(ctx.db, p.id, data.name);
 	const [last] = await ctx.db
 		.select({ max: max(issueType.position) })
@@ -507,7 +521,8 @@ export async function updateIssueType(
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	await assertIssueTypeOf(ctx.db, p.id, id);
-	const data = parse(IssueTypeInput, input);
+	const parsed = parse(IssueTypeInput, input);
+	const data = { ...parsed, name: storedIssueTypeName(parsed.name) };
 	await assertUniqueTypeName(ctx.db, p.id, data.name, id);
 	await ctx.db.update(issueType).set(data).where(eq(issueType.id, id));
 }

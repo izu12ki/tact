@@ -29,8 +29,8 @@
 - 文言はモジュールの最上位で呼ばず、描くときに呼びます（サーバーではリクエストごとに言語が変わるため）。定数の表は `() => string` の関数を持たせます（`labels.ts` の `STATUS_MESSAGE` など）。
 - サーバーのエラー（`AppError`・`fail`・`error`）も、投げるときに `m.<キー>()` で書きます。valibot の文言は関数で渡します（`v.email(() => m.error_email_format())`）。どのまとまりにも入らないものは `common.json` の `error_*` に置きます。
 - 文の途中にリンクや `<strong>` があるときは、要素の前後で文言を分けるか、要素の中身を差し込みにします。`{@html}` は使いません。
-- ステータス・優先度・完了理由・ロール・色・課題の項目の名前は `labels.ts` の `statusName`・`priorityLabel`・`resolutionLabel`・`roleLabel`・`colorLabel`・`fieldLabel` を使います。大文字の `*_LABEL` は日本語のデータの名前（Backlog の CSV の値・取り込みの照合・保存する既定の名前）で、画面には使いません。
-- 訳さないもの: コメント、Backlog の CSV の列名と値（`backlog-*.ts`）、日本の祝日の名前、ユーザーが入れた名前（プロジェクト・ステータス・種別など）、D1 に保存する文字（変更履歴の値など）、外部 API（`/api/v1`）の応答と Webhook の本文、ログ。
+- ステータス・種別・優先度・完了理由・ロール・色・課題の項目の名前は `labels.ts` の `statusName`・`statusLabel`・`issueTypeLabel`・`priorityLabel`・`resolutionLabel`・`roleLabel`・`colorLabel`・`fieldLabel` を使います。大文字の `*_LABEL` は日本語のデータの名前（Backlog の CSV の値・取り込みの照合・保存する既定の名前）で、画面には使いません。
+- 訳さないもの: コメント、Backlog の CSV の列名と値（`backlog-*.ts`）、日本の祝日の名前、ユーザーが入れた名前（プロジェクト・名前を変えたステータスや種別など）、D1 に保存する文字（変更履歴の値など）、外部 API（`/api/v1`）の応答と Webhook の本文、ログ。
 
 ### 数で形を変える
 
@@ -60,8 +60,9 @@
 
 - サーバーの `m.<キー>()` は、リクエストの Cookie の言語で書きます（`hooks.server.ts` が `locals.locale` に入れる）。外部 API（`/api/v1`）は Cookie があっても日本語です。
 - アカウント設定で言語を変えると、`user.locale` にも保存します。通知のメール・Slack の DM は受け取る人の `user.locale`（未設定は日本語）で書くので、`m.<キー>(inputs, { locale })` と言語を渡します。ログインしたときは `user.locale` を Cookie に戻します。
+- 既定のステータス・種別（プロジェクトを作ると入る「未着手」「タスク」など）は日本語の名前で保存し、名前を変えていなければ見る人の言語で出します（`statusLabel`・`issueTypeLabel`）。CSV・外部 API・Webhook・Backlog からの取り込みの照合は保存した名前のままです。設定で英語の既定の名前（`Todo` など）を入れて保存すると、日本語の既定の名前で保存します。
 - 招待とパスワード再設定のメールは、受け取る人の言語がわからないので日英を併記します（`mailer/templates.ts`）。
-- 変更履歴の値は変更時点の日本語の名前で保存しています。優先度・完了理由・時間だけ、表示するときに言語に合わせます（`labels.ts` の `changeValueLabel`）。
+- 変更履歴の値は変更時点の日本語の名前で保存しています。優先度・完了理由・時間と既定の名前のステータス・種別だけ、表示するときに言語に合わせます（`labels.ts` の `changeValueLabel`）。
 
 ## 用語
 

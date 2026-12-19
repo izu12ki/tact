@@ -10,6 +10,7 @@
 		type CustomFieldType
 	} from '#lib/custom-fields.ts';
 	import { enhance } from '#lib/forms.ts';
+	import { issueTypeLabel } from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import CustomFieldItemsEditor from './CustomFieldItemsEditor.svelte';
 
@@ -61,7 +62,7 @@
 	const typeNames = (ids: string[]) =>
 		issueTypes
 			.filter((t) => ids.includes(t.id))
-			.map((t) => t.name)
+			.map((t) => issueTypeLabel(t.name))
 			.join(m.admin_dot_sep());
 	/** 種別を絞っているのに、選んでいた種別がすべて削除されている（どの課題にも出ない） */
 	const noLiveType = (f: CustomFieldDef) =>
@@ -81,7 +82,7 @@
 					id={`${idPrefix}-${t.id}`}
 					defaultChecked={selected.includes(t.id)}
 				/>
-				{t.name}
+				{issueTypeLabel(t.name)}
 			</label>
 		{/each}
 		<p class="hint w-full">{m.settings_cf_issue_types_hint()}</p>

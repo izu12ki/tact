@@ -6,6 +6,9 @@ import {
 	STATUS_LABEL,
 	changeValueLabel,
 	formatDate,
+	issueTypeLabel,
+	statusLabel,
+	statusName,
 	formatDateTime,
 	milestoneLabel,
 	todayJst
@@ -39,9 +42,42 @@ describe('changeValueLabel', () => {
 			expect(changeValueLabel('priority', '高')).toBe('High');
 			expect(changeValueLabel('resolution', '対応済み')).toBe('Fixed');
 			expect(changeValueLabel('actualHours', '3 時間')).toBe('3 h');
-			expect(changeValueLabel('status', '未着手')).toBe('未着手');
+			expect(changeValueLabel('status', '未着手')).toBe('Todo');
+			expect(changeValueLabel('status', '保留')).toBe('保留');
+			expect(changeValueLabel('type', 'バグ')).toBe('Bug');
+			expect(changeValueLabel('type', '調査')).toBe('調査');
 			expect(changeValueLabel('category', '高')).toBe('高');
 		});
+	});
+});
+
+describe('既定のステータス・種別の名前', () => {
+	const statuses = [
+		{ key: 'todo', name: '未着手', color: 'gray' as const },
+		{ key: 'done', name: '終了', color: 'green' as const },
+		{ key: 'x1', name: '完了', color: 'teal' as const }
+	];
+	it('日本語の画面では保存した名前のまま', () => {
+		expect(statusLabel({ key: 'todo', name: '未着手' })).toBe('未着手');
+		expect(issueTypeLabel('バグ')).toBe('バグ');
+	});
+	it('英語の画面では、既定の名前のままのものだけ英語にする', async () => {
+		await inLocale('en', async () => {
+			expect(statusName(statuses, 'todo')).toBe('Todo');
+			// 名前を変えたもの・既定のキーでないものは保存したまま
+			expect(statusName(statuses, 'done')).toBe('終了');
+			expect(statusName(statuses, 'x1')).toBe('完了');
+			// 定義にない（削除された）既定のキーは既定の名前
+			expect(statusName(statuses, 'in_review')).toBe('In review');
+			expect(issueTypeLabel('タスク')).toBe('Task');
+			expect(issueTypeLabel('要望')).toBe('Request');
+			expect(issueTypeLabel('Bug')).toBe('Bug');
+			expect(issueTypeLabel('constructor')).toBe('constructor');
+		});
+	});
+	it('locale を渡すとその言語で出す（通知のメールなど）', () => {
+		expect(statusName(statuses, 'todo', 'en')).toBe('Todo');
+		expect(issueTypeLabel('その他', 'en')).toBe('Other');
 	});
 });
 

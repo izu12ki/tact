@@ -8,8 +8,10 @@
 	import {
 		PRIORITIES,
 		fieldLabel,
+		issueTypeLabel,
 		milestoneLabel,
 		priorityLabel,
+		statusLabel,
 		type StatusDef
 	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -51,7 +53,7 @@
 
 	const statusOptions = $derived<[string, string][]>([
 		['all', m.list_all()],
-		...statuses.map((s): [string, string] => [s.key, s.name]),
+		...statuses.map((s): [string, string] => [s.key, statusLabel(s)]),
 		['open', m.filter_not_done()]
 	]);
 	const statusChecked = (value: string) =>
@@ -77,7 +79,7 @@
 	const noneOption = (label: string) => ({ value: 'none', label });
 	const typeOptions = $derived([
 		noneOption(m.list_not_set()),
-		...issueTypes.map((t) => ({ value: t.id, label: t.name }))
+		...issueTypes.map((t) => ({ value: t.id, label: issueTypeLabel(t.name) }))
 	]);
 	const categoryOptions = $derived([
 		noneOption(m.list_not_set()),

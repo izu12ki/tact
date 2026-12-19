@@ -1631,6 +1631,27 @@ test('英語にすると、課題の一覧・起票・詳細・ボード・タ�
 	await page.goto('/projects/ENGL/settings');
 	await visible(en.settings_general_title);
 	await visible(en.settings_members_title);
+
+	// 既定のステータス・種別は、名前を変えていなければ見る人の言語で出る（設定に注記がある）
+	await visible(en.issue_type_bug);
+	const enStatuses = ['todo', 'in_progress', 'in_review', 'done'].map((k) => en[`status_${k}`]);
+	await visible(
+		en.settings_statuses_default_note
+			.replace('{en}', enStatuses.join(' / '))
+			.replace('{ja}', '未着手・進行中・レビュー・完了')
+	);
+	await page.goto('/projects/ENGL/board');
+	await expect(page.getByTestId('column-todo')).toHaveAttribute('aria-label', en.status_todo);
+	// 英語の名前のまま保存しても、既定の名前のまま（日本語の画面では日本語で出る。下で確かめる）
+	await page.goto('/projects/ENGL/settings');
+	const todo = page.locator('details.edit', {
+		has: page.locator('summary', { hasText: en.status_todo })
+	});
+	await todo.locator('summary').click();
+	const todoName = todo.getByLabel(en.settings_name_label.replace('{name}', en.status_todo));
+	await expect(todoName).toHaveValue(en.status_todo);
+	await todo.getByRole('button', { name: en.admin_save, exact: true }).click();
+	await expect(todo).not.toHaveAttribute('open');
 	await page.goto('/admin/users');
 	await visible(en.admin_invite);
 	await visible(en.admin_actions);
@@ -1639,6 +1660,8 @@ test('英語にすると、課題の一覧・起票・詳細・ボード・タ�
 	await page.goto('/account');
 	await page.getByRole('radiogroup', { name: 'Language' }).getByText('日本語').click();
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+	await page.goto('/projects/ENGL/board');
+	await expect(page.getByTestId('column-todo')).toHaveAttribute('aria-label', '未着手');
 	await page.context().clearCookies();
 	await login(page, 'english-admin@example.com');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');

@@ -2,7 +2,13 @@
 	import { ChevronLeft, ChevronRight, ExternalLink, SearchX } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { fieldLabel, milestoneLabel, todayJst } from '#lib/labels.ts';
+	import {
+		fieldLabel,
+		issueTypeLabel,
+		milestoneLabel,
+		statusLabel,
+		todayJst
+	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import {
@@ -134,7 +140,7 @@
 						<option value="">{m.list_all()}</option>
 						<option value="none">{m.list_not_set()}</option>
 						{#each data.issueTypes as t (t.id)}
-							<option value={t.id}>{t.name}</option>
+							<option value={t.id}>{issueTypeLabel(t.name)}</option>
 						{/each}
 					</select>
 				</div>
@@ -150,7 +156,7 @@
 					<option value="">{m.list_all()}</option>
 					<option value="open">{m.filter_not_done()}</option>
 					{#each data.statuses as s (s.key)}
-						<option value={s.key}>{s.name}</option>
+						<option value={s.key}>{statusLabel(s)}</option>
 					{/each}
 				</select>
 			</div>

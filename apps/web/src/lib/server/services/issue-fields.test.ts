@@ -306,6 +306,35 @@ describe('issue-fields', () => {
 			expect(done).toEqual({ key: 'done', name: '終了', color: 'teal' });
 		});
 
+		it('既定のステータスに英語の既定の名前を入れると、既定の日本語の名前のまま保存する（色だけ変えたことになる）', async () => {
+			await updateStatus(as(admin), 'ACME', 'todo', { name: 'Todo', color: 'pink' });
+			await updateStatus(as(admin), 'ACME', 'in_progress', { name: 'Doing', color: 'blue' });
+			const statuses = await listStatuses(as(member), 'ACME');
+			expect(statuses.find((s) => s.key === 'todo')).toEqual({
+				key: 'todo',
+				name: '未着手',
+				color: 'pink'
+			});
+			// 名前を変えたものは入れたまま。ほかのステータスの既定の名前は、そのステータスの名前として扱わない
+			expect(statuses.find((s) => s.key === 'in_progress')?.name).toBe('Doing');
+			await expect(
+				updateStatus(as(admin), 'ACME', 'in_progress', { name: 'Done', color: 'blue' })
+			).rejects.toMatchObject({ code: 'conflict' });
+		});
+
+		it('どの言語でも同じ名前に見えるステータスは作れない', async () => {
+			// 「未着手」は英語の画面で「Todo」と出る
+			await expect(
+				createStatus(as(admin), 'ACME', { name: 'Todo', color: 'pink' })
+			).rejects.toMatchObject({ code: 'conflict' });
+			// 名前を変えた後は、既定の名前を別のステータスに使える
+			await updateStatus(as(admin), 'ACME', 'todo', { name: 'Backlog', color: 'gray' });
+			await createStatus(as(admin), 'ACME', { name: 'Todo', color: 'pink' });
+			await expect(
+				updateStatus(as(admin), 'ACME', 'todo', { name: '未着手', color: 'gray' })
+			).rejects.toMatchObject({ code: 'conflict' });
+		});
+
 		it('並び順を入れ替えられる', async () => {
 			await moveStatus(as(admin), 'ACME', 'done', -1);
 			await moveStatus(as(admin), 'ACME', 'todo', -1); // 先頭はそのまま
@@ -358,6 +387,27 @@ describe('issue-fields', () => {
 			await updateIssueType(as(admin), 'ACME', task.id, { name: '作業', color: 'blue' });
 			const [updated] = await listIssueTypes(as(admin), 'ACME');
 			expect(updated).toMatchObject({ name: '作業', template: '## 背景\n\n## やること' });
+		});
+
+		it('英語の既定の種別の名前は、既定の日本語の名前で保存する。どの言語でも同じ名前に見える種別は作れない', async () => {
+			const [task] = await listIssueTypes(as(admin), 'ACME');
+			await updateIssueType(as(admin), 'ACME', task.id, { name: 'Task', color: 'amber' });
+			expect((await listIssueTypes(as(admin), 'ACME'))[0]).toMatchObject({
+				name: 'タスク',
+				color: 'amber'
+			});
+			await expect(
+				createIssueType(as(admin), 'ACME', { name: 'Bug', color: 'pink' })
+			).rejects.toMatchObject({ code: 'conflict' });
+			await expect(
+				updateIssueType(as(admin), 'ACME', task.id, { name: 'Other', color: 'blue' })
+			).rejects.toMatchObject({ code: 'conflict' });
+
+			// 消した既定の種別を英語の名前で足し直すと、既定の種別に戻る
+			const bug = (await listIssueTypes(as(admin), 'ACME')).find((t) => t.name === 'バグ')!;
+			await deleteIssueType(as(admin), 'ACME', bug.id);
+			await createIssueType(as(admin), 'ACME', { name: 'Bug', color: 'pink' });
+			expect((await listIssueTypes(as(admin), 'ACME')).map((t) => t.name)).toContain('バグ');
 		});
 
 		it('他のプロジェクトの種別は設定できない', async () => {

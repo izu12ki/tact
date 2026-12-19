@@ -143,7 +143,7 @@ describe('受け取る人の言語', () => {
 			'en'
 		);
 		expect(headline(dm)).toBe('花子 assigned you.');
-		expect(dm.detail).toBe('Priority: High\nStatus: To do → Done');
+		expect(dm.detail).toBe('Priority: High\nStatus: Todo → Done');
 	});
 
 	it('まとめ通知の 1 行目も英語（件数で単数と複数）', () => {

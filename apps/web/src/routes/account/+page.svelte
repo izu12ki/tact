@@ -243,7 +243,6 @@
 		<div class="card-head">
 			<h2 class="card-title" id="locale-title">{m.account_language_title()}</h2>
 			<p class="card-desc">{m.account_language_desc()}</p>
-			<p class="card-desc">{m.account_language_partial()}</p>
 		</div>
 		<div class="sizes" role="radiogroup" aria-labelledby="locale-title">
 			{#each locales as l (l)}

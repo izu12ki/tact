@@ -1,8 +1,8 @@
 import { m } from '#lib/paraglide/messages.js';
-import type { Locale } from '#lib/paraglide/runtime.js';
+import { locales, type Locale } from '#lib/paraglide/runtime.js';
 
 /*
- * 画面に出す名前は、表示言語に合わせる関数（statusLabel・priorityLabel など。messages/<言語>/common.json）を使う。
+ * 画面に出す名前は、表示言語に合わせる関数（statusLabel・issueTypeLabel・priorityLabel など。messages/<言語>/common.json）を使う。
  * 大文字の *_LABEL は日本語のデータの名前（Backlog の CSV の値・取り込みの照合・保存する既定の名前）で、言語では変えない
  */
 
@@ -40,6 +40,58 @@ export const DEFAULT_ISSUE_TYPES: { name: string; color: ColorName }[] = [
 	{ name: '要望', color: 'teal' },
 	{ name: 'その他', color: 'gray' }
 ];
+const ISSUE_TYPE_MESSAGE: Record<string, typeof m.issue_type_task> = {
+	タスク: m.issue_type_task,
+	バグ: m.issue_type_bug,
+	要望: m.issue_type_request,
+	その他: m.issue_type_other
+};
+
+/*
+ * 既定のステータス・種別の名前は、保存した日本語の名前（STATUS_LABEL・DEFAULT_ISSUE_TYPES）のままなら見る人の言語で出す。
+ * 名前を変えたものは保存したまま出す。CSV・API・Webhook・取り込みの照合は保存した名前を使う
+ */
+
+/** ステータスの画面に出す名前。locale を省くと表示言語（通知のメールなどは受け取る人の言語を渡す） */
+export function statusLabel(s: { key: string; name: string }, locale?: Locale): string {
+	return STATUS_LABEL[s.key] === s.name ? STATUS_MESSAGE[s.key]({}, { locale }) : s.name;
+}
+
+/** 課題種別の画面に出す名前。locale を省くと表示言語 */
+export function issueTypeLabel(name: string, locale?: Locale): string {
+	return Object.hasOwn(ISSUE_TYPE_MESSAGE, name) ? ISSUE_TYPE_MESSAGE[name]({}, { locale }) : name;
+}
+
+/**
+ * 設定で保存するステータスの名前。既定のステータスに、どれかの言語の既定の名前（英語の画面の「Todo」など）を入れたら、
+ * 既定の日本語の名前で保存する（色だけ変えても名前を変えたことにならず、ほかの言語の人には引き続きその言語で出る）
+ */
+export function storedStatusName(key: string, name: string): string {
+	if (!Object.hasOwn(STATUS_MESSAGE, key)) return name;
+	return locales.some((l) => STATUS_MESSAGE[key]({}, { locale: l }) === name)
+		? STATUS_LABEL[key]
+		: name;
+}
+
+/** 設定で保存する課題種別の名前。どれかの言語の既定の種別の名前（「Bug」など）は、既定の日本語の名前で保存する */
+export function storedIssueTypeName(name: string): string {
+	for (const [ja, message] of Object.entries(ISSUE_TYPE_MESSAGE)) {
+		if (locales.some((l) => message({}, { locale: l }) === name)) return ja;
+	}
+	return name;
+}
+
+/** ステータスがどれかの言語で出る名前（同じ名前に見えるステータスを作らないための照合） */
+export function statusAliases(s: { key: string; name: string }): string[] {
+	return STATUS_LABEL[s.key] === s.name
+		? [...new Set(locales.map((l) => statusLabel(s, l)))]
+		: [s.name];
+}
+
+/** 課題種別がどれかの言語で出る名前 */
+export function issueTypeAliases(name: string): string[] {
+	return [...new Set(locales.map((l) => issueTypeLabel(name, l)))];
+}
 
 export const RESOLUTIONS = [
 	'fixed',
@@ -130,19 +182,17 @@ export const DEFAULT_STATUS_COLOR: Record<(typeof DEFAULT_STATUSES)[number], Col
 };
 
 /**
- * キーからステータスの表示名を引く。定義にないものは既定の名前（表示言語。通知のメールなどは受け取る人の言語を
- * locale に渡す）で補う
+ * キーからステータスの表示名を引く（statusLabel）。定義にないものは既定の名前（表示言語。通知のメールなどは受け取る人の
+ * 言語を locale に渡す）で補う
  */
 export function statusName(
 	statuses: readonly StatusDef[] | undefined,
 	key: string,
 	locale?: Locale
 ): string {
-	return (
-		statuses?.find((s) => s.key === key)?.name ??
-		STATUS_MESSAGE[key]?.({}, { locale }) ??
-		m.status_deleted({}, { locale })
-	);
+	const def = statuses?.find((s) => s.key === key);
+	if (def) return statusLabel(def, locale);
+	return STATUS_MESSAGE[key]?.({}, { locale }) ?? m.status_deleted({}, { locale });
 }
 
 export function statusColor(statuses: readonly StatusDef[] | undefined, key: string): string {
@@ -296,15 +346,21 @@ const CHANGE_FIELD_MESSAGE: Record<IssueChangeField, () => string> = {
 export const fieldLabel = (f: IssueChangeField): string => CHANGE_FIELD_MESSAGE[f]();
 
 const PRIORITY_BY_LABEL = new Map(PRIORITIES.map((p) => [PRIORITY_LABEL[p], p]));
+const STATUS_BY_LABEL = new Map(DEFAULT_STATUSES.map((s) => [STATUS_LABEL[s], s]));
 const RESOLUTION_BY_LABEL = new Map(RESOLUTIONS.map((r) => [RESOLUTION_LABEL[r], r]));
 /** 変更履歴に保存した時間（services/issue-input.ts の「2.5 時間」） */
 const HOURS_VALUE = /^(\d+(?:\.\d+)?) 時間$/;
 
 /**
- * 変更履歴の値（変更時点の日本語の名前で保存している）を表示言語で出す。言語で名前が決まる優先度・完了理由・時間だけ
- * 置き換え、ほかの名前（ステータス・担当者・カテゴリーなど、人が付けた名前）は保存したまま
+ * 変更履歴の値（変更時点の日本語の名前で保存している）を表示言語で出す。優先度・完了理由・時間と、既定の名前のままの
+ * ステータス・種別を置き換え、ほかの名前（名前を変えたステータス・担当者・カテゴリーなど、人が付けた名前）は保存したまま
  */
 export function changeValueLabel(field: IssueChangeField, value: string): string {
+	if (field === 'status') {
+		const key = STATUS_BY_LABEL.get(value);
+		return key ? statusLabel({ key, name: value }) : value;
+	}
+	if (field === 'type') return issueTypeLabel(value);
 	if (field === 'priority') {
 		const p = PRIORITY_BY_LABEL.get(value);
 		return p ? priorityLabel(p) : value;

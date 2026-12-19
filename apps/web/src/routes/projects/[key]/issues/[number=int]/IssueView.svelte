@@ -84,9 +84,11 @@
 		colorFor,
 		fieldLabel,
 		formatDateTime,
+		issueTypeLabel,
 		milestoneLabel,
 		priorityLabel,
 		resolutionLabel,
+		statusLabel,
 		type StatusDef
 	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -993,7 +995,7 @@
 					>
 						{#if !issue.typeId}<option value="">{m.issue_unset()}</option>{/if}
 						{#each issueTypes as t (t.id)}
-							<option value={t.id}>{t.name}</option>
+							<option value={t.id}>{issueTypeLabel(t.name)}</option>
 						{/each}
 					</select>
 				</div>
@@ -1009,7 +1011,7 @@
 					disabled={!perms.changeStatus}
 				>
 					{#each statuses as s (s.key)}
-						<option value={s.key}>{s.name}</option>
+						<option value={s.key}>{statusLabel(s)}</option>
 					{/each}
 				</select>
 			</div>
