@@ -6,7 +6,8 @@
 	import Pager from '#lib/components/Pager.svelte';
 	import PriorityPill from '#lib/components/PriorityPill.svelte';
 	import StatusPill from '#lib/components/StatusPill.svelte';
-	import { formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
+	import { fieldLabel, formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { ISSUE_PAGE_SIZE, lastPage, withPage } from '#lib/pagination.ts';
 	import type { PageProps } from './$types';
 
@@ -27,8 +28,8 @@
 
 <section class="grid gap-4">
 	<div class="grid gap-1">
-		<h1 class="page-title">自分の課題</h1>
-		<p class="page-desc">参加しているプロジェクトの課題を、期限の近い順に表示します</p>
+		<h1 class="page-title">{m.my_issues_title()}</h1>
+		<p class="page-desc">{m.my_issues_desc()}</p>
 	</div>
 
 	<form
@@ -37,26 +38,34 @@
 		onchange={(e) => e.currentTarget.requestSubmit()}
 	>
 		<div class="field w-40 gap-1.5">
-			<label class="label text-[0.8125rem]" for="my-role">対象</label>
+			<label class="label text-[0.8125rem]" for="my-role">{m.my_issues_role()}</label>
 			<select class="select" id="my-role" name="role">
-				<option value="">担当している課題</option>
-				<option value="reporter" selected={data.filters.role === 'reporter'}>登録した課題</option>
+				<option value="">{m.my_issues_assigned()}</option>
+				<option value="reporter" selected={data.filters.role === 'reporter'}>
+					{m.my_issues_reported()}
+				</option>
 			</select>
 		</div>
 		<div class="field w-40 gap-1.5">
-			<label class="label text-[0.8125rem]" for="my-status">ステータス</label>
+			<label class="label text-[0.8125rem]" for="my-status">{fieldLabel('status')}</label>
 			<select class="select" id="my-status" name="status">
-				<option value="">完了以外</option>
-				<option value="done" selected={data.filters.status === 'done'}>完了</option>
-				<option value="all" selected={data.filters.status === 'all'}>すべて</option>
+				<option value="">{m.filter_not_done()}</option>
+				<option value="done" selected={data.filters.status === 'done'}>{m.status_done()}</option>
+				<option value="all" selected={data.filters.status === 'all'}>{m.list_all()}</option>
 			</select>
 		</div>
-		<noscript><button type="submit" class="btn btn-outline">絞り込む</button></noscript>
+		<noscript>
+			<button type="submit" class="btn btn-outline">{m.list_filter_submit()}</button>
+		</noscript>
 		<span class="ml-auto pb-2 text-[0.8125rem] text-muted-foreground tabular-nums">
 			{#if last > 1}
-				{count(data.total)} 件中 {count(firstShown)}〜{count(firstShown + data.issues.length - 1)} 件
+				{m.list_count_range({
+					total: count(data.total),
+					from: count(firstShown),
+					to: count(firstShown + data.issues.length - 1)
+				})}
 			{:else}
-				{count(data.total)} 件
+				{m.list_count({ count: count(data.total) })}
 			{/if}
 		</span>
 	</form>
@@ -65,11 +74,11 @@
 		<div class="empty">
 			<span class="empty-icon"><Inbox /></span>
 			<div class="grid gap-1">
-				<div class="empty-title">該当する課題はありません</div>
+				<div class="empty-title">{m.my_issues_empty()}</div>
 				<div class="text-muted-foreground">
 					{data.filters.role === 'reporter'
-						? '自分が登録した課題がここに表示されます'
-						: '自分が担当者になっている課題がここに表示されます'}
+						? m.my_issues_empty_reported()
+						: m.my_issues_empty_assigned()}
 				</div>
 			</div>
 		</div>
@@ -81,28 +90,31 @@
 		>
 			<div
 				role="table"
-				aria-label="自分の課題"
+				aria-label={m.my_issues_title()}
 				style="min-width: calc(var(--key-col) + 820px + var(--stamp-col))"
 			>
 				<div role="row" class="grid-table-head">
-					<span role="columnheader">キー</span>
-					<span role="columnheader">タイトル</span>
-					<span role="columnheader">プロジェクト</span>
-					<span role="columnheader">ステータス</span>
-					<span role="columnheader">優先度</span>
-					<span role="columnheader">担当者</span>
-					<span role="columnheader">期限</span>
-					<span role="columnheader">更新日</span>
+					<span role="columnheader">{m.list_col_key()}</span>
+					<span role="columnheader">{fieldLabel('title')}</span>
+					<span role="columnheader">{m.list_col_project()}</span>
+					<span role="columnheader">{fieldLabel('status')}</span>
+					<span role="columnheader">{fieldLabel('priority')}</span>
+					<span role="columnheader">{fieldLabel('assignee')}</span>
+					<span role="columnheader">{m.list_col_due()}</span>
+					<span role="columnheader">{m.list_col_updated()}</span>
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.issues as i (`${i.projectKey}-${i.number}`)}
 					{@const base = `/projects/${i.projectKey}`}
-					{@const assignees = i.assignees.map((u) => u.name).join('、')}
+					{@const assignees = i.assignees.map((u) => u.name).join(m.list_name_separator())}
 					<div role="row" class="issue-row">
 						<span role="cell" class="key">{i.projectKey}-{i.number}</span>
 						<span role="cell" class="main">
 							{#if i.parentNumber !== null}
-								<span class="parent" title={`${i.projectKey}-${i.parentNumber} の子課題`}>
+								<span
+									class="parent"
+									title={m.list_subtask_of({ key: `${i.projectKey}-${i.parentNumber}` })}
+								>
 									<CornerDownRight size={14} />{i.parentNumber}
 								</span>
 							{/if}
@@ -122,7 +134,7 @@
 						<span role="cell" class={[assignees && 'who']} title={assignees || undefined}>
 							{#if assignees}<AvatarStack users={i.assignees} /><span class="truncate">
 									{assignees}
-								</span>{:else}未割当{/if}
+								</span>{:else}{m.list_unassigned()}{/if}
 						</span>
 						<span role="cell" class={['date', isDueAlert(i.dueDate, i.status) && 'overdue']}>
 							{formatDue(i.dueDate)}

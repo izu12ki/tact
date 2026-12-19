@@ -17,18 +17,14 @@
 	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import ConfirmAction from '#lib/components/ConfirmAction.svelte';
 	import IssueTypeTag from '#lib/components/IssueTypeTag.svelte';
-	import {
-		BULK_EDIT_MAX,
-		BULK_EDIT_OVER_LIMIT,
-		pickAllInto,
-		selectionScope
-	} from '#lib/issue-bulk-edit.ts';
+	import { BULK_EDIT_MAX, pickAllInto, selectionScope } from '#lib/issue-bulk-edit.ts';
 	import { isDefaultListFilters } from '#lib/issue-filters.ts';
 	import Pager from '#lib/components/Pager.svelte';
 	import PriorityPill from '#lib/components/PriorityPill.svelte';
 	import StatusPill from '#lib/components/StatusPill.svelte';
 	import { nextIssueSort, withIssueSort, type IssueSortKey } from '#lib/issue-sort.ts';
-	import { formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
+	import { fieldLabel, formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { ISSUE_PAGE_SIZE, lastPage, withPage } from '#lib/pagination.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import IssueBulkEdit from './IssueBulkEdit.svelte';
@@ -62,9 +58,8 @@
 	const canBulkEdit = $derived(data.canBulkEdit && !data.project.archivedAt);
 	$effect(() => {
 		// 0 件はほかの管理者が先に消した（古い画面から送った）とき。一覧は送信後に読み直しているので消えている
-		if (form?.purged === 0) toast.success('すでに完全に削除されています');
-		else if (form?.purged !== undefined)
-			toast.success(`課題を ${form.purged} 件完全に削除しました`);
+		if (form?.purged === 0) toast.success(m.list_purge_already());
+		else if (form?.purged !== undefined) toast.success(m.list_purged({ count: form.purged }));
 	});
 	const pageNumbers = $derived(data.issues.map((i) => i.number));
 	const allOnPage = $derived(pageNumbers.length > 0 && pageNumbers.every((n) => selected.has(n)));
@@ -91,9 +86,7 @@
 		} catch (err) {
 			const { status, body } = (err ?? {}) as { status?: number; body?: { message?: string } };
 			pickError =
-				(status === 400 || status === 403) && body?.message
-					? body.message
-					: '課題を選べませんでした。もう一度お試しください';
+				(status === 400 || status === 403) && body?.message ? body.message : m.bulk_pick_failed();
 		} finally {
 			pickingAll = false;
 		}
@@ -126,8 +119,12 @@
 	const count = (n: number) => n.toLocaleString('ja-JP');
 	const countText = $derived(
 		last > 1
-			? `${count(data.total)} 件中 ${count(firstShown)}〜${count(firstShown + data.issues.length - 1)} 件`
-			: `${count(data.total)} 件`
+			? m.list_count_range({
+					total: count(data.total),
+					from: count(firstShown),
+					to: count(firstShown + data.issues.length - 1)
+				})
+			: m.list_count({ count: count(data.total) })
 	);
 	// キーは 0.8125rem の等幅フォント（JetBrains Mono は 1 文字 0.6em）で出す。
 	// プロジェクトのキーは 25 文字まであるので、いちばん長い課題キーが 1 行に収まる幅をキー列に取る。
@@ -150,7 +147,7 @@
 			class="sort"
 			class:active
 			data-sveltekit-reset="false"
-			title={`${label}で並べ替え`}
+			title={m.list_sort_by({ label })}
 		>
 			{label}
 			{#if !active}
@@ -169,13 +166,13 @@
 	{#if canBulkEdit && !bulkMode}
 		<button type="button" class="btn btn-outline btn-sm" onclick={() => (bulkMode = true)}>
 			<ListChecks size={14} aria-hidden="true" />
-			まとめて操作
+			{m.list_bulk_edit()}
 		</button>
 	{/if}
 	{#if data.canExport}
 		<button type="button" class="btn btn-outline btn-sm" onclick={() => exporter?.open()}>
 			<Download size={14} aria-hidden="true" />
-			CSV 出力
+			{m.list_export_csv()}
 		</button>
 	{/if}
 {/snippet}
@@ -213,8 +210,8 @@
 
 	{#if data.filters.unscheduled}
 		<p class="hint">
-			開始日と期限日が未設定の課題（タイムラインに表示されない課題）だけを表示しています。
-			<a href={withDatesHref} class="link">日付の絞り込みを解除</a>
+			{m.list_unscheduled_hint()}
+			<a href={withDatesHref} class="link">{m.list_clear_dates_filter()}</a>
 		</p>
 	{/if}
 
@@ -225,17 +222,19 @@
 			</span>
 			<div class="grid gap-1">
 				<div class="empty-title">
-					{filtering ? '条件に一致する課題はありません' : '完了以外の課題はありません'}
+					{filtering ? m.list_no_match() : m.list_empty_open()}
 				</div>
 				<div class="text-muted-foreground">
 					{filtering
-						? '絞り込み条件を変更してください'
+						? m.list_change_filters()
 						: data.project.archivedAt
-							? 'このプロジェクトはアーカイブ済みです'
-							: '完了した課題は「すべて」で表示できます。新しい課題は右上の「新規課題」から起票できます'}
+							? m.list_empty_archived()
+							: m.list_empty_open_hint()}
 				</div>
 			</div>
-			{#if filtering}<a href={clearFiltersHref} class="btn btn-outline">絞り込みを解除</a>{/if}
+			{#if filtering}<a href={clearFiltersHref} class="btn btn-outline">
+					{m.list_clear_filters()}
+				</a>{/if}
 		</div>
 	{:else}
 		<div
@@ -250,7 +249,7 @@
 			     サイドバーを開いた 1440px 幅の画面で、横にスクロールせずに収まる。まとめて操作中はチェックの列の分も広げる -->
 			<div
 				role="table"
-				aria-label="課題一覧"
+				aria-label={m.list_table_label()}
 				style="min-width: calc(var(--pick-col) + var(--key-col) + 864px + 2 * var(--stamp-col))"
 			>
 				<div role="row" class="grid-table-head">
@@ -258,32 +257,32 @@
 						<span role="columnheader" class="pick">
 							<input
 								type="checkbox"
-								aria-label="このページの課題をすべて選択"
+								aria-label={m.list_select_page()}
 								checked={allOnPage}
 								onchange={(e) => togglePage(e.currentTarget.checked)}
 							/>
 						</span>
 					{/if}
-					{@render sortHeader('number', 'キー')}
-					<span role="columnheader">タイトル</span>
-					<span role="columnheader">ステータス</span>
-					<span role="columnheader">優先度</span>
-					<span role="columnheader">担当者</span>
-					<span role="columnheader">マイルストーン</span>
-					{@render sortHeader('start', '開始日')}
-					{@render sortHeader('due', '期限')}
-					{@render sortHeader('created', '登録日')}
-					{@render sortHeader('updated', '更新日')}
+					{@render sortHeader('number', m.list_col_key())}
+					<span role="columnheader">{fieldLabel('title')}</span>
+					<span role="columnheader">{fieldLabel('status')}</span>
+					<span role="columnheader">{fieldLabel('priority')}</span>
+					<span role="columnheader">{fieldLabel('assignee')}</span>
+					<span role="columnheader">{fieldLabel('milestone')}</span>
+					{@render sortHeader('start', fieldLabel('startDate'))}
+					{@render sortHeader('due', m.list_col_due())}
+					{@render sortHeader('created', m.list_col_created())}
+					{@render sortHeader('updated', m.list_col_updated())}
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.issues as i (i.number)}
-					{@const assignees = i.assignees.map((u) => u.name).join('、')}
+					{@const assignees = i.assignees.map((u) => u.name).join(m.list_name_separator())}
 					<div role="row" class="issue-row">
 						{#if bulkMode}
 							<span role="cell" class="pick">
 								<input
 									type="checkbox"
-									aria-label={`${data.project.key}-${i.number} を選択`}
+									aria-label={m.list_select_issue({ key: `${data.project.key}-${i.number}` })}
 									checked={selected.has(i.number)}
 									disabled={full && !selected.has(i.number)}
 									onchange={(e) => toggle(i.number, e.currentTarget.checked)}
@@ -293,7 +292,10 @@
 						<span role="cell" class="key">{data.project.key}-{i.number}</span>
 						<span role="cell" class="main">
 							{#if i.parentNumber !== null}
-								<span class="parent" title={`${data.project.key}-${i.parentNumber} の子課題`}>
+								<span
+									class="parent"
+									title={m.list_subtask_of({ key: `${data.project.key}-${i.parentNumber}` })}
+								>
 									<CornerDownRight size={14} />{i.parentNumber}
 								</span>
 							{/if}
@@ -310,7 +312,7 @@
 						<span role="cell" class={[assignees && 'who']} title={assignees || undefined}>
 							{#if assignees}<AvatarStack users={i.assignees} /><span class="truncate">
 									{assignees}
-								</span>{:else}未割当{/if}
+								</span>{:else}{m.list_unassigned()}{/if}
 						</span>
 						<span role="cell" class="milestone">
 							{#if i.milestoneName}<Flag size={14} class="shrink-0" /><span class="truncate">
@@ -335,21 +337,27 @@
 	{/if}
 
 	{#if bulkMode}
-		<div class="bulk-bar" role="region" aria-label="まとめて操作">
-			<span class="tabular-nums">{count(selected.size)} 件を選択中</span>
+		<div class="bulk-bar" role="region" aria-label={m.list_bulk_edit()}>
+			<span class="tabular-nums">{m.bulk_selected_count({ count: count(selected.size) })}</span>
 			{#if allOnPage && data.total > data.issues.length && selected.size < data.total}
 				{#if data.total > BULK_EDIT_MAX}
-					<span class="text-muted-foreground">{BULK_EDIT_OVER_LIMIT}</span>
+					<span class="text-muted-foreground">
+						{m.bulk_over_limit({ max: String(BULK_EDIT_MAX) })}
+					</span>
 				{:else}
 					<button type="button" class="link" disabled={pickingAll} onclick={pickAll}>
-						条件に一致する {count(data.total)} 件すべてを選ぶ
+						{m.bulk_pick_all({ count: count(data.total) })}
 					</button>
 				{/if}
 			{:else if full}
-				<span class="text-muted-foreground">{BULK_EDIT_OVER_LIMIT}</span>
+				<span class="text-muted-foreground">
+					{m.bulk_over_limit({ max: String(BULK_EDIT_MAX) })}
+				</span>
 			{/if}
 			{#if selected.size > 0}
-				<button type="button" class="link" onclick={() => selected.clear()}>選択を解除</button>
+				<button type="button" class="link" onclick={() => selected.clear()}>
+					{m.bulk_clear_selection()}
+				</button>
 			{/if}
 			{#if pickError}<span class="text-destructive" role="alert">{pickError}</span>{/if}
 			<span class="bulk-actions">
@@ -359,9 +367,11 @@
 					disabled={selected.size === 0}
 					onclick={() => editor?.open([...selected])}
 				>
-					選択中の課題を編集
+					{m.bulk_edit_selected()}
 				</button>
-				<button type="button" class="btn btn-outline btn-sm" onclick={endBulk}>終了</button>
+				<button type="button" class="btn btn-outline btn-sm" onclick={endBulk}>
+					{m.bulk_end()}
+				</button>
 			</span>
 		</div>
 	{/if}
@@ -369,19 +379,19 @@
 	{#if data.deletedIssues.length > 0}
 		<details class="deleted">
 			<summary class="text-[0.8125rem] text-muted-foreground">
-				<Trash2 size={14} />削除した課題 {data.deletedIssues.length} 件
+				<Trash2 size={14} />{m.list_deleted_summary({ count: data.deletedIssues.length })}
 			</summary>
 			{#if data.isAdmin}
 				<div class="purge-all">
 					<ConfirmAction
 						action="?/purgeDeleted"
 						fields={{ number: 'all' }}
-						title="削除した課題の完全削除"
-						description={`削除した課題 ${data.deletedIssues.length} 件を完全に削除します。\nコメント・変更履歴・添付ファイルも消え、元に戻せません。`}
-						confirmLabel="完全に削除する"
+						title={m.list_purge_title()}
+						description={m.list_purge_all_desc({ count: data.deletedIssues.length })}
+						confirmLabel={m.list_purge_confirm()}
 						triggerClass="btn btn-outline btn-sm"
 					>
-						{#snippet trigger()}すべて完全に削除{/snippet}
+						{#snippet trigger()}{m.list_purge_all()}{/snippet}
 					</ConfirmAction>
 				</div>
 			{/if}
@@ -393,18 +403,24 @@
 						</span>
 						<a href={`${base}/issues/${d.number}`} class="min-w-0 truncate">{d.title}</a>
 						<span class="ml-auto shrink-0 text-xs text-muted-foreground">
-							{d.deletedByName ?? '—'} が {d.deletedAt ? formatDateTime(d.deletedAt) : ''} に削除
+							{m.list_deleted_by({
+								name: d.deletedByName ?? '—',
+								date: d.deletedAt ? formatDateTime(d.deletedAt) : ''
+							})}
 						</span>
 						{#if data.isAdmin}
 							<ConfirmAction
 								action="?/purgeDeleted"
 								fields={{ number: String(d.number) }}
-								title="削除した課題の完全削除"
-								description={`${data.project.key}-${d.number}「${d.title}」を完全に削除します。\nコメント・変更履歴・添付ファイルも消え、元に戻せません。`}
-								confirmLabel="完全に削除する"
+								title={m.list_purge_title()}
+								description={m.list_purge_one_desc({
+									key: `${data.project.key}-${d.number}`,
+									title: d.title
+								})}
+								confirmLabel={m.list_purge_confirm()}
 								triggerClass="btn btn-outline btn-sm shrink-0"
 							>
-								{#snippet trigger()}完全に削除{/snippet}
+								{#snippet trigger()}{m.list_purge()}{/snippet}
 							</ConfirmAction>
 						{/if}
 					</li>

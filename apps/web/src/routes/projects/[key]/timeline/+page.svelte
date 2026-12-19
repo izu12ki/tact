@@ -2,7 +2,8 @@
 	import { ChevronLeft, ChevronRight, ExternalLink, SearchX } from '@lucide/svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { milestoneLabel, todayJst } from '#lib/labels.ts';
+	import { fieldLabel, milestoneLabel, todayJst } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import {
 		addDays,
@@ -62,13 +63,13 @@
 	);
 
 	const GROUP_OPTIONS: [GroupBy, string][] = [
-		['assignee', '担当者'],
-		['milestone', 'マイルストーン'],
-		['none', 'なし']
+		['assignee', fieldLabel('assignee')],
+		['milestone', fieldLabel('milestone')],
+		['none', m.timeline_group_none()]
 	];
 	const SCALE_OPTIONS: [Scale, string][] = [
-		['day', '日'],
-		['week', '週']
+		['day', m.timeline_scale_day()],
+		['week', m.timeline_scale_week()]
 	];
 
 	/** 400/409 は業務エラーなのでサーバーのメッセージを出し、それ以外は汎用文言にする */
@@ -76,7 +77,7 @@
 		const { status, body } = (err ?? {}) as { status?: number; body?: { message?: string } };
 		return (status === 400 || status === 409) && body?.message
 			? body.message
-			: 'この課題の日付は変更できません';
+			: m.timeline_dates_failed();
 	}
 
 	async function save(item: { id: string; number: number }, next: Dated) {
@@ -123,15 +124,15 @@
 		<div class="flex flex-wrap items-end gap-3">
 			{#if data.issueTypes.length > 0}
 				<div class="field w-36 gap-1.5">
-					<label class="label text-[0.8125rem]" for="tl-type">種別</label>
+					<label class="label text-[0.8125rem]" for="tl-type">{fieldLabel('type')}</label>
 					<select
 						class="select"
 						id="tl-type"
 						value={view.filters.type}
 						onchange={(e) => setQuery({ type: e.currentTarget.value })}
 					>
-						<option value="">すべて</option>
-						<option value="none">未設定</option>
+						<option value="">{m.list_all()}</option>
+						<option value="none">{m.list_not_set()}</option>
 						{#each data.issueTypes as t (t.id)}
 							<option value={t.id}>{t.name}</option>
 						{/each}
@@ -139,15 +140,15 @@
 				</div>
 			{/if}
 			<div class="field w-40 gap-1.5">
-				<label class="label text-[0.8125rem]" for="tl-status">ステータス</label>
+				<label class="label text-[0.8125rem]" for="tl-status">{fieldLabel('status')}</label>
 				<select
 					class="select"
 					id="tl-status"
 					value={view.filters.status}
 					onchange={(e) => setQuery({ status: e.currentTarget.value })}
 				>
-					<option value="">すべて</option>
-					<option value="open">完了以外</option>
+					<option value="">{m.list_all()}</option>
+					<option value="open">{m.filter_not_done()}</option>
 					{#each data.statuses as s (s.key)}
 						<option value={s.key}>{s.name}</option>
 					{/each}
@@ -155,15 +156,15 @@
 			</div>
 			{#if timeline.categories.length > 0}
 				<div class="field w-40 gap-1.5">
-					<label class="label text-[0.8125rem]" for="tl-category">カテゴリー</label>
+					<label class="label text-[0.8125rem]" for="tl-category">{fieldLabel('category')}</label>
 					<select
 						class="select"
 						id="tl-category"
 						value={view.filters.category}
 						onchange={(e) => setQuery({ category: e.currentTarget.value })}
 					>
-						<option value="">すべて</option>
-						<option value="none">未設定</option>
+						<option value="">{m.list_all()}</option>
+						<option value="none">{m.list_not_set()}</option>
 						{#each timeline.categories as c (c.id)}
 							<option value={c.id}>{c.name}</option>
 						{/each}
@@ -172,31 +173,35 @@
 			{/if}
 			{#if timeline.milestones.length > 0}
 				<div class="field w-48 gap-1.5">
-					<label class="label text-[0.8125rem]" for="tl-milestone">マイルストーン</label>
+					<label class="label text-[0.8125rem]" for="tl-milestone">{fieldLabel('milestone')}</label>
 					<select
 						class="select"
 						id="tl-milestone"
 						value={view.filters.milestone}
 						onchange={(e) => setQuery({ milestone: e.currentTarget.value })}
 					>
-						<option value="">すべて</option>
-						<option value="none">未設定</option>
-						{#each timeline.milestones as m (m.id)}
-							<option value={m.id}>{milestoneLabel(m)}{m.completedAt ? '（完了）' : ''}</option>
+						<option value="">{m.list_all()}</option>
+						<option value="none">{m.list_not_set()}</option>
+						{#each timeline.milestones as ms (ms.id)}
+							<option value={ms.id}>
+								{ms.completedAt
+									? m.filter_milestone_completed({ name: milestoneLabel(ms) })
+									: milestoneLabel(ms)}
+							</option>
 						{/each}
 					</select>
 				</div>
 			{/if}
 			<div class="field gap-1.5">
-				<span class="label text-[0.8125rem]" id="tl-assignee-label">担当者</span>
+				<span class="label text-[0.8125rem]" id="tl-assignee-label">{fieldLabel('assignee')}</span>
 				<div class="flex items-center gap-1.5">
 					<PersonSelect
 						class="w-40"
 						id="tl-assignee"
 						value={view.filters.assignee ?? ''}
 						options={[
-							{ value: '', label: 'すべて' },
-							{ value: 'none', label: '未割当' },
+							{ value: '', label: m.list_all() },
+							{ value: 'none', label: m.list_unassigned() },
 							...timeline.assignees.map((u) => ({ value: u.id, label: u.name, avatar: u }))
 						]}
 						onchange={(assignee) => setQuery({ assignee })}
@@ -213,7 +218,7 @@
 
 		<div class="flex flex-wrap items-end gap-3">
 			<div class="field gap-1.5">
-				<label class="label text-[0.8125rem]" for="tl-from">開始日</label>
+				<label class="label text-[0.8125rem]" for="tl-from">{m.timeline_from()}</label>
 				<div class="flex items-center gap-1">
 					<input
 						class="input w-40"
@@ -228,12 +233,12 @@
 						class="btn btn-outline"
 						onclick={() => setQuery({ from: todayJst() })}
 					>
-						今日
+						{m.timeline_today()}
 					</button>
 					<button
 						type="button"
 						class="icon-btn"
-						aria-label="前の期間"
+						aria-label={m.timeline_prev()}
 						onclick={() => setQuery({ from: addDays(range.from, -range.step) })}
 					>
 						<ChevronLeft size={18} />
@@ -241,7 +246,7 @@
 					<button
 						type="button"
 						class="icon-btn"
-						aria-label="次の期間"
+						aria-label={m.timeline_next()}
 						onclick={() => setQuery({ from: addDays(range.from, range.step) })}
 					>
 						<ChevronRight size={18} />
@@ -249,7 +254,7 @@
 				</div>
 			</div>
 			<div class="field w-24 gap-1.5">
-				<label class="label text-[0.8125rem]" for="tl-scale">スケール</label>
+				<label class="label text-[0.8125rem]" for="tl-scale">{m.timeline_scale()}</label>
 				<select
 					class="select"
 					id="tl-scale"
@@ -263,7 +268,7 @@
 				</select>
 			</div>
 			<div class="field w-40 gap-1.5">
-				<label class="label text-[0.8125rem]" for="tl-group">グルーピング</label>
+				<label class="label text-[0.8125rem]" for="tl-group">{m.timeline_group()}</label>
 				<select
 					class="select"
 					id="tl-group"
@@ -283,15 +288,15 @@
 
 	{#if timeline.hasUnscheduled}
 		<p class="hint">
-			開始日と期限日が未設定の課題があります。未設定の課題はタイムラインに表示されません。
+			{m.timeline_unscheduled_hint()}
 			<a
 				href={unscheduledHref}
 				class="link inline-flex items-center gap-1 font-bold"
 				target="_blank"
 				rel="noopener"
-				title="新しいタブで開きます"
+				title={m.timeline_new_tab()}
 			>
-				未設定の課題を一覧で見る<ExternalLink size={12} aria-hidden="true" />
+				{m.timeline_unscheduled_link()}<ExternalLink size={12} aria-hidden="true" />
 			</a>
 		</p>
 	{/if}
@@ -300,8 +305,8 @@
 			{#if filtering}
 				<span class="empty-icon"><SearchX /></span>
 				<div class="grid gap-1">
-					<div class="empty-title">条件に一致する課題はありません</div>
-					<div class="text-muted-foreground">絞り込み条件を変更してください</div>
+					<div class="empty-title">{m.list_no_match()}</div>
+					<div class="text-muted-foreground">{m.list_change_filters()}</div>
 				</div>
 				<button
 					type="button"
@@ -309,16 +314,16 @@
 					onclick={() =>
 						setQuery({ type: '', status: '', assignee: '', category: '', milestone: '' })}
 				>
-					絞り込みを解除
+					{m.list_clear_filters()}
 				</button>
 			{:else}
-				<div class="empty-title">表示できる課題はありません</div>
+				<div class="empty-title">{m.timeline_empty()}</div>
 			{/if}
 		</div>
 	{:else}
 		{#if timeline.scheduledMore}
 			<p class="hint">
-				日付のある課題が多いため、表示を始める日に近い {timeline.scheduled.length} 件だけを表示しています。担当者やマイルストーンで絞り込んでください。
+				{m.timeline_too_many({ count: timeline.scheduled.length })}
 			</p>
 		{/if}
 		<TimelineGrid

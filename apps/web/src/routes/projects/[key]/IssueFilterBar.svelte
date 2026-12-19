@@ -5,7 +5,14 @@
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import { detailFilterCount, type DueKind, type ListFilters } from '#lib/issue-filters.ts';
 	import { isDefaultIssueSort, type IssueSort } from '#lib/issue-sort.ts';
-	import { PRIORITIES, PRIORITY_LABEL, milestoneLabel, type StatusDef } from '#lib/labels.ts';
+	import {
+		PRIORITIES,
+		fieldLabel,
+		milestoneLabel,
+		priorityLabel,
+		type StatusDef
+	} from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	/**
 	 * 課題一覧の絞り込み（GET のフォーム）。選ぶたびに絞り込み直す。
@@ -43,9 +50,9 @@
 	let form: HTMLFormElement;
 
 	const statusOptions = $derived<[string, string][]>([
-		['all', 'すべて'],
+		['all', m.list_all()],
 		...statuses.map((s): [string, string] => [s.key, s.name]),
-		['open', '完了以外']
+		['open', m.filter_not_done()]
 	]);
 	const statusChecked = (value: string) =>
 		filters.statuses ? filters.statuses.includes(value) : value === 'all';
@@ -69,22 +76,24 @@
 
 	const noneOption = (label: string) => ({ value: 'none', label });
 	const typeOptions = $derived([
-		noneOption('未設定'),
+		noneOption(m.list_not_set()),
 		...issueTypes.map((t) => ({ value: t.id, label: t.name }))
 	]);
 	const categoryOptions = $derived([
-		noneOption('未設定'),
+		noneOption(m.list_not_set()),
 		...categories.map((c) => ({ value: c.id, label: c.name }))
 	]);
 	const milestoneOptions = $derived([
-		noneOption('未設定'),
-		...milestones.map((m) => ({
-			value: m.id,
-			label: `${milestoneLabel(m)}${m.completedAt ? '（完了）' : ''}`
+		noneOption(m.list_not_set()),
+		...milestones.map((ms) => ({
+			value: ms.id,
+			label: ms.completedAt
+				? m.filter_milestone_completed({ name: milestoneLabel(ms) })
+				: milestoneLabel(ms)
 		}))
 	]);
 	const peopleOptions = $derived(people.map((u) => ({ value: u.id, label: u.name, avatar: u })));
-	const priorityOptions = PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }));
+	const priorityOptions = PRIORITIES.map((p) => ({ value: p, label: priorityLabel(p) }));
 
 	// 「自分」のボタンで足し外しする選択。絞り込み直すと（filters が変わると）URL の値に戻る
 	let assigneeSel = $derived(filters.assigneeIds ?? []);
@@ -108,12 +117,12 @@
 	}
 
 	const DUE_OPTIONS: [DueKind | '', string][] = [
-		['', '指定なし'],
-		['overdue', '期限切れ'],
-		['week', '今週中'],
-		['month', '今月中'],
-		['range', '期間を指定'],
-		['none', '未設定']
+		['', m.filter_due_any()],
+		['overdue', m.filter_due_overdue()],
+		['week', m.filter_due_week()],
+		['month', m.filter_due_month()],
+		['range', m.filter_due_range()],
+		['none', m.list_not_set()]
 	];
 
 	// 「詳細な条件」は、そこで絞っている間は開いて出す（サーバーで組み立てる時から）。
@@ -163,7 +172,7 @@
 >
 	<div class="flex flex-wrap items-center gap-x-4 gap-y-2">
 		<div class="status-chips" role="group" aria-labelledby="filter-status">
-			<span class="label text-[0.8125rem]" id="filter-status">ステータス</span>
+			<span class="label text-[0.8125rem]" id="filter-status">{fieldLabel('status')}</span>
 			{#each statusOptions as [value, label] (value)}
 				<label class="status-chip">
 					<input
@@ -185,50 +194,56 @@
 	<div class="flex flex-wrap items-end gap-3">
 		{#if issueTypes.length > 0}
 			<div class="field w-36 gap-1.5">
-				<span class="label text-[0.8125rem]" id="filter-type-label">種別</span>
+				<span class="label text-[0.8125rem]" id="filter-type-label">{fieldLabel('type')}</span>
 				<MultiSelect
 					id="filter-type"
 					name="type"
 					options={typeOptions}
 					selected={filters.typeIds ?? []}
-					placeholder="すべて"
+					placeholder={m.list_all()}
 				/>
 			</div>
 		{/if}
 		{#if categories.length > 0}
 			<div class="field w-36 gap-1.5">
-				<span class="label text-[0.8125rem]" id="filter-category-label">カテゴリー</span>
+				<span class="label text-[0.8125rem]" id="filter-category-label">
+					{fieldLabel('category')}
+				</span>
 				<MultiSelect
 					id="filter-category"
 					name="category"
 					options={categoryOptions}
 					selected={filters.categoryIds ?? []}
-					placeholder="すべて"
+					placeholder={m.list_all()}
 				/>
 			</div>
 		{/if}
 		{#if milestones.length > 0}
 			<div class="field w-44 gap-1.5">
-				<span class="label text-[0.8125rem]" id="filter-milestone-label">マイルストーン</span>
+				<span class="label text-[0.8125rem]" id="filter-milestone-label">
+					{fieldLabel('milestone')}
+				</span>
 				<MultiSelect
 					id="filter-milestone"
 					name="milestone"
 					options={milestoneOptions}
 					selected={filters.milestoneIds ?? []}
-					placeholder="すべて"
+					placeholder={m.list_all()}
 				/>
 			</div>
 		{/if}
 		<div class="field gap-1.5">
-			<span class="label text-[0.8125rem]" id="filter-assignee-label">担当者</span>
+			<span class="label text-[0.8125rem]" id="filter-assignee-label">
+				{fieldLabel('assignee')}
+			</span>
 			<div class="flex items-center gap-1.5">
 				<div class="w-36">
 					<MultiSelect
 						id="filter-assignee"
 						name="assignee"
-						options={[noneOption('未割当'), ...peopleOptions]}
+						options={[noneOption(m.list_unassigned()), ...peopleOptions]}
 						bind:selected={assigneeSel}
-						placeholder="すべて"
+						placeholder={m.list_all()}
 					/>
 				</div>
 				{#if me}
@@ -240,17 +255,19 @@
 			</div>
 		</div>
 		<div class="field w-28 gap-1.5">
-			<span class="label text-[0.8125rem]" id="filter-priority-label">優先度</span>
+			<span class="label text-[0.8125rem]" id="filter-priority-label">
+				{fieldLabel('priority')}
+			</span>
 			<MultiSelect
 				id="filter-priority"
 				name="priority"
 				options={priorityOptions}
 				selected={filters.priorities ?? []}
-				placeholder="すべて"
+				placeholder={m.list_all()}
 			/>
 		</div>
 		<div class="field min-w-40 flex-1 basis-40 gap-1.5 sm:max-w-80">
-			<label class="label text-[0.8125rem]" for="filter-q">キーワード</label>
+			<label class="label text-[0.8125rem]" for="filter-q">{m.filter_keyword()}</label>
 			<div class="search">
 				<Search size={16} class="search-icon" />
 				<input
@@ -259,8 +276,8 @@
 					name="q"
 					type="search"
 					maxlength={200}
-					placeholder="キーワードを入力"
-					title="タイトル・本文・コメント・課題キーから探します。空白で区切ると、すべての語を含む課題を探します"
+					placeholder={m.filter_keyword_placeholder()}
+					title={m.filter_keyword_title()}
 					value={filters.q ?? ''}
 				/>
 			</div>
@@ -268,11 +285,11 @@
 	</div>
 	<details class="filter-details" bind:open={detailsOpen}>
 		<summary class="text-[0.8125rem]">
-			詳細な条件{detailCount > 0 ? `（${detailCount}）` : ''}
+			{detailCount > 0 ? m.filter_details_count({ count: detailCount }) : m.filter_details()}
 		</summary>
 		<div class="flex flex-wrap items-end gap-3 pt-2">
 			<div class="field gap-1.5">
-				<span class="label text-[0.8125rem]" id="filter-reporter-label">登録者</span>
+				<span class="label text-[0.8125rem]" id="filter-reporter-label">{m.filter_reporter()}</span>
 				<div class="flex items-center gap-1.5">
 					<div class="w-36">
 						<MultiSelect
@@ -280,21 +297,21 @@
 							name="reporter"
 							options={peopleOptions}
 							bind:selected={reporterSel}
-							placeholder="すべて"
+							placeholder={m.list_all()}
 						/>
 					</div>
 					{#if me}
 						<MeFilterButton
 							pressed={reporterSel.includes(me)}
-							label="自分が登録した課題だけ表示"
-							offLabel="自分が登録した課題の絞り込みを外す"
+							label={m.filter_reporter_me()}
+							offLabel={m.filter_reporter_me_off()}
 							onclick={() => toggleMe(reporterSel, (v) => (reporterSel = v))}
 						/>
 					{/if}
 				</div>
 			</div>
 			<div class="field gap-1.5">
-				<label class="label text-[0.8125rem]" for="filter-due">期限日</label>
+				<label class="label text-[0.8125rem]" for="filter-due">{fieldLabel('dueDate')}</label>
 				<div class="flex flex-wrap items-center gap-1.5">
 					<!-- 選択は value で表す（option の selected 属性だけでは、ユーザーが選んだ後の表示が URL に戻らない） -->
 					<select
@@ -313,7 +330,7 @@
 							class="input w-40"
 							type="date"
 							name="dueFrom"
-							aria-label="期限日の開始"
+							aria-label={m.filter_due_from()}
 							value={filters.due.from ?? ''}
 							onkeydown={onDateKeydown}
 							onchange={onDateChange}
@@ -324,7 +341,7 @@
 							class="input w-40"
 							type="date"
 							name="dueTo"
-							aria-label="期限日の終了"
+							aria-label={m.filter_due_to()}
 							value={filters.due.to ?? ''}
 							onkeydown={onDateKeydown}
 							onchange={onDateChange}
@@ -342,7 +359,9 @@
 		<input type="hidden" name="sort" value={sort.key} />
 		<input type="hidden" name="order" value={sort.order} />
 	{/if}
-	<noscript><button type="submit" class="btn btn-outline w-fit">絞り込む</button></noscript>
+	<noscript>
+		<button type="submit" class="btn btn-outline w-fit">{m.list_filter_submit()}</button>
+	</noscript>
 </form>
 
 <style>

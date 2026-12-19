@@ -2,6 +2,7 @@
 	import { Archive, ChevronDown, ChevronRight, FolderOpen, Plus } from '@lucide/svelte';
 	import ProjectIcon from '#lib/components/ProjectIcon.svelte';
 	import { formatDate } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -19,11 +20,11 @@
 <section class="grid gap-6">
 	<div class="flex flex-wrap items-end justify-between gap-4">
 		<div class="grid gap-1">
-			<h1 class="page-title">プロジェクト</h1>
-			<p class="page-desc">参加しているプロジェクトの一覧です</p>
+			<h1 class="page-title">{m.home_title()}</h1>
+			<p class="page-desc">{m.home_desc()}</p>
 		</div>
 		{#if isAdmin}
-			<a href="/admin/projects/new" class="btn btn-primary"><Plus />新規プロジェクト</a>
+			<a href="/admin/projects/new" class="btn btn-primary"><Plus />{m.home_new_project()}</a>
 		{/if}
 	</div>
 
@@ -31,9 +32,9 @@
 		<div class="empty">
 			<span class="empty-icon"><FolderOpen /></span>
 			<div class="grid gap-1">
-				<div class="empty-title">参加しているプロジェクトはありません</div>
+				<div class="empty-title">{m.home_empty()}</div>
 				<div class="text-muted-foreground">
-					{isAdmin ? '最初のプロジェクトを作成しましょう' : '管理者からの招待をお待ちください'}
+					{isAdmin ? m.home_empty_admin() : m.home_empty_member()}
 				</div>
 			</div>
 		</div>
@@ -53,7 +54,7 @@
 							{/if}
 						</div>
 						<div class="mt-auto text-[0.8125rem] text-muted-foreground">
-							更新 {formatDate(p.updatedAt)}
+							{m.home_updated({ date: formatDate(p.updatedAt) })}
 						</div>
 					</a>
 				</li>
@@ -69,8 +70,9 @@
 				aria-expanded={archOpen}
 				onclick={() => (archOpen = !archOpen)}
 			>
-				{#if archOpen}<ChevronDown />{:else}<ChevronRight />{/if}<Archive />アーカイブ済み（{data
-					.archived.length}）
+				{#if archOpen}<ChevronDown />{:else}<ChevronRight />{/if}<Archive />{m.home_archived({
+					count: data.archived.length
+				})}
 			</button>
 			{#if archOpen}
 				<ul class="projects">
@@ -79,7 +81,7 @@
 							<a href={`/projects/${p.key}`} class="archived">
 								<div class="flex items-center gap-2">
 									<span class="mono text-xs">{p.key}</span>
-									<span class="tag">アーカイブ</span>
+									<span class="tag">{m.home_archived_tag()}</span>
 								</div>
 								<div class="font-semibold text-foreground">{p.name}</div>
 								{#if p.description}<div class="desc text-[0.8125rem]">

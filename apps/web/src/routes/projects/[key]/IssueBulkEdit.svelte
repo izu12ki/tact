@@ -7,11 +7,13 @@
 	import { nextPhase, runBulkEdit, type BulkEditChunkResult } from '#lib/issue-bulk-edit.ts';
 	import {
 		PRIORITIES,
-		PRIORITY_LABEL,
 		RESOLUTIONS,
-		RESOLUTION_LABEL,
+		fieldLabel,
+		priorityLabel,
+		resolutionLabel,
 		type StatusDef
 	} from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { bulkEdit } from './issue-bulk-edit.remote';
 
 	/**
@@ -77,7 +79,7 @@
 	let message = $state('');
 	let controller: AbortController | null = null;
 
-	const openMilestones = $derived(milestones.filter((m) => !m.completedAt));
+	const openMilestones = $derived(milestones.filter((ms) => !ms.completedAt));
 
 	/** 「変更しない」以外の項目（サーバーの changes の形） */
 	const changes = $derived.by(() => {
@@ -130,9 +132,7 @@
 	/** 400 と 403（管理者が操作を使えるロールを限った）はサーバーの文言（担当にできない人など）を、それ以外は決まった文を出す */
 	const failure = (err: unknown) => {
 		const { status, body } = (err ?? {}) as { status?: number; body?: { message?: string } };
-		return (status === 400 || status === 403) && body?.message
-			? body.message
-			: '変更できませんでした。もう一度お試しください';
+		return (status === 400 || status === 403) && body?.message ? body.message : m.bulk_failed();
 	};
 
 	/** 止まった操作をやめる（まとめて操作を終えたとき・選択の範囲が変わったとき。一覧が呼ぶ） */
@@ -196,11 +196,11 @@
 	}}
 >
 	<header>
-		<h2 id={titleId}>{count(total)} 件の課題を編集</h2>
+		<h2 id={titleId}>{m.bulk_title({ count: count(total) })}</h2>
 		<button
 			type="button"
 			class="close"
-			aria-label="閉じる"
+			aria-label={m.list_close()}
 			disabled={phase === 'running'}
 			onclick={() => dialog?.close()}
 		>
@@ -210,9 +210,9 @@
 	<div class="body">
 		{#if phase === 'finished'}
 			<div class="result" role="status">
-				<p>{count(done)} 件を変更しました</p>
+				<p>{m.bulk_done({ count: count(done) })}</p>
 				{#if skipped.length > 0}
-					<p>{count(skipped.length)} 件は変更していません</p>
+					<p>{m.bulk_skipped({ count: count(skipped.length) })}</p>
 					<ul>
 						{#each skipped as s (s.number)}
 							<li><span class="mono">{projectKey}-{s.number}</span>: {s.message}</li>
@@ -222,33 +222,33 @@
 			</div>
 		{:else}
 			<div class="fields">
-				<label for="bulk-type">種別</label>
+				<label for="bulk-type">{fieldLabel('type')}</label>
 				<select id="bulk-type" class="select" bind:value={typeId} disabled={!editable}>
-					<option value={KEEP}>変更しない</option>
-					<option value="">なし</option>
+					<option value={KEEP}>{m.bulk_keep()}</option>
+					<option value="">{m.bulk_none()}</option>
 					{#each issueTypes as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
 				</select>
 
-				<label for="bulk-status">ステータス</label>
+				<label for="bulk-status">{fieldLabel('status')}</label>
 				<select id="bulk-status" class="select" bind:value={status} disabled={!editable}>
-					<option value={KEEP}>変更しない</option>
+					<option value={KEEP}>{m.bulk_keep()}</option>
 					{#each statuses as s (s.key)}<option value={s.key}>{s.name}</option>{/each}
 				</select>
 
-				<label for="bulk-resolution">完了理由</label>
+				<label for="bulk-resolution">{fieldLabel('resolution')}</label>
 				<select id="bulk-resolution" class="select" bind:value={resolution} disabled={!editable}>
-					<option value={KEEP}>変更しない</option>
-					<option value="">未設定</option>
-					{#each RESOLUTIONS as r (r)}<option value={r}>{RESOLUTION_LABEL[r]}</option>{/each}
+					<option value={KEEP}>{m.bulk_keep()}</option>
+					<option value="">{m.list_not_set()}</option>
+					{#each RESOLUTIONS as r (r)}<option value={r}>{resolutionLabel(r)}</option>{/each}
 				</select>
 
-				<label for="bulk-priority">優先度</label>
+				<label for="bulk-priority">{fieldLabel('priority')}</label>
 				<select id="bulk-priority" class="select" bind:value={priority} disabled={!editable}>
-					<option value={KEEP}>変更しない</option>
-					{#each PRIORITIES as p (p)}<option value={p}>{PRIORITY_LABEL[p]}</option>{/each}
+					<option value={KEEP}>{m.bulk_keep()}</option>
+					{#each PRIORITIES as p (p)}<option value={p}>{priorityLabel(p)}</option>{/each}
 				</select>
 
-				<label for="bulk-assignee-mode">担当者</label>
+				<label for="bulk-assignee-mode">{fieldLabel('assignee')}</label>
 				<div class="stack">
 					<select
 						id="bulk-assignee-mode"
@@ -256,24 +256,24 @@
 						bind:value={assigneeMode}
 						disabled={!editable}
 					>
-						<option value="keep">変更しない</option>
-						<option value="replace">置き換える</option>
-						<option value="none">なし</option>
+						<option value="keep">{m.bulk_keep()}</option>
+						<option value="replace">{m.bulk_replace()}</option>
+						<option value="none">{m.bulk_none()}</option>
 					</select>
 					{#if assigneeMode === 'replace'}
-						<span id="bulk-assignees-label" class="sr-only">置き換える担当者</span>
+						<span id="bulk-assignees-label" class="sr-only">{m.bulk_replace_assignees()}</span>
 						<MultiSelect
 							id="bulk-assignees"
 							name="assigneeIds"
 							options={assignees.map((u) => ({ value: u.id, label: u.name, avatar: u }))}
 							bind:selected={assigneeIds}
-							placeholder="担当者を選ぶ"
+							placeholder={m.bulk_pick_assignees()}
 							disabled={!editable}
 						/>
 					{/if}
 				</div>
 
-				<label for="bulk-category-mode">カテゴリー</label>
+				<label for="bulk-category-mode">{fieldLabel('category')}</label>
 				<div class="stack">
 					<select
 						id="bulk-category-mode"
@@ -281,67 +281,69 @@
 						bind:value={categoryMode}
 						disabled={!editable}
 					>
-						<option value="keep">変更しない</option>
-						<option value="replace">置き換える</option>
-						<option value="none">なし</option>
+						<option value="keep">{m.bulk_keep()}</option>
+						<option value="replace">{m.bulk_replace()}</option>
+						<option value="none">{m.bulk_none()}</option>
 					</select>
 					{#if categoryMode === 'replace'}
-						<span id="bulk-categories-label" class="sr-only">置き換えるカテゴリー</span>
+						<span id="bulk-categories-label" class="sr-only">
+							{m.bulk_replace_categories()}
+						</span>
 						<MultiSelect
 							id="bulk-categories"
 							name="categoryIds"
 							options={categories.map((c) => ({ value: c.id, label: c.name }))}
 							bind:selected={categoryIds}
-							placeholder="カテゴリーを選ぶ"
+							placeholder={m.bulk_pick_categories()}
 							disabled={!editable}
 						/>
 					{/if}
 				</div>
 
-				<label for="bulk-milestone">マイルストーン</label>
+				<label for="bulk-milestone">{fieldLabel('milestone')}</label>
 				<select id="bulk-milestone" class="select" bind:value={milestoneId} disabled={!editable}>
-					<option value={KEEP}>変更しない</option>
-					<option value="">なし</option>
-					{#each openMilestones as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+					<option value={KEEP}>{m.bulk_keep()}</option>
+					<option value="">{m.bulk_none()}</option>
+					{#each openMilestones as ms (ms.id)}<option value={ms.id}>{ms.name}</option>{/each}
 				</select>
 
-				<label for="bulk-start-mode">開始日</label>
+				<label for="bulk-start-mode">{fieldLabel('startDate')}</label>
 				<div class="stack">
 					<select id="bulk-start-mode" class="select" bind:value={startMode} disabled={!editable}>
-						<option value="keep">変更しない</option>
-						<option value="set">日付を指定</option>
-						<option value="none">なし</option>
+						<option value="keep">{m.bulk_keep()}</option>
+						<option value="set">{m.bulk_set_date()}</option>
+						<option value="none">{m.bulk_none()}</option>
 					</select>
 					{#if startMode === 'set'}
 						<input
 							class="input"
 							type="date"
-							aria-label="開始日の日付"
+							aria-label={m.bulk_start_date_value()}
 							bind:value={startDate}
 							disabled={!editable}
 						/>
 					{/if}
 				</div>
 
-				<label for="bulk-due-mode">期限日</label>
+				<label for="bulk-due-mode">{fieldLabel('dueDate')}</label>
 				<div class="stack">
 					<select id="bulk-due-mode" class="select" bind:value={dueMode} disabled={!editable}>
-						<option value="keep">変更しない</option>
-						<option value="set">日付を指定</option>
-						<option value="none">なし</option>
+						<option value="keep">{m.bulk_keep()}</option>
+						<option value="set">{m.bulk_set_date()}</option>
+						<option value="none">{m.bulk_none()}</option>
 					</select>
 					{#if dueMode === 'set'}
 						<input
 							class="input"
 							type="date"
-							aria-label="期限日の日付"
+							aria-label={m.bulk_due_date_value()}
 							bind:value={dueDate}
 							disabled={!editable}
 						/>
 					{/if}
 				</div>
 
-				<label for="bulk-comment">コメント</label>
+				<label for="bulk-comment">{m.bulk_comment()}</label>
 				<textarea id="bulk-comment" class="input" rows="3" bind:value={comment} disabled={!editable}
 				></textarea>
 			</div>
@@ -349,33 +351,37 @@
 		{#if progress && phase !== 'finished'}
 			<div class="progress">
 				<progress max={Math.max(progress.total, 1)} value={progress.done}></progress>
-				<span class="tabular-nums">{count(progress.done)} / {count(progress.total)} 件</span>
+				<span class="tabular-nums">
+					{m.list_progress({ done: count(progress.done), total: count(progress.total) })}
+				</span>
 			</div>
 		{/if}
 		{#if phase === 'stopped'}
-			<p role="status">{count(done)} 件を変更したところで止まりました</p>
+			<p role="status">{m.bulk_stopped({ count: count(done) })}</p>
 		{/if}
 		{#if message}<FormAlert {message} />{/if}
 	</div>
 	<div class="actions">
 		{#if phase === 'running'}
 			<button type="button" class="btn btn-outline" onclick={() => controller?.abort()}>
-				キャンセル
+				{m.list_cancel()}
 			</button>
 		{:else if phase === 'edit'}
 			<button type="button" class="btn btn-outline" onclick={() => dialog?.close()}>
-				キャンセル
+				{m.list_cancel()}
 			</button>
 			<button type="button" class="btn btn-primary" disabled={!canSubmit} onclick={run}>
-				変更する
+				{m.bulk_submit()}
 			</button>
 		{:else if phase === 'stopped'}
 			<button type="button" class="btn btn-outline" onclick={() => (phase = 'finished')}>
-				ここでやめる
+				{m.bulk_stop_here()}
 			</button>
-			<button type="button" class="btn btn-primary" onclick={run}>続きから</button>
+			<button type="button" class="btn btn-primary" onclick={run}>{m.bulk_resume()}</button>
 		{:else}
-			<button type="button" class="btn btn-primary" onclick={() => dialog?.close()}>閉じる</button>
+			<button type="button" class="btn btn-primary" onclick={() => dialog?.close()}>
+				{m.list_close()}
+			</button>
 		{/if}
 	</div>
 </dialog>

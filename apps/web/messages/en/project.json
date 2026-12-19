@@ -1,3 +1,275 @@
 {
-	"$schema": "https://inlang.com/schema/inlang-message-format"
+	"$schema": "https://inlang.com/schema/inlang-message-format",
+	"list_tab_list": "List",
+	"list_tab_board": "Board",
+	"list_tab_timeline": "Timeline",
+	"list_tab_settings": "Settings",
+	"list_tabs_label": "Project tabs",
+	"list_new_issue": "New issue",
+	"list_archived_readonly": "This project is archived (read-only).",
+	"list_all": "All",
+	"list_not_set": "Not set",
+	"list_unassigned": "Unassigned",
+	"list_name_separator": ", ",
+	"list_close": "Close",
+	"list_cancel": "Cancel",
+	"list_loading": "Loading…",
+	"list_filter_submit": "Filter",
+	"list_progress": "{done} / {total}",
+	"list_count": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} issue",
+				"countPlural=other": "{count} issues"
+			}
+		}
+	],
+	"list_count_range": "{from}–{to} of {total}",
+	"list_subtask_of": "Subtask of {key}",
+	"list_col_key": "Key",
+	"list_col_project": "Project",
+	"list_col_due": "Due",
+	"list_col_created": "Created",
+	"list_col_updated": "Updated",
+	"list_sort_by": "Sort by {label}",
+	"list_table_label": "Issues",
+	"list_bulk_edit": "Bulk edit",
+	"list_export_csv": "Export CSV",
+	"list_unscheduled_hint": "Showing only issues with no start date or due date (issues not shown on the timeline).",
+	"list_clear_dates_filter": "Clear the date filter",
+	"list_no_match": "No issues match the filters",
+	"list_change_filters": "Try changing the filters.",
+	"list_clear_filters": "Clear filters",
+	"list_empty_open": "No open issues",
+	"list_empty_archived": "This project is archived.",
+	"list_empty_open_hint": "To see done issues, choose \"All\". To create an issue, use \"New issue\" at the top right.",
+	"list_select_page": "Select all issues on this page",
+	"list_select_issue": "Select {key}",
+	"list_purge_already": "Already permanently deleted.",
+	"list_purged": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Permanently deleted {count} issue.",
+				"countPlural=other": "Permanently deleted {count} issues."
+			}
+		}
+	],
+	"list_deleted_summary": "Deleted issues ({count})",
+	"list_deleted_by": "Deleted by {name} on {date}",
+	"list_purge_title": "Permanently delete issues",
+	"list_purge_all_desc": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Permanently delete {count} deleted issue.\nIts comments, history, and attachments are deleted too. This can't be undone.",
+				"countPlural=other": "Permanently delete {count} deleted issues.\nTheir comments, history, and attachments are deleted too. This can't be undone."
+			}
+		}
+	],
+	"list_purge_one_desc": "Permanently delete {key} \"{title}\".\nIts comments, history, and attachments are deleted too. This can't be undone.",
+	"list_purge_confirm": "Delete permanently",
+	"list_purge_all": "Delete all permanently",
+	"list_purge": "Delete permanently",
+	"list_sheet_open_in_tab": "Open the issue in a new tab",
+	"list_sheet_not_found": "Issue not found",
+	"list_sheet_load_failed": "Couldn't load the issue.",
+	"list_retry": "Retry",
+	"filter_not_done": "Not done",
+	"filter_milestone_completed": "{name} (completed)",
+	"filter_reporter": "Reporter",
+	"filter_keyword": "Keyword",
+	"filter_keyword_placeholder": "Enter keywords",
+	"filter_keyword_title": "Searches titles, descriptions, comments, and issue keys. Separate words with spaces to find issues that contain all of them.",
+	"filter_details": "More filters",
+	"filter_details_count": "More filters ({count})",
+	"filter_reporter_me": "Show only issues I reported",
+	"filter_reporter_me_off": "Stop showing only issues I reported",
+	"filter_assignee_me": "Show only issues assigned to me",
+	"filter_assignee_me_off": "Stop showing only issues assigned to me",
+	"filter_due_any": "Any",
+	"filter_due_overdue": "Overdue",
+	"filter_due_week": "This week",
+	"filter_due_month": "This month",
+	"filter_due_range": "Date range",
+	"filter_due_from": "Due date from",
+	"filter_due_to": "Due date to",
+	"bulk_pick_failed": "Couldn't select the issues. Please try again.",
+	"bulk_over_limit": "More than {max} issues. Narrow down the filters.",
+	"bulk_selected_count": "{count} selected",
+	"bulk_pick_all": "Select all {count} matching issues",
+	"bulk_clear_selection": "Clear selection",
+	"bulk_edit_selected": "Edit selected issues",
+	"bulk_end": "Exit",
+	"bulk_failed": "Couldn't apply the changes. Please try again.",
+	"bulk_title": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Edit {count} issue",
+				"countPlural=other": "Edit {count} issues"
+			}
+		}
+	],
+	"bulk_done": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Changed {count} issue.",
+				"countPlural=other": "Changed {count} issues."
+			}
+		}
+	],
+	"bulk_skipped": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} issue wasn't changed.",
+				"countPlural=other": "{count} issues weren't changed."
+			}
+		}
+	],
+	"bulk_keep": "No change",
+	"bulk_none": "None",
+	"bulk_replace": "Replace",
+	"bulk_replace_assignees": "New assignees",
+	"bulk_pick_assignees": "Choose assignees",
+	"bulk_replace_categories": "New categories",
+	"bulk_pick_categories": "Choose categories",
+	"bulk_set_date": "Set a date",
+	"bulk_start_date_value": "New start date",
+	"bulk_due_date_value": "New due date",
+	"bulk_comment": "Comment",
+	"bulk_stopped": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Stopped after changing {count} issue.",
+				"countPlural=other": "Stopped after changing {count} issues."
+			}
+		}
+	],
+	"bulk_submit": "Apply changes",
+	"bulk_stop_here": "Stop here",
+	"bulk_resume": "Continue",
+	"export_failed": "Couldn't export the CSV. Please try again.",
+	"export_over_limit": "More than {max} issues. Narrow down the filters before exporting.",
+	"export_list_changed": "The issue list changed during the export. Please try again.",
+	"export_replaced": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Replaced {count} character not in Shift_JIS with \"?\". Choose UTF-8 to keep it as is.",
+				"countPlural=other": "Replaced {count} characters not in Shift_JIS with \"?\". Choose UTF-8 to keep them as is."
+			}
+		}
+	],
+	"export_summary": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Exports {count} issue with the current filters and sort order.",
+				"countPlural=other": "Exports {count} issues with the current filters and sort order."
+			}
+		}
+	],
+	"export_encoding": "Encoding",
+	"export_sjis": "Shift_JIS (for Excel)",
+	"export_submit": "Export",
+	"board_move_failed_title": "Couldn't change the status",
+	"board_move_failed": "This issue can't be moved.",
+	"board_assignees_more": "{name} +{count}",
+	"board_load_more": "Show more ({count} left)",
+	"board_done_in_list": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "View {count} earlier done issue in the list",
+				"countPlural=other": "View {count} earlier done issues in the list"
+			}
+		}
+	],
+	"board_more_in_list": "View {count} more in the list",
+	"timeline_group_none": "None",
+	"timeline_scale_day": "Day",
+	"timeline_scale_week": "Week",
+	"timeline_dates_failed": "This issue's dates can't be changed.",
+	"timeline_from": "From",
+	"timeline_today": "Today",
+	"timeline_prev": "Previous period",
+	"timeline_next": "Next period",
+	"timeline_scale": "Scale",
+	"timeline_group": "Group by",
+	"timeline_unscheduled_hint": "Some issues have no start date or due date. Issues without dates aren't shown on the timeline.",
+	"timeline_new_tab": "Opens in a new tab",
+	"timeline_unscheduled_link": "View issues without dates in the list",
+	"timeline_empty": "No issues to show",
+	"timeline_too_many": "There are many issues with dates, so only the {count} closest to the start of the view are shown. Filter by assignee or milestone.",
+	"timeline_no_milestone": "No milestone",
+	"timeline_label_width": "Issue name column width",
+	"timeline_label_width_title": "Drag to resize the column (double-click to reset)",
+	"timeline_group_count_title": "Done / total",
+	"timeline_release": "{name} (release {date})",
+	"my_issues_title": "My issues",
+	"my_issues_desc": "Issues in your projects, with the nearest due dates first.",
+	"my_issues_role": "Show",
+	"my_issues_assigned": "Assigned to me",
+	"my_issues_reported": "Reported by me",
+	"my_issues_empty": "No matching issues",
+	"my_issues_empty_reported": "Issues you report appear here.",
+	"my_issues_empty_assigned": "Issues assigned to you appear here.",
+	"watching_note_saved": "Note saved.",
+	"watching_unwatched": "Stopped watching the issue.",
+	"watching_title": "Watching",
+	"watching_desc": "Issues you watch, with the most recently updated first.",
+	"watching_show": "Show",
+	"watching_unread": "Unread",
+	"watching_empty_unread": "No unread issues",
+	"watching_empty": "You aren't watching any issues",
+	"watching_empty_hint": "Use \"Watch\" on an issue to add it here.",
+	"watching_table_label": "Watched issues",
+	"watching_col_note": "Note",
+	"watching_col_actions": "Actions",
+	"watching_note_label": "Note for {key}",
+	"watching_save": "Save",
+	"watching_edit_note_label": "Edit the note for {key}",
+	"watching_edit_note": "Edit note",
+	"watching_unwatch_label": "Unwatch {key}",
+	"watching_unwatch": "Unwatch",
+	"notifications_open_failed": "Couldn't open the notification.",
+	"notifications_read_failed": "Couldn't mark the notifications as read.",
+	"notifications_title": "Notifications",
+	"notifications_summary": "{summary}",
+	"notifications_unread": "Unread",
+	"notifications_mark_all": "Mark all as read",
+	"notifications_empty": "No notifications",
+	"notifications_load_failed": "Couldn't load more.",
+	"notifications_retry": "Try again",
+	"notifications_more": "Show more",
+	"home_title": "Projects",
+	"home_desc": "The projects you belong to.",
+	"home_new_project": "New project",
+	"home_empty": "You aren't in any projects yet",
+	"home_empty_admin": "Create your first project.",
+	"home_empty_member": "Wait for an admin to invite you.",
+	"home_updated": "Updated {date}",
+	"home_archived": "Archived ({count})",
+	"home_archived_tag": "Archived",
+	"pager_label": "Pagination",
+	"pager_prev": "Previous",
+	"pager_next": "Next",
+	"pager_page": "Page {page}",
+	"select_placeholder": "Select",
+	"select_no_options": "No options"
 }
