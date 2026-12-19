@@ -174,7 +174,7 @@ describe('updateIssueWithComment', () => {
 		for (const input of [{}, { status: 'todo', body: '  \n ' }, { assigneeIds: [member.id] }]) {
 			await expect(updateIssueWithComment(as(admin), 'ACME', 1, input)).rejects.toMatchObject({
 				code: 'validation',
-				message: EMPTY_BAR_MESSAGE
+				message: EMPTY_BAR_MESSAGE()
 			});
 		}
 		expect((await detail()).comments).toEqual([]);

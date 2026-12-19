@@ -2,6 +2,7 @@
 // Svelte と $lib/server を import しない（ブラウザと Node のテストからも使う）
 import { toIsoDate } from '#lib/backlog-issues.ts';
 import { BACKLOG_EXPORT_COLUMNS } from '#lib/backlog-export-columns.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 export const CUSTOM_FIELD_TYPES = [
 	'text',
@@ -54,9 +55,10 @@ export function isReservedFieldName(name: string): boolean {
 }
 
 const NUMBER = /^-?\d{1,12}(?:\.\d{1,4})?$/;
-const NUMBER_MESSAGE = '数値で入力してください（整数12桁・小数4桁まで）';
-const DATE_MESSAGE = '日付の形式が正しくありません';
-const ITEM_MESSAGE = '選択肢が見つかりません';
+// 文言は検証するとき（リクエストの言語で）に作る
+const NUMBER_MESSAGE = () => m.error_issue_custom_number();
+const DATE_MESSAGE = () => m.error_date_format();
+const ITEM_MESSAGE = () => m.error_issue_custom_item_not_found();
 
 /** 選択肢の ID を選択肢の順に並べ直し、知らない ID を落とす */
 const inItemOrder = (def: CustomFieldDef, ids: string[]): string[] =>
@@ -84,12 +86,12 @@ export function parseCustomValue(
 
 	if (hasItems(def.type)) {
 		// 単一の形式は配列を受けない。複数の形式は文字列 1 つも ID 1 つとして受ける（フォームは 1 つだけ送る）
-		if (list !== null && !isMulti(def.type)) return fail(ITEM_MESSAGE);
+		if (list !== null && !isMulti(def.type)) return fail(ITEM_MESSAGE());
 		const ids = list ?? (typeof raw === 'string' ? [raw] : null);
-		if (ids === null) return fail(ITEM_MESSAGE);
+		if (ids === null) return fail(ITEM_MESSAGE());
 		const given = ids.filter((x) => x.trim() !== '');
 		if (given.length === 0) return unset;
-		if (given.some((id) => !def.items.some((it) => it.id === id))) return fail(ITEM_MESSAGE);
+		if (given.some((id) => !def.items.some((it) => it.id === id))) return fail(ITEM_MESSAGE());
 		return { ok: true, value: isMulti(def.type) ? inItemOrder(def, given) : given[0] };
 	}
 
@@ -97,10 +99,10 @@ export function parseCustomValue(
 	if (list !== null) return fail(messageFor(def.type));
 
 	if (def.type === 'number') {
-		if (typeof raw !== 'string' && typeof raw !== 'number') return fail(NUMBER_MESSAGE);
+		if (typeof raw !== 'string' && typeof raw !== 'number') return fail(NUMBER_MESSAGE());
 		const s = String(raw).trim();
 		if (s === '') return unset;
-		return NUMBER.test(s) ? { ok: true, value: Number(s) } : fail(NUMBER_MESSAGE);
+		return NUMBER.test(s) ? { ok: true, value: Number(s) } : fail(NUMBER_MESSAGE());
 	}
 
 	if (typeof raw !== 'string') return fail(messageFor(def.type));
@@ -112,7 +114,7 @@ export function parseCustomValue(
 			/^\d{4}-\d{2}-\d{2}$/.test(s) &&
 			!Number.isNaN(Date.parse(`${s}T00:00:00Z`)) &&
 			new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
-		return valid ? { ok: true, value: s } : fail(DATE_MESSAGE);
+		return valid ? { ok: true, value: s } : fail(DATE_MESSAGE());
 	}
 	if (def.type === 'text') {
 		return raw.length > CUSTOM_TEXT_MAX || /[\r\n]/.test(raw)
@@ -128,11 +130,11 @@ export function parseCustomValue(
 
 /** 形が合わない・上限を超えたときの文言 */
 function messageFor(type: CustomFieldType): string {
-	if (type === 'number') return NUMBER_MESSAGE;
-	if (type === 'date') return DATE_MESSAGE;
-	if (type === 'textarea') return '10,000文字以内で入力してください';
-	if (hasItems(type)) return ITEM_MESSAGE;
-	return '255文字以内で、改行なしで入力してください';
+	if (type === 'number') return NUMBER_MESSAGE();
+	if (type === 'date') return DATE_MESSAGE();
+	if (type === 'textarea') return m.error_issue_custom_textarea_too_long();
+	if (hasItems(type)) return ITEM_MESSAGE();
+	return m.error_issue_custom_text_invalid();
 }
 
 /**

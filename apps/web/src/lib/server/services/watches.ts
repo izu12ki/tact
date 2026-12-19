@@ -11,6 +11,7 @@ import type { DB } from '../db';
 import { inList } from '../db/limits';
 import { issue, issueStatus, project, projectMember, watch } from '../db/schema';
 import { AppError } from '../errors';
+import { m } from '#lib/paraglide/messages.js';
 import { parse } from '../validation';
 import {
 	assertNotDeleted,
@@ -31,7 +32,7 @@ async function loadTarget(ctx: AppContext, key: string, number: number) {
 		issueStateQuery(ctx.db, ofProject(ctx.db, key), number)
 	]);
 	const p = checkProjectAccess(ctx, access);
-	if (!target) throw new AppError('not_found', '課題が見つかりません');
+	if (!target) throw new AppError('not_found', m.error_issue_not_found());
 	return { project: p, issue: target };
 }
 
@@ -60,7 +61,7 @@ const NoteInput = v.object({
 	note: v.pipe(
 		v.string(),
 		v.trim(),
-		v.maxLength(WATCH_NOTE_MAX, `メモは ${WATCH_NOTE_MAX} 文字以内で入力してください`)
+		v.maxLength(WATCH_NOTE_MAX, () => m.error_watch_note_too_long({ max: WATCH_NOTE_MAX }))
 	)
 });
 
@@ -78,7 +79,7 @@ export async function updateWatchNote(
 		.set({ note })
 		.where(and(eq(watch.userId, ctx.actor.id), eq(watch.issueId, target.id)))
 		.returning({ issueId: watch.issueId });
-	if (updated.length === 0) throw new AppError('not_found', 'ウォッチしていない課題です');
+	if (updated.length === 0) throw new AppError('not_found', m.error_watch_not_watching());
 }
 
 /** 自分が見られるプロジェクト（管理者はすべて、ほかは参加しているもの）のうち、アーカイブしていないもの */
