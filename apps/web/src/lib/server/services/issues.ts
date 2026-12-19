@@ -65,6 +65,7 @@ import {
 } from '../db/schema';
 import { AppError } from '../errors';
 import { notify } from '../notifications';
+import { hitQuery, type Limit } from '../ratelimit';
 import { dispatchWebhooks } from '../webhooks/dispatch';
 import { emptyToNull, parse } from '../validation';
 import { linkAttachmentsQuery } from './attachment-links';
@@ -465,6 +466,40 @@ function dueCond(due: DueFilter | undefined): SQL | undefined {
  */
 const KEYWORD_TERMS_MAX = 10;
 
+/** キーワードを空白（全角を含む）で区切った語。同じ語は 1 つにし、KEYWORD_TERMS_MAX 個まで */
+function keywordTerms(q: string | undefined): string[] {
+	return [...new Set(q?.split(/\s+/).filter(Boolean))].slice(0, KEYWORD_TERMS_MAX);
+}
+
+/** キーワード検索の回数の上限（人ごと）。課題一覧・CSV 出力・まとめて操作・API を合わせて数える */
+export const KEYWORD_SEARCH_LIMIT: Limit = { windowMs: 60_000, max: 30 };
+
+/**
+ * キーワードで絞る読み取り（listFilterConds などに q を渡すもの）の前に呼ぶ。キーワードは索引で探せず、
+ * 絞り込んだ課題の本文とコメントをすべて読む（課題とコメントの多いプロジェクトでは 1 回で数万行）。
+ * そこで、読み始める前にプロジェクトに入れるかを確かめ（ほかの読み取りと同じ batch に入れると、入れない人でも読ませられる）、
+ * 人ごとの回数を数える（繰り返して D1 の 1 日の読み取りの上限を使い切られないように）。キーワードがなければ何もしない
+ */
+export async function guardKeywordSearch(
+	ctx: AppContext,
+	key: string,
+	q: string | undefined
+): Promise<void> {
+	if (keywordTerms(q).length === 0) return;
+	// 回数は書き込みなので、読み取りの batch（ctx.readBatch）ではなく db.batch で一緒に送る（1 往復）
+	const [access, [hit]] = await ctx.db.batch([
+		projectAccessRead(ctx, key),
+		hitQuery(ctx.db, `app:keyword:${ctx.actor.id}`, KEYWORD_SEARCH_LIMIT)
+	]);
+	checkProjectAccess(ctx, access);
+	if (hit.count > KEYWORD_SEARCH_LIMIT.max) {
+		throw new AppError(
+			'rate_limited',
+			'キーワード検索が多すぎます。1 分ほどおいてから再度お試しください'
+		);
+	}
+}
+
 /**
  * 空白（全角を含む）で区切った語をすべて含む課題（Backlog のキーワード検索と同じく AND）。
  * 語ごとに、タイトル・本文・コメントのどれかに含まれれば当たる（Backlog のキーワード検索と同じ範囲）。
@@ -472,7 +507,7 @@ const KEYWORD_TERMS_MAX = 10;
  * 「OLD-12」のような課題キーの形は、Backlog から取り込んだ課題の元のキーとも比べる
  */
 function keywordCond(projectKey: string, q: string | undefined): SQL | undefined {
-	const terms = [...new Set(q?.split(/\s+/).filter(Boolean))].slice(0, KEYWORD_TERMS_MAX);
+	const terms = keywordTerms(q);
 	if (terms.length === 0) return undefined;
 	// キーは URL から来ることがある（一覧の batch はプロジェクトの行を待たない）。正規表現の記号は文字として扱う
 	const key = projectKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

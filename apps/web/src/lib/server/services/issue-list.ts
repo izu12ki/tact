@@ -19,6 +19,7 @@ import { customFieldsQuery, toCustomFieldDef } from './custom-fields';
 import { categoriesQuery, milestonesQuery } from './issue-fields';
 import {
 	deletedIssuesQuery,
+	guardKeywordSearch,
 	listFilterConds,
 	issueListViewQuery,
 	parentByNumberQuery,
@@ -154,6 +155,7 @@ export async function getIssueListRows(
 	const { db } = ctx;
 	const offset = (page - 1) * ISSUE_PAGE_SIZE;
 	const filtered = !isDefaultListFilters(filters);
+	await guardKeywordSearch(ctx, key, filters.q);
 	const where = filtered ? listFilterConds(key, ofProject(db, key), filters) : undefined;
 	const [access, issues, [{ total }], assignees, categories, milestones, deletedIssues, types] =
 		await ctx.readBatch([

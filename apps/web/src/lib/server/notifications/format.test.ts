@@ -32,6 +32,25 @@ describe('excerpt', () => {
 			'画面 @田中'
 		);
 	});
+	it('リンク先の括弧（1 段まで）も含めてリンクを文字にする。文字に [ があるときは後ろの [ からをリンクとみなす', () => {
+		expect(excerpt('[資料](https://x/(y)) と ![図](/a.png "題")', 200)).toBe('資料 と 図');
+		expect(excerpt('[a[b](u)', 200)).toBe('[ab');
+	});
+
+	it('長いコメントは先頭だけを読む', () => {
+		expect(excerpt('あ'.repeat(5000) + '[x](y)', 80)).toBe('あ'.repeat(80) + '…');
+	});
+
+	it('閉じていない [ や ]( が並んだコメントでも時間がかからない（通知の一覧 1 ページ分）', () => {
+		const units = ['[', '[](', '![', '![](', '[a](', '([](', '[x]((', '@[', '`', '```\n'];
+		const start = performance.now();
+		for (const u of units) {
+			const body = u.repeat(Math.ceil(20_000 / u.length)).slice(0, 20_000);
+			for (let i = 0; i < 25; i++) excerpt(body, 80);
+		}
+		expect(performance.now() - start).toBeLessThan(100);
+	});
+
 	it('max 文字を超えたら切って … を付ける（サロゲートペアを壊さない）', () => {
 		expect(excerpt('あいうえお', 3)).toBe('あいう…');
 		expect(excerpt('😀😀😀', 2)).toBe('😀😀…');
