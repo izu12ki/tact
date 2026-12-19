@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
 	import { reactorsLabel, type ReactionGroup } from '#lib/reactions.ts';
 	import EmojiGlyph from './EmojiGlyph.svelte';
 	import ReactionPicker from './ReactionPicker.svelte';
@@ -37,7 +38,7 @@
 					<span class="count">{g.users.length}</span>
 				</button>
 				<span id={tipId} role="tooltip" class="tip">
-					{reactorsLabel(g.users)} が {g.emoji} でリアクションしました
+					{m.reaction_tooltip({ names: reactorsLabel(g.users), emoji: g.emoji })}
 				</span>
 			</span>
 		{/each}

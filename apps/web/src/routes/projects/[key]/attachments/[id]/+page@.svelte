@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { formatBytes } from '#lib/attachment-rules.ts';
 	import { downloadUrl } from '#lib/download.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { getAttachment } from './attachment.remote';
 
@@ -19,7 +20,7 @@
 		try {
 			await downloadUrl(attachment.url, attachment.filename);
 		} catch {
-			toast.error('ダウンロードできませんでした');
+			toast.error(m.issue_download_failed());
 		} finally {
 			downloading = false;
 		}
@@ -36,11 +37,12 @@
 	<p class="m-0 text-sm text-muted-foreground">{formatBytes(attachment.size)}</p>
 	<div class="flex flex-wrap items-center gap-3">
 		<button type="button" class="btn btn-primary" disabled={downloading} onclick={download}>
-			<Download class="size-4" /> ダウンロード
+			<Download class="size-4" />
+			{m.attach_download()}
 		</button>
 		{#if attachment.issue}
 			<a href={`/projects/${attachment.issue.key}/issues/${attachment.issue.number}`}>
-				{attachment.issue.key}-{attachment.issue.number} の課題へ
+				{m.attach_go_to_issue({ key: `${attachment.issue.key}-${attachment.issue.number}` })}
 			</a>
 		{/if}
 	</div>

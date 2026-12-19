@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Ellipsis, Link } from '@lucide/svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 
 	interface Props {
@@ -24,9 +25,9 @@
 		close(true);
 		try {
 			await navigator.clipboard.writeText(url);
-			toast.success('コピーしました');
+			toast.success(m.issue_copied());
 		} catch {
-			toast.error('コピーできませんでした');
+			toast.error(m.issue_copy_failed());
 		}
 	}
 </script>
@@ -34,12 +35,12 @@
 <svelte:window onpointerdown={closeOnOutside} onkeydown={closeOnEscape} />
 
 <details class="comment-menu" bind:this={root}>
-	<summary class="icon-btn" aria-label="コメントの操作" title="コメントの操作">
+	<summary class="icon-btn" aria-label={m.comment_menu()} title={m.comment_menu()}>
 		<Ellipsis />
 	</summary>
 	<div class="menu">
 		<button type="button" class="item" onclick={copyUrl}>
-			<Link size={14} />URLをコピー
+			<Link size={14} />{m.comment_copy_url()}
 		</button>
 	</div>
 </details>

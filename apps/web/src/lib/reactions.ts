@@ -1,3 +1,5 @@
+import { m } from '#lib/paraglide/messages.js';
+
 /** コメントに付けられる絵文字。並び順はピッカーの表示順 */
 export const REACTION_EMOJIS = ['👍', '❤️', '😄', '🎉', '🙏', '👀', '🚀', '✅'] as const;
 export type ReactionEmoji = (typeof REACTION_EMOJIS)[number];
@@ -11,7 +13,8 @@ export interface ReactionGroup {
 export function reactorsLabel(users: { name: string }[], max = 10): string {
 	const names = users.slice(0, max).map((u) => u.name);
 	const rest = users.length - names.length;
-	return `${names.join('、')}${rest > 0 ? ` 他 ${rest} 人` : ''}`;
+	const list = names.join(m.issue_list_separator());
+	return rest > 0 ? m.reaction_others({ names: list, count: rest }) : list;
 }
 
 /** 自分のリアクションを付け外しした後の一覧（楽観的更新用）。絵文字の並びは最初に付いた順を保つ */

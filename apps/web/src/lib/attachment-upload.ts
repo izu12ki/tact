@@ -1,7 +1,7 @@
 import type { Attachment } from 'svelte/attachments';
+import { m } from '#lib/paraglide/messages.js';
 import {
 	MAX_ATTACHMENT_BYTES,
-	TOO_LARGE_MESSAGE,
 	markdownFor,
 	shouldUploadPaste,
 	uploadSeparator
@@ -16,7 +16,7 @@ export interface UploadResult {
 }
 
 export async function uploadFile(projectKey: string, file: File): Promise<UploadResult> {
-	if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(TOO_LARGE_MESSAGE);
+	if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(m.attach_too_large());
 	const body = new FormData();
 	body.append('file', file);
 	const res = await fetch(`/projects/${projectKey}/attachments`, {
@@ -26,7 +26,7 @@ export async function uploadFile(projectKey: string, file: File): Promise<Upload
 	});
 	if (!res.ok) {
 		const data = (await res.json().catch(() => null)) as { message?: string } | null;
-		throw new Error(data?.message ?? 'アップロードに失敗しました');
+		throw new Error(data?.message ?? m.attach_upload_failed());
 	}
 	return res.json();
 }
@@ -41,7 +41,7 @@ const uploading = new Map<HTMLFormElement, number>();
 function blockSubmit(e: SubmitEvent) {
 	e.preventDefault();
 	e.stopImmediatePropagation();
-	toast.error('アップロードが終わってから送信してください');
+	toast.error(m.attach_wait_upload());
 }
 
 /** アップロード中は form の送信を止める。返した関数で解除する */
@@ -60,7 +60,7 @@ export function trackUpload(form: HTMLFormElement | null): () => void {
 
 /** カーソル位置にプレースホルダを入れてアップロードし、終わったらリンクに置き換える（失敗時は消す） */
 async function insertUpload(el: HTMLTextAreaElement, projectKey: string, file: File) {
-	const placeholder = `![アップロード中: ${file.name.replace(/[[\]]/g, '')}]()`;
+	const placeholder = `![${m.attach_uploading({ name: file.name.replace(/[[\]]/g, '') })}]()`;
 	const separator = uploadSeparator(el.value.slice(0, el.selectionStart));
 	el.setRangeText(separator + placeholder, el.selectionStart, el.selectionEnd, 'end');
 	notify(el);
@@ -70,7 +70,7 @@ async function insertUpload(el: HTMLTextAreaElement, projectKey: string, file: F
 	try {
 		replacement = markdownFor(await uploadFile(projectKey, file));
 	} catch (e) {
-		toast.error(e instanceof Error ? e.message : 'アップロードに失敗しました');
+		toast.error(e instanceof Error ? e.message : m.attach_upload_failed());
 	} finally {
 		done();
 	}

@@ -22,7 +22,8 @@
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
 	import { submitOnShortcut, submitShortcut } from '#lib/submit-shortcut.ts';
-	import { PRIORITIES, PRIORITY_LABEL, milestoneLabel } from '#lib/labels.ts';
+	import { PRIORITIES, fieldLabel, milestoneLabel, priorityLabel } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -101,13 +102,13 @@
 
 {#snippet actions()}
 	<div class="flex justify-end gap-2">
-		<a href={cancelHref} class="btn btn-secondary">キャンセル</a>
+		<a href={cancelHref} class="btn btn-secondary">{m.issue_cancel()}</a>
 		<button
 			type="submit"
 			class="btn btn-primary min-w-24 font-bold"
-			{...submitShortcut('起票する')}
+			{...submitShortcut(m.issue_create())}
 		>
-			起票する
+			{m.issue_create()}
 		</button>
 	</div>
 {/snippet}
@@ -129,10 +130,10 @@
 >
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<h1 class="m-0 text-lg leading-snug font-bold">
-			{data.parent ? '子課題を追加' : '新規課題'}
+			{data.parent ? m.issue_add_subtask() : m.issue_new()}
 			{#if data.parent}
 				<span class="block text-[0.8125rem] font-normal text-muted-foreground">
-					親課題: {data.project.key}-{data.parent.number}
+					{m.issue_parent_ref({ key: `${data.project.key}-${data.parent.number}` })}
 					{data.parent.title}
 				</span>
 			{/if}
@@ -152,7 +153,9 @@
 	{/if}
 	{#if data.issueTypes.length > 0}
 		<div class="flex items-center gap-2">
-			<label for="issue-type" class="text-[0.8125rem] text-muted-foreground">種別</label>
+			<label for="issue-type" class="text-[0.8125rem] text-muted-foreground">
+				{fieldLabel('type')}
+			</label>
 			<select
 				class="select type-select"
 				id="issue-type"
@@ -166,26 +169,26 @@
 			</select>
 		</div>
 	{/if}
-	<label for="issue-title" class="sr-only">タイトル</label>
+	<label for="issue-title" class="sr-only">{fieldLabel('title')}</label>
 	<input
 		class="input title"
 		id="issue-title"
 		name="title"
 		bind:this={titleInput}
 		bind:value={title}
-		placeholder="タイトル"
+		placeholder={fieldLabel('title')}
 		required
 		maxlength={200}
 	/>
 	<div class="sheet">
-		<label for="issue-description" class="sr-only">本文</label>
+		<label for="issue-description" class="sr-only">{fieldLabel('description')}</label>
 		<MarkdownEditor
 			id="issue-description"
 			name="description"
 			bind:value={description}
-			label="本文"
+			label={fieldLabel('description')}
 			rows={10}
-			placeholder="課題の詳細"
+			placeholder={m.issue_description_placeholder()}
 			projectKey={data.project.key}
 			mentionCandidates={data.mentionCandidates}
 		/>
@@ -193,7 +196,9 @@
 			<div class="prop-list prop-list-wide">
 				{#if data.canSetStatus}
 					<div class="prop-row">
-						<label for="issue-status"><CircleDot style="--c: var(--c-blue)" />ステータス</label>
+						<label for="issue-status">
+							<CircleDot style="--c: var(--c-blue)" />{fieldLabel('status')}
+						</label>
 						<select class="select" id="issue-status" name="status">
 							{#each data.statuses as s (s.key)}
 								<option value={s.key}>{s.name}</option>
@@ -202,33 +207,37 @@
 					</div>
 				{/if}
 				<div class="prop-row">
-					<label for="issue-priority"><Flag style="--c: var(--c-orange)" />優先度</label>
+					<label for="issue-priority">
+						<Flag style="--c: var(--c-orange)" />{fieldLabel('priority')}
+					</label>
 					<select class="select" id="issue-priority" name="priority">
 						{#each PRIORITIES as p (p)}
-							<option value={p} selected={p === 'medium'}>{PRIORITY_LABEL[p]}</option>
+							<option value={p} selected={p === 'medium'}>{priorityLabel(p)}</option>
 						{/each}
 					</select>
 				</div>
 				<div class="prop-row">
 					<span class="prop-label" id="issue-category-label">
-						<Tag style="--c: var(--c-amber)" />カテゴリー
+						<Tag style="--c: var(--c-amber)" />{fieldLabel('category')}
 					</span>
 					<div class="min-w-0">
 						<MultiSelect
 							id="issue-category"
 							name="categoryIds"
 							options={data.categories.map((c) => ({ value: c.id, label: c.name }))}
-							placeholder="未設定"
+							placeholder={m.issue_unset()}
 						/>
 					</div>
 				</div>
 				<div class="prop-row">
-					<label for="issue-start-date"><Calendar style="--c: var(--c-lime)" />開始日</label>
+					<label for="issue-start-date">
+						<Calendar style="--c: var(--c-lime)" />{fieldLabel('startDate')}
+					</label>
 					<div><input class="input" id="issue-start-date" type="date" name="startDate" /></div>
 				</div>
 				<div class="prop-row">
 					<label for="issue-estimated-hours">
-						<Hourglass style="--c: var(--c-violet)" />予定時間
+						<Hourglass style="--c: var(--c-violet)" />{fieldLabel('estimatedHours')}
 					</label>
 					<div class="hours-field">
 						<input
@@ -241,7 +250,7 @@
 							max="9999.99"
 							step="any"
 						/>
-						<span>時間</span>
+						<span>{m.issue_hours_unit()}</span>
 					</div>
 				</div>
 			</div>
@@ -249,7 +258,7 @@
 				{#if data.canAssign}
 					<div class="prop-row">
 						<span class="prop-label" id="issue-assignee-label">
-							<UsersRound style="--c: var(--c-pink)" />担当者
+							<UsersRound style="--c: var(--c-pink)" />{fieldLabel('assignee')}
 						</span>
 						<div class="flex flex-wrap items-center gap-2">
 							<div class="assignees">
@@ -258,7 +267,7 @@
 									name="assigneeIds"
 									options={data.assignees.map((u) => ({ value: u.id, label: u.name, avatar: u }))}
 									bind:selected={assigneeIds}
-									placeholder="未割当"
+									placeholder={m.issue_unassigned()}
 								/>
 							</div>
 							{#if meAssignable && data.user && !assigneeIds.includes(data.user.id)}
@@ -267,14 +276,16 @@
 									class="assign-me"
 									onclick={() => data.user && (assigneeIds = [...assigneeIds, data.user.id])}
 								>
-									<UserRoundCheck size={14} />私が担当
+									<UserRoundCheck size={14} />{m.issue_assign_me()}
 								</button>
 							{/if}
 						</div>
 					</div>
 				{/if}
 				<div class="prop-row">
-					<label for="issue-parent"><CornerLeftUp style="--c: var(--c-violet)" />親課題</label>
+					<label for="issue-parent">
+						<CornerLeftUp style="--c: var(--c-violet)" />{fieldLabel('parent')}
+					</label>
 					<div>
 						<input
 							class="input parent"
@@ -282,7 +293,7 @@
 							name="parentNumber"
 							list="issue-parent-options"
 							inputmode="numeric"
-							placeholder="課題番号"
+							placeholder={m.issue_number_placeholder()}
 							value={data.parent ? String(data.parent.number) : ''}
 						/>
 						<datalist id="issue-parent-options">
@@ -294,21 +305,25 @@
 				</div>
 				<div class="prop-row">
 					<label for="issue-milestone">
-						<Milestone style="--c: var(--c-teal)" />マイルストーン
+						<Milestone style="--c: var(--c-teal)" />{fieldLabel('milestone')}
 					</label>
 					<select class="select" id="issue-milestone" name="milestoneId">
-						<option value="">未設定</option>
-						{#each data.milestones as m (m.id)}
-							<option value={m.id}>{milestoneLabel(m)}</option>
+						<option value="">{m.issue_unset()}</option>
+						{#each data.milestones as ms (ms.id)}
+							<option value={ms.id}>{milestoneLabel(ms)}</option>
 						{/each}
 					</select>
 				</div>
 				<div class="prop-row">
-					<label for="issue-due-date"><CalendarClock style="--c: var(--c-red)" />期限日</label>
+					<label for="issue-due-date">
+						<CalendarClock style="--c: var(--c-red)" />{fieldLabel('dueDate')}
+					</label>
 					<div><input class="input" id="issue-due-date" type="date" name="dueDate" /></div>
 				</div>
 				<div class="prop-row">
-					<label for="issue-actual-hours"><Timer style="--c: var(--c-blue)" />実績時間</label>
+					<label for="issue-actual-hours">
+						<Timer style="--c: var(--c-blue)" />{fieldLabel('actualHours')}
+					</label>
 					<div class="hours-field">
 						<input
 							class="input"
@@ -320,7 +335,7 @@
 							max="9999.99"
 							step="any"
 						/>
-						<span>時間</span>
+						<span>{m.issue_hours_unit()}</span>
 					</div>
 				</div>
 			</div>

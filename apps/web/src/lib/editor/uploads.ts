@@ -21,6 +21,7 @@ import {
 } from 'lexical';
 import { shouldUploadPaste } from '#lib/attachment-rules.ts';
 import { trackUpload, uploadFile, type UploadResult } from '#lib/attachment-upload.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { toast } from '#lib/toast.svelte.ts';
 import {
 	$createImageNode,
@@ -135,7 +136,7 @@ export async function insertUploadsIntoEditor(
 			try {
 				result = await upload(projectKey, file);
 			} catch (e) {
-				toast.error(e instanceof Error ? e.message : 'アップロードに失敗しました');
+				toast.error(e instanceof Error ? e.message : m.attach_upload_failed());
 			}
 			inFlight.delete(key);
 			settle(editor, key, result);
@@ -200,8 +201,8 @@ export function registerEditorUploads(
 			(mutations) => {
 				const was = pending.size > 0;
 				const added: string[] = [];
-				for (const [key, m] of mutations) {
-					if (m === 'destroyed') pending.delete(key);
+				for (const [key, mutation] of mutations) {
+					if (mutation === 'destroyed') pending.delete(key);
 					else {
 						pending.add(key);
 						added.push(key);

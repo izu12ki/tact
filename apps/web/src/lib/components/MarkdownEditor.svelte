@@ -13,6 +13,7 @@
 	import type { Format } from '#lib/editor/commands.ts';
 	import type { MarkdownEditorHandle } from '#lib/editor/create-editor.ts';
 	import type { MentionCandidate } from '#lib/mentions.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import AttachButton from './AttachButton.svelte';
 	import EditorMentionMenu from './EditorMentionMenu.svelte';
 	import MentionMenu from './MentionMenu.svelte';
@@ -326,18 +327,33 @@
 	}
 
 	const tools = [
-		{ f: 'bold', label: '太字', icon: Bold, source: () => wrap('**', '**', '太字') },
+		{
+			f: 'bold',
+			label: m.editor_bold,
+			icon: Bold,
+			source: () => wrap('**', '**', m.editor_bold())
+		},
 		{
 			f: 'strikethrough',
-			label: '打ち消し線',
+			label: m.editor_strikethrough,
 			icon: Strikethrough,
-			source: () => wrap('~~', '~~', '打ち消し線')
+			source: () => wrap('~~', '~~', m.editor_strikethrough())
 		},
-		{ f: 'code', label: 'コード', icon: Code, source: code },
-		{ f: 'link', label: 'リンク', icon: Link, source: () => wrap('[', '](https://)', 'リンク') },
-		{ f: 'bullet', label: '箇条書き', icon: List, source: () => prefixLines('- ') },
-		{ f: 'check', label: 'チェックリスト', icon: ListChecks, source: () => prefixLines('- [ ] ') },
-		{ f: 'quote', label: '引用', icon: TextQuote, source: () => prefixLines('> ') }
+		{ f: 'code', label: m.editor_code, icon: Code, source: code },
+		{
+			f: 'link',
+			label: m.editor_link,
+			icon: Link,
+			source: () => wrap('[', '](https://)', m.editor_link())
+		},
+		{ f: 'bullet', label: m.editor_bullet_list, icon: List, source: () => prefixLines('- ') },
+		{
+			f: 'check',
+			label: m.editor_checklist,
+			icon: ListChecks,
+			source: () => prefixLines('- [ ] ')
+		},
+		{ f: 'quote', label: m.editor_quote, icon: TextQuote, source: () => prefixLines('> ') }
 	] as const;
 
 	function runTool(t: (typeof tools)[number]) {
@@ -403,7 +419,7 @@
 			<div class="placeholder" aria-hidden="true">{rest.placeholder}</div>
 		{/if}
 		{#if invalid}
-			<p class="invalid" role="alert">入力してください</p>
+			<p class="invalid" role="alert">{m.editor_required()}</p>
 		{/if}
 		{#if linkOpen}
 			<div class="link-pop">
@@ -411,7 +427,7 @@
 					class="input"
 					type="url"
 					placeholder="https://"
-					aria-label="リンクの URL"
+					aria-label={m.editor_link_url()}
 					aria-invalid={linkError || undefined}
 					aria-describedby={linkError ? linkErrorId : undefined}
 					bind:value={linkUrl}
@@ -421,15 +437,15 @@
 					{@attach (el) => el.focus()}
 				/>
 				{#if linkError}
-					<p class="link-error" id={linkErrorId} role="alert">このURLは使えません</p>
+					<p class="link-error" id={linkErrorId} role="alert">{m.editor_link_invalid()}</p>
 				{/if}
 			</div>
 		{/if}
 	</div>
-	<div class="toolbar" role="toolbar" aria-label="書式">
+	<div class="toolbar" role="toolbar" aria-label={m.editor_toolbar()}>
 		<span class="hint fmt">
-			Markdown が使えます{mentionCandidates ? '・@ でメンション' : ''}{projectKey
-				? '・ファイルは貼り付けかドロップでも添付できます'
+			{m.editor_hint_markdown()}{mentionCandidates ? m.editor_hint_mention() : ''}{projectKey
+				? m.editor_hint_attach()
 				: ''}
 		</span>
 		<span class="fmt" style="flex: 1"></span>
@@ -439,8 +455,8 @@
 				type="button"
 				class="icon-btn fmt"
 				class:active={on}
-				aria-label={t.label}
-				title={t.label}
+				aria-label={t.label()}
+				title={t.label()}
 				aria-pressed={rich ? on : undefined}
 				onmousedown={keepFocus}
 				onclick={() => runTool(t)}
@@ -455,8 +471,8 @@
 			type="button"
 			class="icon-btn md-toggle fmt"
 			class:active={mode === 'source'}
-			aria-label="Markdown ソースのまま編集"
-			title={uploading ? 'アップロードが終わるまで切り替えられません' : 'Markdown ソースのまま編集'}
+			aria-label={m.editor_source_mode()}
+			title={uploading ? m.editor_source_mode_uploading() : m.editor_source_mode()}
 			aria-pressed={mode === 'source'}
 			disabled={uploading}
 			onmousedown={keepFocus}

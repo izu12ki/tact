@@ -1,5 +1,6 @@
 // ⌘+Enter（Mac）・Ctrl+Enter（Windows など）でフォームを送る。コメント・起票・課題の編集で使う
 import type { Attachment } from 'svelte/attachments';
+import { m } from '#lib/paraglide/messages.js';
 
 const isMac = () =>
 	typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform);
@@ -11,7 +12,7 @@ const isMac = () =>
 export const submitShortcut = (label: string) => {
 	const mac = isMac();
 	return {
-		title: `${label}（${mac ? '⌘' : 'Ctrl'}+Enter）`,
+		title: m.editor_shortcut_title({ label, key: mac ? '⌘' : 'Ctrl' }),
 		'aria-keyshortcuts': mac ? 'Meta+Enter' : 'Control+Enter'
 	};
 };
