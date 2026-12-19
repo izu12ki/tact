@@ -8,8 +8,13 @@
 	"notify_summary_with_status": "{text} (status: {from} → {to})",
 	"notify_summary_bulk_assigned": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "assigned you to {count} issue",
 				"countPlural=other": "assigned you to {count} issues"
@@ -18,8 +23,13 @@
 	],
 	"notify_summary_bulk_mentioned": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "mentioned you in {count} issue",
 				"countPlural=other": "mentioned you in {count} issues"
@@ -28,8 +38,13 @@
 	],
 	"notify_summary_bulk_updated": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "updated {count} issue",
 				"countPlural=other": "updated {count} issues"
@@ -42,8 +57,13 @@
 	"notify_dm_status_changed": "{actor} changed the status.",
 	"notify_dm_bulk_assigned": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{actor} assigned you to {count} issue in {key}.",
 				"countPlural=other": "{actor} assigned you to {count} issues in {key}."
@@ -52,8 +72,13 @@
 	],
 	"notify_dm_bulk_mentioned": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{actor} mentioned you in {count} issue in {key}.",
 				"countPlural=other": "{actor} mentioned you in {count} issues in {key}."
@@ -62,8 +87,13 @@
 	],
 	"notify_dm_bulk_updated": [
 		{
-			"declarations": ["input count", "local countPlural = count: plural"],
-			"selectors": ["countPlural"],
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
 			"match": {
 				"countPlural=one": "{actor} updated {count} issue in {key}.",
 				"countPlural=other": "{actor} updated {count} issues in {key}."
@@ -77,5 +107,6 @@
 	"notify_slack_welcome": "You'll get Tact notifications here.",
 	"error_slack_not_configured": "Slack isn't set up. Contact an admin.",
 	"error_slack_user_not_found": "Couldn't find a Slack account for {email}. Check the email address in your Slack profile.",
-	"error_slack_config": "Something is wrong with the Slack setup. Contact an admin."
+	"error_slack_config": "Something is wrong with the Slack setup. Contact an admin.",
+	"error_notification_not_found": "Couldn't find the notification."
 }

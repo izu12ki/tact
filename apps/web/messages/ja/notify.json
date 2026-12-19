@@ -23,5 +23,6 @@
 	"notify_slack_welcome": "Tact の通知をここで受け取ります。",
 	"error_slack_not_configured": "Slack 連携は未設定です（管理者に連絡してください）",
 	"error_slack_user_not_found": "Slack に {email} のアカウントが見つかりませんでした。Slack のプロフィールのメールアドレスを確認してください。",
-	"error_slack_config": "Slack 連携の設定に問題があります。管理者に連絡してください。"
+	"error_slack_config": "Slack 連携の設定に問題があります。管理者に連絡してください。",
+	"error_notification_not_found": "通知が見つかりません"
 }

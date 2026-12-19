@@ -373,7 +373,7 @@ export async function markRead(ctx: AppContext, id: string): Promise<{ href: str
 		.leftJoin(issue, eq(issue.id, notification.issueId))
 		.innerJoin(project, projectJoin)
 		.where(and(eq(notification.id, id), mine(ctx)));
-	if (!row) throw new AppError('not_found', '通知が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_notification_not_found());
 	if (can(ctx.actor, 'notification:read'))
 		await ctx.db
 			.update(notification)
