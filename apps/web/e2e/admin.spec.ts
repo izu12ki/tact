@@ -1585,7 +1585,7 @@ test('アカウントの「言語」で英語にすると、サイドバーと�
 	await page.getByRole('button', { name: 'Log out' }).click();
 	await expect(page).toHaveURL(/\/login/);
 	await page.getByLabel('Email address').fill('english@example.com');
-	await page.getByLabel('Password').fill('wrong-password-1234');
+	await page.getByLabel('Password', { exact: true }).fill('wrong-password-1234');
 	await page.getByRole('button', { name: 'Log in' }).click();
 	await expect(page.getByText('Incorrect email address or password.')).toBeVisible();
 
