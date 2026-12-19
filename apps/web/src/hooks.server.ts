@@ -13,7 +13,10 @@ import { createReadBatcher } from '#lib/server/db/read-batch.ts';
 import '#lib/server/services/issue-detail.ts';
 import '#lib/server/services/issue-list.ts';
 import '#lib/server/services/notifications.ts';
+import { parseLocaleCookie } from '#lib/locale.ts';
 import { loginUrlFor } from '#lib/login-url.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { baseLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { readEnv } from '#lib/server/env.ts';
 import { publicErrorBody } from '#lib/server/errors.ts';
 import { createMailer } from '#lib/server/mailer/index.ts';
@@ -69,11 +72,27 @@ function startServices() {
 	return services;
 }
 
+/**
+ * サーバーで書く文言（m.*()。エラー・通知の一覧の要約など）を、リクエストの表示言語（locals.locale）で書く。
+ * リクエストの外（起動時）は日本語。通知のメール・Slack の DM は受け取る人の言語なので、m.*() に locale を渡す
+ */
+overwriteGetLocale(() => {
+	try {
+		return getRequestEvent().locals.locale ?? baseLocale;
+	} catch {
+		return baseLocale;
+	}
+});
+
 // Worker の起動時（モジュールの評価）に作り始める。起動時の CPU 時間はリクエストの上限（Free の 10ms）とは
 // 別に数えるので、isolate の最初のリクエストで作る分（手元で数 ms）を軽くできる。ビルド中は環境変数がないので作らない
 if (!building) void startServices();
 
 const app: Handle = async ({ event, resolve }) => {
+	// 表示言語（Cookie の locale。paraglide.config.ts）。外部 API はプログラムが読むので、Cookie があっても言語で変えない
+	event.locals.locale = event.url.pathname.startsWith('/api/v1/')
+		? baseLocale
+		: (parseLocaleCookie(event.request.headers.get('cookie')) ?? baseLocale);
 	if (building) return resolve(event);
 
 	const { appEnv, db, mailer, auth, authCtx, readSessionCookie, checkWriteSession } =
@@ -156,7 +175,7 @@ const app: Handle = async ({ event, resolve }) => {
  * （無効化された人の書き込みでは Cookie のキャッシュがまだ有効で、消さないと読み込み直してもログインしたままになる）
  */
 function signedOut(authHeaders: Headers) {
-	const response = json({ message: 'ログインし直してください' }, { status: 401 });
+	const response = json({ message: m.error_signed_out() }, { status: 401 });
 	for (const cookie of authHeaders.getSetCookie()) response.headers.append('set-cookie', cookie);
 	return response;
 }

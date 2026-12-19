@@ -7,6 +7,7 @@ import { cachedRead } from '../db/cached-read';
 import { can } from '../authz';
 import { issue, notification, user, watch } from '../db/schema';
 import { AppError } from '../errors';
+import { m } from '#lib/paraglide/messages.js';
 import { customFieldsQuery, toCustomFieldDef } from './custom-fields';
 import { categoriesQuery, milestonesQuery } from './issue-fields';
 import {
@@ -273,7 +274,7 @@ export async function getIssueDetailRows(ctx: AppContext, key: string, number: n
 	const project = checkProjectAccess(ctx, access);
 	const assignable = toAssignable(assignableRows);
 	const [row] = issueRows;
-	if (!row) throw new AppError('not_found', '課題が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_issue_not_found());
 	const totals = await activityTotals(ctx, row.issue.id, commentRows.length, changes.length);
 
 	// 課題と子課題の担当者の名前。無効化・脱退した人も、担当のままなら名前を出す
@@ -356,7 +357,7 @@ export async function getIssueCoreRows(ctx: AppContext, key: string, number: num
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [row] = issueRows;
-	if (!row) throw new AppError('not_found', '課題が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_issue_not_found());
 	let changeTotal = changes.length;
 	if (changes.length >= RECENT_ACTIVITY_LIMIT) {
 		const [counted] = await db
@@ -390,6 +391,6 @@ export async function getActivityRows(ctx: AppContext, key: string, number: numb
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [state] = issues;
-	if (!state) throw new AppError('not_found', '課題が見つかりません');
+	if (!state) throw new AppError('not_found', m.error_issue_not_found());
 	return { project, issue: state, comments: withReactions(commentRows, reactionRows), changes };
 }

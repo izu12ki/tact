@@ -168,6 +168,15 @@ describe('notify (slack dm)', () => {
 		expect(await sent()).toEqual(['U_GUEST:花子さんが ステータスを変更 しました。 ACME-1 A']);
 	});
 
+	it('受け取る人が英語を選んでいれば、その人への DM は英語', async () => {
+		await db.update(user).set({ locale: 'en' }).where(eq(user.id, guest.id));
+		await notify(as(member), {
+			...input,
+			events: [{ kind: 'status_changed', from: 'todo', to: 'done' }]
+		});
+		expect(await sent()).toEqual(['U_GUEST:花子 changed the status. ACME-1 A']);
+	});
+
 	it('オンにしていない受信者には送らない', async () => {
 		await db.delete(userIntegration);
 		await notify(as(member), {
@@ -524,6 +533,33 @@ describe('notify (email)', () => {
 		expect(mail.text).toContain('確認お願いします');
 		expect(mail.text).toContain('http://localhost:5173/projects/ACME/issues/1#comment-c1');
 		expect(mail.text).toContain('http://localhost:5173/account');
+	});
+
+	it('受け取る人ごとの言語で書く（英語を選んだ人には英語、ほかは日本語）', async () => {
+		await db.update(user).set({ locale: 'en' }).where(eq(user.id, member.id));
+		await db.update(issue).set({ assigneeIds: [member.id] });
+		const body = `${mentionToken(guest)} 確認お願いします`;
+		await db
+			.insert(comment)
+			.values({ id: 'c1', issueId: input.issue.id, authorId: admin.id, body });
+		await notify(as(admin), {
+			...input,
+			events: [
+				{ kind: 'assignees_added', assigneeIds: [member.id] },
+				{ kind: 'commented', commentId: 'c1', body }
+			]
+		});
+		expect(await sent()).toEqual(
+			[
+				`${member.email}|[ACME-1] ログイン画面の修正|管理 assigned you.`,
+				`${guest.email}|[ACME-1] ログイン画面の修正|管理さんが あなたを メンション しました。`
+			].sort()
+		);
+		const mail = base.sent.find((m) => m.to === member.email)!;
+		expect(mail.text).toContain('Priority: None');
+		expect(mail.text).toContain(
+			'You can turn off email notifications in your account settings: http://localhost:5173/account'
+		);
 	});
 
 	it('メールだけの受信者にも、担当の通知に付くステータスの前後を実際の名前で出す', async () => {

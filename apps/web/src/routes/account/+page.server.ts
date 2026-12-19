@@ -12,7 +12,7 @@ import {
 } from '#lib/server/ratelimit.ts';
 import { createApiKey, listApiKeys, revokeApiKey } from '#lib/server/services/api-keys.ts';
 import { getHeavyOpsPolicy } from '#lib/server/services/instance-settings.ts';
-import { API_KEY_RESTRICTED_NOTE } from '#lib/heavy-ops.ts';
+import { m } from '#lib/paraglide/messages.js';
 import {
 	disableSlack,
 	enableSlack,
@@ -68,7 +68,10 @@ type FailData = { message: string; fields: Record<string, string[]> };
 
 /** 現在のパスワードを間違え続けてパスワードの変更をロックしたときの文言。ms はロックが解けるまでの時間 */
 const lockedMessage = (ms: number) =>
-	`現在のパスワードを${PASSWORD_CHANGE_FAILURE_LIMIT.max}回間違えたため、パスワードの変更を一時的にロックしています。${Math.ceil(ms / 60_000)}分後にもう一度お試しください`;
+	m.error_password_change_locked({
+		max: PASSWORD_CHANGE_FAILURE_LIMIT.max,
+		minutes: Math.ceil(ms / 60_000)
+	});
 
 /** カード内にエラーを出すため、失敗結果にカードの印（slack: true など）を付ける */
 async function cardAction<T, K extends 'slack' | 'apiKey'>(key: K, fn: () => Promise<T>) {
@@ -145,7 +148,7 @@ export const actions: Actions = {
 				const nowLockedFor = await passwordChangeLockedFor(db, actor.id);
 				if (nowLockedFor > 0)
 					return fail(429, { message: lockedMessage(nowLockedFor), fields: {} });
-				return fail(400, { message: '現在のパスワードが違います', fields: {} });
+				return fail(400, { message: m.error_current_password_wrong(), fields: {} });
 			}
 			await recordPasswordChangeSuccess(db, actor.id);
 			return { passwordSaved: true };
@@ -180,7 +183,7 @@ export const actions: Actions = {
 			} catch (e) {
 				// 管理者が API を絞った後に、開いたままの画面から送られたとき。操作の共通の文言ではなく、API キーの文言を出す
 				if (e instanceof AppError && e.code === 'restricted') {
-					return fail(403, { message: API_KEY_RESTRICTED_NOTE, fields: {} });
+					return fail(403, { message: m.account_api_restricted_note(), fields: {} });
 				}
 				throw e;
 			}

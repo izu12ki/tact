@@ -1,4 +1,5 @@
 import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '#lib/paraglide/runtime.js';
 
 /*
  * 画面に出す名前は、表示言語に合わせる関数（statusLabel・priorityLabel など。messages/<言語>/common.json）を使う。
@@ -15,7 +16,7 @@ export const STATUS_LABEL: Record<string, string> = {
 	in_review: 'レビュー',
 	done: '完了'
 };
-const STATUS_MESSAGE: Record<string, () => string> = {
+const STATUS_MESSAGE: Record<string, typeof m.status_todo> = {
 	todo: m.status_todo,
 	in_progress: m.status_in_progress,
 	in_review: m.status_in_review,
@@ -84,15 +85,16 @@ export const colorVar = (c: string | null | undefined): string =>
 
 export const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
 export type Priority = (typeof PRIORITIES)[number];
-const PRIORITY_MESSAGE: Record<Priority, () => string> = {
+const PRIORITY_MESSAGE: Record<Priority, typeof m.priority_none> = {
 	none: m.priority_none,
 	low: m.priority_low,
 	medium: m.priority_medium,
 	high: m.priority_high,
 	urgent: m.priority_urgent
 };
-/** 優先度の画面に出す名前 */
-export const priorityLabel = (p: Priority): string => PRIORITY_MESSAGE[p]();
+/** 優先度の画面に出す名前。locale を省くと表示言語（通知のメールなどは受け取る人の言語を渡す） */
+export const priorityLabel = (p: Priority, locale?: Locale): string =>
+	PRIORITY_MESSAGE[p]({}, { locale });
 export const PRIORITY_LABEL: Record<Priority, string> = {
 	none: 'なし',
 	low: '低',
@@ -127,10 +129,19 @@ export const DEFAULT_STATUS_COLOR: Record<(typeof DEFAULT_STATUSES)[number], Col
 	done: 'green'
 };
 
-/** キーからステータスの表示名を引く。定義にないものは既定の名前（表示言語）で補う */
-export function statusName(statuses: readonly StatusDef[] | undefined, key: string): string {
+/**
+ * キーからステータスの表示名を引く。定義にないものは既定の名前（表示言語。通知のメールなどは受け取る人の言語を
+ * locale に渡す）で補う
+ */
+export function statusName(
+	statuses: readonly StatusDef[] | undefined,
+	key: string,
+	locale?: Locale
+): string {
 	return (
-		statuses?.find((s) => s.key === key)?.name ?? STATUS_MESSAGE[key]?.() ?? m.status_deleted()
+		statuses?.find((s) => s.key === key)?.name ??
+		STATUS_MESSAGE[key]?.({}, { locale }) ??
+		m.status_deleted({}, { locale })
 	);
 }
 
@@ -283,3 +294,28 @@ const CHANGE_FIELD_MESSAGE: Record<IssueChangeField, () => string> = {
 };
 /** 課題の項目の画面に出す名前（変更履歴・絞り込みなど） */
 export const fieldLabel = (f: IssueChangeField): string => CHANGE_FIELD_MESSAGE[f]();
+
+const PRIORITY_BY_LABEL = new Map(PRIORITIES.map((p) => [PRIORITY_LABEL[p], p]));
+const RESOLUTION_BY_LABEL = new Map(RESOLUTIONS.map((r) => [RESOLUTION_LABEL[r], r]));
+/** 変更履歴に保存した時間（services/issue-input.ts の「2.5 時間」） */
+const HOURS_VALUE = /^(\d+(?:\.\d+)?) 時間$/;
+
+/**
+ * 変更履歴の値（変更時点の日本語の名前で保存している）を表示言語で出す。言語で名前が決まる優先度・完了理由・時間だけ
+ * 置き換え、ほかの名前（ステータス・担当者・カテゴリーなど、人が付けた名前）は保存したまま
+ */
+export function changeValueLabel(field: IssueChangeField, value: string): string {
+	if (field === 'priority') {
+		const p = PRIORITY_BY_LABEL.get(value);
+		return p ? priorityLabel(p) : value;
+	}
+	if (field === 'resolution') {
+		const r = RESOLUTION_BY_LABEL.get(value);
+		return r ? resolutionLabel(r) : value;
+	}
+	if (field === 'estimatedHours' || field === 'actualHours') {
+		const hours = HOURS_VALUE.exec(value)?.[1];
+		return hours ? m.change_hours_value({ hours }) : value;
+	}
+	return value;
+}

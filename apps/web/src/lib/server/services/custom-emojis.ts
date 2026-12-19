@@ -10,6 +10,7 @@ import {
 	isValidEmojiName,
 	normalizeEmojiName
 } from '#lib/custom-emoji.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize, can } from '../authz';
 import type { AppContext } from '../context';
 import { commentReaction, customEmoji, user } from '../db/schema';
@@ -21,12 +22,12 @@ const NameInput = v.object({
 	name: v.pipe(
 		v.string(),
 		v.transform(normalizeEmojiName),
-		v.minLength(1, '名前を入力してください'),
+		v.minLength(1, () => m.error_name_required()),
 		v.check(
 			(s) => Array.from(s).length <= MAX_CUSTOM_EMOJI_NAME,
-			`名前は${MAX_CUSTOM_EMOJI_NAME}文字以内で入力してください`
+			() => m.error_custom_emoji_name_too_long({ max: MAX_CUSTOM_EMOJI_NAME })
 		),
-		v.check(isValidEmojiName, '名前に使えるのは文字・数字・_・- だけです')
+		v.check(isValidEmojiName, () => m.error_custom_emoji_name_chars())
 	)
 });
 
@@ -66,14 +67,13 @@ export async function addCustomEmoji(
 	const { name } = parse(NameInput, { name: input.name });
 	const file = input.file;
 	if (!(file instanceof File) || file.size === 0)
-		throw new AppError('validation', '画像を選択してください');
+		throw new AppError('validation', m.error_avatar_required());
 	const contentType = normalizeContentType(file.type);
-	if (!isSafeImage(contentType))
-		throw new AppError('validation', 'PNG・JPEG・GIF・WebP の画像を選択してください');
+	if (!isSafeImage(contentType)) throw new AppError('validation', m.error_avatar_type());
 	if (file.size > MAX_CUSTOM_EMOJI_BYTES)
-		throw new AppError('validation', '画像は256KB以下にしてください');
+		throw new AppError('validation', m.error_custom_emoji_too_large());
 	if (await findCustomEmojiByName(ctx, name))
-		throw new AppError('conflict', `:${name}: はすでに登録されています`);
+		throw new AppError('conflict', m.error_custom_emoji_exists({ name }));
 
 	const id = uuidv7();
 	const r2Key = `emoji/${id}`;
@@ -86,7 +86,7 @@ export async function addCustomEmoji(
 		// 同時に同じ名前が登録された場合も一意制約で弾かれる
 		await ctx.bucket.delete(r2Key);
 		if (await findCustomEmojiByName(ctx, name))
-			throw new AppError('conflict', `:${name}: はすでに登録されています`);
+			throw new AppError('conflict', m.error_custom_emoji_exists({ name }));
 		throw e;
 	}
 	return { name };
@@ -95,7 +95,7 @@ export async function addCustomEmoji(
 /** 消した絵文字のリアクションも消す */
 export async function deleteCustomEmoji(ctx: AppContext, id: string): Promise<void> {
 	const [row] = await ctx.db.select().from(customEmoji).where(eq(customEmoji.id, id));
-	if (!row) throw new AppError('not_found', 'カスタム絵文字が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_custom_emoji_not_found());
 	authorize(ctx.actor, 'emoji:delete', { creatorId: row.creatorId });
 	await ctx.db.batch([
 		ctx.db.delete(commentReaction).where(eq(commentReaction.emoji, customEmojiCode(row.name))),
@@ -109,6 +109,6 @@ export async function deleteCustomEmoji(ctx: AppContext, id: string): Promise<vo
 export async function openCustomEmoji(ctx: AppContext, id: string) {
 	const [row] = await ctx.db.select().from(customEmoji).where(eq(customEmoji.id, id));
 	const obj = row && (await ctx.bucket.get(row.r2Key));
-	if (!row || !obj) throw new AppError('not_found', 'カスタム絵文字が見つかりません');
+	if (!row || !obj) throw new AppError('not_found', m.error_custom_emoji_not_found());
 	return { contentType: row.contentType, body: obj.body };
 }

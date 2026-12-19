@@ -64,6 +64,7 @@ import {
 	user
 } from '../db/schema';
 import { AppError } from '../errors';
+import { m } from '#lib/paraglide/messages.js';
 import { notify } from '../notifications';
 import { hitQuery, type Limit } from '../ratelimit';
 import { dispatchWebhooks } from '../webhooks/dispatch';
@@ -109,7 +110,7 @@ import { clearOwnWatchUnread } from './watch-unread';
 import { assignableUsersRead, toAssignable, type AssignableUser } from './assignable-cache';
 import { issueNamer, issueTypesRead } from './issue-names';
 
-const STALE = '並び順が古くなっています。画面を再読み込みしてください';
+const STALE = () => m.error_issue_order_stale();
 
 /**
  * status の 'open' は完了以外（タイムラインの絞り込みと同じ値）。
@@ -493,10 +494,7 @@ export async function guardKeywordSearch(
 	]);
 	checkProjectAccess(ctx, access);
 	if (hit.count > KEYWORD_SEARCH_LIMIT.max) {
-		throw new AppError(
-			'rate_limited',
-			'キーワード検索が多すぎます。1 分ほどおいてから再度お試しください'
-		);
+		throw new AppError('rate_limited', m.error_issue_keyword_rate_limited());
 	}
 }
 
@@ -527,8 +525,8 @@ function termCond(kw: string, numberRe: RegExp): SQL | undefined {
 		// コメントは課題ごとの索引（comment_issue_idx）で引く。削除したコメントは行ごと消えるので当たらない
 		sql`exists (select 1 from ${comment} where ${comment.issueId} = ${issue.id} and ${has(comment.body)})`
 	];
-	const m = kw.match(numberRe);
-	if (m) conds.push(eq(issue.number, Number(m[1])));
+	const num = kw.match(numberRe);
+	if (num) conds.push(eq(issue.number, Number(num[1])));
 	if (/^[a-z][a-z0-9_]*-\d+$/i.test(kw)) conds.push(eq(issue.backlogKey, kw.toUpperCase()));
 	return or(...conds);
 }
@@ -1011,7 +1009,7 @@ export async function listTimeline(
 			.where(inList(user.id, missing));
 		for (const u of others) people.set(u.id, { name: u.name, image: u.image });
 	}
-	const milestoneNames = new Map(milestones.map((m) => [m.id, m.name]));
+	const milestoneNames = new Map(milestones.map((ms) => [ms.id, ms.name]));
 	return {
 		// 画面へは番号順で渡す
 		scheduled: shown
@@ -1154,7 +1152,7 @@ export async function getIssue(ctx: AppContext, key: string, number: number) {
 		.innerJoin(reporter, eq(issue.reporterId, reporter.id))
 		.leftJoin(deleter, eq(issue.deletedBy, deleter.id))
 		.where(and(eq(issue.projectId, p.id), eq(issue.number, number)));
-	if (!row) throw new AppError('not_found', '課題が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_issue_not_found());
 	const [withNames] = await withAssignees(ctx.db, [row.issue]);
 	return {
 		project: p as ProjectRow,
@@ -1216,7 +1214,7 @@ export async function listParentCandidates(ctx: AppContext, key: string, exceptN
 
 /** 削除した課題は閲覧だけできる */
 export function assertNotDeleted(i: { deletedAt: Date | null }): void {
-	if (i.deletedAt) throw new AppError('conflict', '削除された課題は変更できません');
+	if (i.deletedAt) throw new AppError('conflict', m.error_issue_deleted());
 }
 
 /** 削除履歴（新しい順） */
@@ -1418,7 +1416,7 @@ export async function readDescriptionDiff(
 	]);
 	checkProjectAccess(ctx, access);
 	const raw: unknown = rows[0]?.diff;
-	if (raw == null) throw new AppError('not_found', '本文の変更履歴が見つかりません');
+	if (raw == null) throw new AppError('not_found', m.error_issue_diff_not_found());
 	return decompressDescriptionDiff(blobBytes(raw));
 }
 
@@ -1453,7 +1451,7 @@ export async function updateIssueWithComment(
 	const saved = await saveIssue(ctx, key, number, input, body || null);
 	// どちらもなければ何も書いていない
 	if (saved.changed.length === 0 && saved.commentId === null)
-		throw new AppError('validation', EMPTY_BAR_MESSAGE);
+		throw new AppError('validation', EMPTY_BAR_MESSAGE());
 	return saved;
 }
 
@@ -1592,7 +1590,7 @@ export async function moveIssue(ctx: AppContext, key: string, input: unknown): P
 		.select()
 		.from(issue)
 		.where(and(eq(issue.id, data.issueId), eq(issue.projectId, p.id)));
-	if (!cur) throw new AppError('not_found', '課題が見つかりません');
+	if (!cur) throw new AppError('not_found', m.error_issue_not_found());
 	assertNotDeleted(cur);
 	authorize(ctx.actor, 'issue:changeStatus', { reporterId: cur.reporterId });
 	const statusChanged = data.status !== cur.status;
@@ -1606,7 +1604,7 @@ export async function moveIssue(ctx: AppContext, key: string, input: unknown): P
 			.select({ position: issue.position, status: issue.status })
 			.from(issue)
 			.where(and(eq(issue.id, id), eq(issue.projectId, p.id), isNull(issue.deletedAt)));
-		if (!n || n.status !== data.status || id === cur.id) throw new AppError('validation', STALE);
+		if (!n || n.status !== data.status || id === cur.id) throw new AppError('validation', STALE());
 		return n.position;
 	};
 	const beforeId = emptyToNull(data.beforeId);
@@ -1639,13 +1637,13 @@ export async function moveIssue(ctx: AppContext, key: string, input: unknown): P
 		lo = prev?.position ?? null;
 	}
 	if (lo !== null && hi !== null) {
-		if (lo > hi) throw new AppError('validation', STALE);
+		if (lo > hi) throw new AppError('validation', STALE());
 		if (lo === hi) {
 			// 同時起票などで位置が重複した列は、振り直してから間に入れる
 			await rebalanceColumn(ctx.db, p.id, data.status);
 			lo = await neighbor(beforeId);
 			hi = await neighbor(afterId);
-			if (lo === null || hi === null || lo >= hi) throw new AppError('validation', STALE);
+			if (lo === null || hi === null || lo >= hi) throw new AppError('validation', STALE());
 		}
 	}
 
@@ -1653,7 +1651,7 @@ export async function moveIssue(ctx: AppContext, key: string, input: unknown): P
 	try {
 		position = generateKeyBetween(lo, hi);
 	} catch {
-		throw new AppError('validation', STALE);
+		throw new AppError('validation', STALE());
 	}
 	// 元の位置に落とし直しただけなら何もしない（更新日時を進めず、ウォッチしている人も未読にしない）
 	if (!statusChanged && position === cur.position) return;

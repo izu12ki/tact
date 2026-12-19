@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 import { MAX_ROMAJI_LENGTH, ROMAJI_RE } from '#lib/avatar.ts';
-import { HOURS_MESSAGE, parseHours } from '../hours';
-import { NO_PASSWORD_KEY } from '../password-key';
+import { m } from '#lib/paraglide/messages.js';
+import { parseHours } from '../hours';
 import { AppError } from './errors';
 
 export function parse<S extends v.GenericSchema>(schema: S, input: unknown): v.InferOutput<S> {
@@ -12,7 +12,7 @@ export function parse<S extends v.GenericSchema>(schema: S, input: unknown): v.I
 	const firstFieldMessage = Object.values(nested)[0]?.[0];
 	throw new AppError(
 		'validation',
-		flat.root?.[0] ?? firstFieldMessage ?? '入力内容を確認してください',
+		flat.root?.[0] ?? firstFieldMessage ?? m.error_check_input(),
 		nested
 	);
 }
@@ -29,7 +29,8 @@ const isCalendarDate = (s: string) => {
 	return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 };
 
-const DATE_MESSAGE = '日付の形式が正しくありません';
+/** 文言は検証するとき（リクエストの言語で）に作る。valibot は関数の文言をその場で呼ぶ */
+const DATE_MESSAGE = () => m.error_date_format();
 
 /** 'YYYY-MM-DD' の日付。'' は未設定 */
 export const DateOrEmptySchema = v.union(
@@ -42,13 +43,16 @@ export const DateOrEmptySchema = v.union(
 
 /**
  * 予定時間・実績時間。画面のフォームは文字列、API は数で来る。'' だけが未設定（null）、
- * 読めない値（範囲外・小数 3 桁以上・空白だけなど）は HOURS_MESSAGE。
+ * 読めない値（範囲外・小数 3 桁以上・空白だけなど）は m.error_hours。
  * 空白だけを未設定にすると、API に変な値を送ったときに保存済みの値が黙って消えるので、trim しない
  */
 export const HoursOrEmptySchema = v.pipe(
-	v.union([v.string(), v.number()], HOURS_MESSAGE),
+	v.union([v.string(), v.number()], () => m.error_hours()),
 	v.transform((x) => (typeof x === 'number' ? String(x) : x)),
-	v.check((s) => s === '' || parseHours(s) !== null, HOURS_MESSAGE),
+	v.check(
+		(s) => s === '' || parseHours(s) !== null,
+		() => m.error_hours()
+	),
 	v.transform((s) => (s === '' ? null : parseHours(s)))
 );
 
@@ -61,29 +65,26 @@ export const EmailSchema = v.pipe(
 	v.string(),
 	v.trim(),
 	v.toLowerCase(),
-	v.email('メールアドレスの形式が正しくありません')
+	v.email(() => m.error_email_format())
 );
 export const NameSchema = v.pipe(
 	v.string(),
 	v.trim(),
-	v.minLength(1, '名前を入力してください'),
-	v.maxLength(50, '名前は50文字以内で入力してください')
+	v.minLength(1, () => m.error_name_required()),
+	v.maxLength(50, () => m.error_name_too_long())
 );
 /** ふりがな（アルファベット）。空なら null（未設定）。前後と連続の空白は 1 つにまとめる */
 export const RomajiSchema = v.pipe(
 	v.optional(v.string(), ''),
 	v.transform((s) => s.trim().replace(/\s+/g, ' ')),
-	v.maxLength(
-		MAX_ROMAJI_LENGTH,
-		`ふりがな（アルファベット）は${MAX_ROMAJI_LENGTH}文字以内で入力してください`
-	),
-	v.regex(ROMAJI_RE, 'ふりがな（アルファベット）は半角の英字で入力してください（例: yamada taro）'),
+	v.maxLength(MAX_ROMAJI_LENGTH, () => m.error_romaji_too_long({ max: MAX_ROMAJI_LENGTH })),
+	v.regex(ROMAJI_RE, () => m.error_romaji_format()),
 	v.transform((s) => s || null)
 );
 /**
  * ブラウザで作ったパスワードの鍵（derivePasswordKey）。生のパスワードの長さ（10〜128 文字）はブラウザで確かめる
  */
 export const PasswordKeySchema = v.pipe(
-	v.string(NO_PASSWORD_KEY),
-	v.regex(/^[0-9a-f]{64}$/, NO_PASSWORD_KEY)
+	v.string(() => m.error_no_password_key()),
+	v.regex(/^[0-9a-f]{64}$/, () => m.error_no_password_key())
 );

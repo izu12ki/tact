@@ -17,6 +17,7 @@
 | `project.json` | 課題一覧・絞り込み・まとめて操作・CSV 出力・ボード・タイムライン・自分の課題・ウォッチ中・通知・ホーム |
 | `admin.json`   | プロジェクトの設定・管理（ユーザー・チーム・設定・プロジェクト作成）・Backlog からの取り込み           |
 | `account.json` | ログイン・初期セットアップ・パスワード再設定・招待・アカウント・カスタム絵文字                         |
+| `notify.json`  | 通知の一覧の文面・通知のメールと Slack の DM・Slack 連携                                               |
 
 ファイルを足すときは `project.inlang/settings.json` の `pathPattern` にも足します。
 
@@ -26,9 +27,10 @@
 - 差し込みは `{count}` のように書き、どの言語でも同じ差し込みを使います。
 - 日本語の文言は、元のコードの文字列とまったく同じにします（E2E は日本語の画面で動きます）。
 - 文言はモジュールの最上位で呼ばず、描くときに呼びます（サーバーではリクエストごとに言語が変わるため）。定数の表は `() => string` の関数を持たせます（`labels.ts` の `STATUS_MESSAGE` など）。
+- サーバーのエラー（`AppError`・`fail`・`error`）も、投げるときに `m.<キー>()` で書きます。valibot の文言は関数で渡します（`v.email(() => m.error_email_format())`）。どのまとまりにも入らないものは `common.json` の `error_*` に置きます。
 - 文の途中にリンクや `<strong>` があるときは、要素の前後で文言を分けるか、要素の中身を差し込みにします。`{@html}` は使いません。
 - ステータス・優先度・完了理由・ロール・色・課題の項目の名前は `labels.ts` の `statusName`・`priorityLabel`・`resolutionLabel`・`roleLabel`・`colorLabel`・`fieldLabel` を使います。大文字の `*_LABEL` は日本語のデータの名前（Backlog の CSV の値・取り込みの照合・保存する既定の名前）で、画面には使いません。
-- 訳さないもの: コメント、Backlog の CSV の列名と値（`backlog-*.ts`）、日本の祝日の名前、ユーザーが入れた名前（プロジェクト・ステータス・種別など）。
+- 訳さないもの: コメント、Backlog の CSV の列名と値（`backlog-*.ts`）、日本の祝日の名前、ユーザーが入れた名前（プロジェクト・ステータス・種別など）、D1 に保存する文字（変更履歴の値など）、外部 API（`/api/v1`）の応答と Webhook の本文、ログ。
 
 ### 数で形を変える
 
@@ -54,7 +56,12 @@
 
 ## 表示言語
 
-表示言語は Cookie の `locale` で決まります（`paraglide.config.ts`・`src/lib/locale.ts`）。D1 には保存しません。
+表示言語は Cookie の `locale` で決まります（`paraglide.config.ts`・`src/lib/locale.ts`）。
+
+- サーバーの `m.<キー>()` は、リクエストの Cookie の言語で書きます（`hooks.server.ts` が `locals.locale` に入れる）。外部 API（`/api/v1`）は Cookie があっても日本語です。
+- アカウント設定で言語を変えると、`user.locale` にも保存します。通知のメール・Slack の DM は受け取る人の `user.locale`（未設定は日本語）で書くので、`m.<キー>(inputs, { locale })` と言語を渡します。ログインしたときは `user.locale` を Cookie に戻します。
+- 招待とパスワード再設定のメールは、受け取る人の言語がわからないので日英を併記します（`mailer/templates.ts`）。
+- 変更履歴の値は変更時点の日本語の名前で保存しています。優先度・完了理由・時間だけ、表示するときに言語に合わせます（`labels.ts` の `changeValueLabel`）。
 
 ## 用語
 

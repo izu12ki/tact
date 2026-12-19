@@ -13,7 +13,8 @@
 	import { toast } from '#lib/toast.svelte.ts';
 	import { LOCALE_NAMES, saveLocale } from '#lib/locale.ts';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale, locales } from '#lib/paraglide/runtime.js';
+	import { getLocale, locales, type Locale } from '#lib/paraglide/runtime.js';
+	import { saveAccountLocale } from './account.remote';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -22,6 +23,19 @@
 
 	// 言語を変えると saveLocale が Cookie に書いて画面を読み込み直すので、表示中は変わらない
 	const currentLocale = getLocale();
+	let chosenLocale = $state(currentLocale);
+
+	/** アカウントに保存してから（通知のメール・Slack の言語）、Cookie に書いて読み込み直す。保存できなければ選択を戻す */
+	async function changeLocale(l: Locale) {
+		try {
+			await saveAccountLocale(l);
+		} catch {
+			chosenLocale = currentLocale;
+			toast.error(m.account_language_save_failed());
+			return;
+		}
+		saveLocale(l);
+	}
 
 	// 選択肢の見本「あ」は、今の設定に関係なく大きさの違いがわかるように見せる
 	const SAMPLE_PX = { normal: 15, large: 18, xlarge: 21 } as const;
@@ -238,8 +252,8 @@
 						type="radio"
 						name="locale"
 						value={l}
-						checked={currentLocale === l}
-						onchange={() => saveLocale(l)}
+						bind:group={chosenLocale}
+						onchange={() => changeLocale(l)}
 					/>
 					{LOCALE_NAMES[l]}
 				</label>

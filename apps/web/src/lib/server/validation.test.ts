@@ -10,7 +10,7 @@ import {
 	PasswordKeySchema,
 	RomajiSchema
 } from './validation';
-import { NO_PASSWORD_KEY } from '../password-key';
+import { m } from '#lib/paraglide/messages.js';
 
 describe('validation', () => {
 	it('日付は暦にあるものだけ受け付ける（空は未設定）', () => {
@@ -42,7 +42,7 @@ describe('validation', () => {
 			expect.unreachable();
 		} catch (e) {
 			expect(e).toBeInstanceOf(AppError);
-			expect((e as AppError).message).toBe(NO_PASSWORD_KEY);
+			expect((e as AppError).message).toBe(m.error_no_password_key());
 		}
 	});
 	it('パスワードの鍵は小文字の 16 進 64 文字だけ受け付ける', () => {

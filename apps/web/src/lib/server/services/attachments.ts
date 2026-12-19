@@ -13,6 +13,7 @@ import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import { attachment, issue as issueTable, user } from '../db/schema';
 import { AppError } from '../errors';
+import { m } from '#lib/paraglide/messages.js';
 import { getIssue, issueStateQuery } from './issues';
 import { checkProjectAccess, ofProject, projectAccessRead } from './project-access';
 import { assertWritable, requireProject, requireProjectById } from './projects';
@@ -48,8 +49,8 @@ export async function uploadAttachment(
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	authorize(ctx.actor, 'attachment:create');
-	if (file.size === 0) throw new AppError('validation', '空のファイルは添付できません');
-	if (file.size > MAX_ATTACHMENT_BYTES) throw new AppError('validation', TOO_LARGE_MESSAGE);
+	if (file.size === 0) throw new AppError('validation', m.error_attachment_empty());
+	if (file.size > MAX_ATTACHMENT_BYTES) throw new AppError('validation', TOO_LARGE_MESSAGE());
 
 	const id = uuidv7();
 	const r2Key = `${p.id}/${id}`;
@@ -149,7 +150,7 @@ export async function getAttachmentRows(ctx: AppContext, key: string, number: nu
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [issue] = issues;
-	if (!issue) throw new AppError('not_found', '課題が見つかりません');
+	if (!issue) throw new AppError('not_found', m.error_issue_not_found());
 	return { project, issue, attachments };
 }
 
@@ -159,14 +160,14 @@ export async function getAttachmentRows(ctx: AppContext, key: string, number: nu
  */
 async function findAttachment(ctx: AppContext, id: string) {
 	const [row] = await ctx.db.select().from(attachment).where(eq(attachment.id, id));
-	if (!row) throw new AppError('not_found', '添付ファイルが見つかりません');
+	if (!row) throw new AppError('not_found', m.error_attachment_not_found());
 	return { project: await requireProjectById(ctx, row.projectId), row };
 }
 
 export async function openAttachment(ctx: AppContext, id: string) {
 	const { row } = await findAttachment(ctx, id);
 	const obj = await ctx.bucket.get(row.r2Key);
-	if (!obj) throw new AppError('not_found', '添付ファイルが見つかりません');
+	if (!obj) throw new AppError('not_found', m.error_attachment_not_found());
 	return { row, body: obj.body };
 }
 

@@ -1,5 +1,6 @@
 import { count, eq } from 'drizzle-orm';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import type { BaseContext } from '../context';
 import type { DB } from '../db';
 import { user } from '../db/schema';
@@ -24,7 +25,7 @@ export async function createFirstAdmin(
 ): Promise<{ email: string }> {
 	const data = parse(SetupInput, input);
 	const passwordHash = await base.hashPassword(data.passwordKey);
-	const done = new AppError('conflict', 'セットアップは既に完了しています');
+	const done = new AppError('conflict', m.error_setup_done());
 	if (!(await needsSetup(base.db))) throw done;
 	const { id, statements } = credentialUserInserts(
 		base.db,

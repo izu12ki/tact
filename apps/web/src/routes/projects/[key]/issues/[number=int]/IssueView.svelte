@@ -80,6 +80,7 @@
 		DONE_STATUS,
 		PRIORITIES,
 		RESOLUTIONS,
+		changeValueLabel,
 		colorFor,
 		fieldLabel,
 		formatDateTime,
@@ -934,9 +935,13 @@
 					<span class="change-field">
 						{ch.label ?? fieldLabel(ch.field)}
 					</span>
-					<span class="change-value">{ch.from ?? m.issue_unset()}</span>
+					<span class="change-value">
+						{ch.from === null ? m.issue_unset() : changeValueLabel(ch.field, ch.from)}
+					</span>
 					<span class="change-arrow" aria-label={m.issue_change_arrow()}>→</span>
-					<span class="change-value">{ch.to ?? m.issue_unset()}</span>
+					<span class="change-value">
+						{ch.to === null ? m.issue_unset() : changeValueLabel(ch.field, ch.to)}
+					</span>
 				{/if}
 			</li>
 		{/each}

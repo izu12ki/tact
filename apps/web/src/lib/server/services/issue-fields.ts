@@ -3,7 +3,8 @@ import { and, asc, eq, gte, max, ne, sql } from 'drizzle-orm';
 import { generateNKeysBetween } from 'fractional-indexing';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
-import { PROJECT_STATUS_MAX, STATUS_MAX_MESSAGE } from '#lib/board-limits.ts';
+import { PROJECT_STATUS_MAX, statusMaxMessage } from '#lib/board-limits.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -24,15 +25,40 @@ import { DateOrEmptySchema as DateOrEmpty, emptyToNull, parse } from '../validat
 import { byProjectId, type ProjectCond } from './project-access';
 import { assertWritable, requireProject } from './projects';
 
-const NameSchema = (label: string) =>
+/** 項目ごとの名前の文言。英語では冠詞が変わるので、項目の名前を差し込まずに項目ごとに持つ */
+const NAME_MESSAGES = {
+	category: {
+		required: () => m.error_category_name_required(),
+		tooLong: () => m.error_category_name_too_long(),
+		taken: () => m.error_category_name_taken()
+	},
+	milestone: {
+		required: () => m.error_milestone_name_required(),
+		tooLong: () => m.error_milestone_name_too_long(),
+		taken: () => m.error_milestone_name_taken()
+	},
+	status: {
+		required: () => m.error_status_name_required(),
+		tooLong: () => m.error_status_name_too_long(),
+		taken: () => m.error_status_name_taken()
+	},
+	issueType: {
+		required: () => m.error_issue_type_name_required(),
+		tooLong: () => m.error_issue_type_name_too_long(),
+		taken: () => m.error_issue_type_name_taken()
+	}
+};
+type FieldKind = keyof typeof NAME_MESSAGES;
+
+const NameSchema = (kind: FieldKind) =>
 	v.pipe(
 		v.string(),
 		v.trim(),
-		v.minLength(1, `${label}名を入力してください`),
-		v.maxLength(50, `${label}名は50文字以内で入力してください`)
+		v.minLength(1, NAME_MESSAGES[kind].required),
+		v.maxLength(50, NAME_MESSAGES[kind].tooLong)
 	);
 
-const ColorSchema = v.picklist(COLORS, '色を選択してください');
+const ColorSchema = v.picklist(COLORS, () => m.error_color_required());
 
 export type IssueTypeRow = typeof issueType.$inferSelect;
 export type CategoryRow = typeof category.$inferSelect;
@@ -87,8 +113,8 @@ export async function listMilestones(ctx: AppContext, key: string): Promise<Mile
 	return milestonesQuery(ctx.db, byProjectId(p.id));
 }
 
-function duplicate(field: string, label: string): AppError {
-	const msg = `同じ名前の${label}が既にあります`;
+function duplicate(field: string, kind: FieldKind): AppError {
+	const msg = NAME_MESSAGES[kind].taken();
 	return new AppError('conflict', msg, { [field]: [msg] });
 }
 
@@ -96,12 +122,12 @@ export async function createCategory(ctx: AppContext, key: string, input: unknow
 	authorize(ctx.actor, 'project:manage');
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
-	const data = parse(v.object({ name: NameSchema('カテゴリー') }), input);
+	const data = parse(v.object({ name: NameSchema('category') }), input);
 	const [dup] = await ctx.db
 		.select({ id: category.id })
 		.from(category)
 		.where(and(eq(category.projectId, p.id), eq(category.name, data.name)));
-	if (dup) throw duplicate('name', 'カテゴリー');
+	if (dup) throw duplicate('name', 'category');
 	await ctx.db.insert(category).values({ id: uuidv7(), projectId: p.id, name: data.name });
 }
 
@@ -110,14 +136,14 @@ export async function createMilestone(ctx: AppContext, key: string, input: unkno
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	const data = parse(
-		v.object({ name: NameSchema('マイルストーン'), releaseDate: v.optional(DateOrEmpty) }),
+		v.object({ name: NameSchema('milestone'), releaseDate: v.optional(DateOrEmpty) }),
 		input
 	);
 	const [dup] = await ctx.db
 		.select({ id: milestone.id })
 		.from(milestone)
 		.where(and(eq(milestone.projectId, p.id), eq(milestone.name, data.name)));
-	if (dup) throw duplicate('name', 'マイルストーン');
+	if (dup) throw duplicate('name', 'milestone');
 	await ctx.db.insert(milestone).values({
 		id: uuidv7(),
 		projectId: p.id,
@@ -131,7 +157,7 @@ async function requireCategory(db: DB, projectId: string, id: string): Promise<C
 		.select()
 		.from(category)
 		.where(and(eq(category.projectId, projectId), eq(category.id, id)));
-	if (!row) throw new AppError('not_found', 'カテゴリーが見つかりません');
+	if (!row) throw new AppError('not_found', m.error_category_not_found());
 	return row;
 }
 
@@ -140,7 +166,7 @@ async function requireMilestone(db: DB, projectId: string, id: string): Promise<
 		.select()
 		.from(milestone)
 		.where(and(eq(milestone.projectId, projectId), eq(milestone.id, id)));
-	if (!row) throw new AppError('not_found', 'マイルストーンが見つかりません');
+	if (!row) throw new AppError('not_found', m.error_milestone_not_found());
 	return row;
 }
 
@@ -154,13 +180,13 @@ export async function updateCategory(
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	const cur = await requireCategory(ctx.db, p.id, id);
-	const data = parse(v.object({ name: NameSchema('カテゴリー') }), input);
+	const data = parse(v.object({ name: NameSchema('category') }), input);
 	if (data.name === cur.name) return;
 	const [dup] = await ctx.db
 		.select({ id: category.id })
 		.from(category)
 		.where(and(eq(category.projectId, p.id), eq(category.name, data.name), ne(category.id, id)));
-	if (dup) throw duplicate('name', 'カテゴリー');
+	if (dup) throw duplicate('name', 'category');
 	await ctx.db.update(category).set({ name: data.name }).where(eq(category.id, id));
 }
 
@@ -175,14 +201,14 @@ export async function updateMilestone(
 	assertWritable(p);
 	await requireMilestone(ctx.db, p.id, id);
 	const data = parse(
-		v.object({ name: NameSchema('マイルストーン'), releaseDate: v.optional(DateOrEmpty) }),
+		v.object({ name: NameSchema('milestone'), releaseDate: v.optional(DateOrEmpty) }),
 		input
 	);
 	const [dup] = await ctx.db
 		.select({ id: milestone.id })
 		.from(milestone)
 		.where(and(eq(milestone.projectId, p.id), eq(milestone.name, data.name), ne(milestone.id, id)));
-	if (dup) throw duplicate('name', 'マイルストーン');
+	if (dup) throw duplicate('name', 'milestone');
 	await ctx.db
 		.update(milestone)
 		.set({ name: data.name, releaseDate: emptyToNull(data.releaseDate) ?? null })
@@ -276,12 +302,12 @@ export async function assertStatusOf(db: DB, projectId: string, key: string): Pr
 		.from(issueStatus)
 		.where(and(eq(issueStatus.projectId, projectId), eq(issueStatus.key, key)));
 	if (!row) {
-		const msg = 'ステータスが見つかりません';
+		const msg = m.error_status_not_found();
 		throw new AppError('validation', msg, { status: [msg] });
 	}
 }
 
-const StatusInput = v.object({ name: NameSchema('ステータス'), color: ColorSchema });
+const StatusInput = v.object({ name: NameSchema('status'), color: ColorSchema });
 
 async function assertUniqueStatusName(db: DB, projectId: string, name: string, except?: string) {
 	const [dup] = await db
@@ -294,7 +320,7 @@ async function assertUniqueStatusName(db: DB, projectId: string, name: string, e
 				except ? ne(issueStatus.key, except) : undefined
 			)
 		);
-	if (dup) throw duplicate('name', 'ステータス');
+	if (dup) throw duplicate('name', 'status');
 }
 
 /** 追加したステータスは「完了」の直前に並べる */
@@ -308,7 +334,7 @@ export async function createStatus(ctx: AppContext, key: string, input: unknown)
 		.select({ key: issueStatus.key, position: issueStatus.position })
 		.from(issueStatus)
 		.where(eq(issueStatus.projectId, p.id));
-	if (statuses.length >= PROJECT_STATUS_MAX) throw new AppError('validation', STATUS_MAX_MESSAGE);
+	if (statuses.length >= PROJECT_STATUS_MAX) throw new AppError('validation', statusMaxMessage());
 	const done = statuses.find((s) => s.key === DONE_STATUS);
 	const last = Math.max(-1, ...statuses.map((s) => s.position));
 	const position = done ? done.position : last + 1;
@@ -352,7 +378,7 @@ export async function deleteStatus(ctx: AppContext, key: string, statusKey: stri
 	const p = await requireProject(ctx, key);
 	assertWritable(p);
 	if (FIXED_STATUSES.includes(statusKey)) {
-		throw new AppError('validation', 'このステータスは削除できません');
+		throw new AppError('validation', m.error_status_undeletable());
 	}
 	await assertStatusOf(ctx.db, p.id, statusKey);
 	const [moving, [last]] = await Promise.all([
@@ -431,13 +457,13 @@ export async function listIssueTypes(ctx: AppContext, key: string): Promise<Issu
 }
 
 const IssueTypeInput = v.object({
-	name: NameSchema('課題種別'),
+	name: NameSchema('issueType'),
 	color: ColorSchema,
 	template: v.optional(
 		v.pipe(
 			v.string(),
 			v.transform((t) => t.replace(/\r\n/g, '\n')),
-			v.maxLength(50_000, 'テンプレートは50,000文字以内で入力してください')
+			v.maxLength(50_000, () => m.error_issue_type_template_too_long())
 		)
 	)
 });
@@ -453,7 +479,7 @@ async function assertUniqueTypeName(db: DB, projectId: string, name: string, exc
 				except ? ne(issueType.id, except) : undefined
 			)
 		);
-	if (dup) throw duplicate('name', '課題種別');
+	if (dup) throw duplicate('name', 'issueType');
 }
 
 export async function createIssueType(ctx: AppContext, key: string, input: unknown): Promise<void> {
@@ -528,7 +554,7 @@ export async function assertIssueTypeOf(db: DB, projectId: string, id: string): 
 		.from(issueType)
 		.where(and(eq(issueType.projectId, projectId), eq(issueType.id, id)));
 	if (!row) {
-		const msg = '課題種別が見つかりません';
+		const msg = m.error_issue_type_not_found();
 		throw new AppError('validation', msg, { typeId: [msg] });
 	}
 }

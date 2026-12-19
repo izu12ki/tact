@@ -1555,10 +1555,15 @@ test('不明なユーザーにした登録者・担当者・コメントの投�
 	await expect(page.locator('#issue-assignee-page-value')).toHaveText('管理者');
 });
 
-test('アカウントの「言語」で英語にすると、サイドバーとパンくずが英語になり、別の画面や開き直しでも続く', async ({
+test('アカウントの「言語」で英語にすると、サイドバーとパンくず・サーバーのエラーが英語になり、別のブラウザでログインしても続く', async ({
 	page
 }) => {
+	// 言語はアカウントにも保存し、ログインで Cookie に戻す。並行するテストがログインする管理者の言語を変えないよう、専用の人で試す
 	await login(page, ADMIN);
+	await createProject(page, 'LANG', '言語の確認');
+	const url = await invite(page, 'english@example.com', 'member', '言語の確認');
+	await logout(page);
+	await acceptInvite(page, url, '英語 太郎');
 	await page.goto('/account');
 	// 選択肢の input は見えない（ラベルを押す）
 	await page.getByRole('radiogroup', { name: '言語' }).getByText('English').click();
@@ -1575,13 +1580,20 @@ test('アカウントの「言語」で英語にすると、サイドバーと�
 	await page.goto('/issues');
 	await expect(crumbs).toContainText('My issues');
 
-	// 日本語に戻す
-	await page.goto('/account');
-	await page.getByRole('radiogroup', { name: 'Language' }).getByText('日本語').click();
-	await expect(
-		page.getByRole('navigation', { name: 'パンくずリスト' }).getByText('アカウント')
-	).toBeVisible();
-	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+	// サーバーが返すエラーも英語
+	await page.getByTestId('user-menu-trigger').click();
+	await page.getByRole('button', { name: 'Log out' }).click();
+	await expect(page).toHaveURL(/\/login/);
+	await page.getByLabel('Email address').fill('english@example.com');
+	await page.getByLabel('Password', { exact: true }).fill('wrong-password-1234');
+	await page.getByRole('button', { name: 'Log in' }).click();
+	await expect(page.getByText('Incorrect email address or password.')).toBeVisible();
+
+	// Cookie のないブラウザでも、ログインするとアカウントの言語に戻る
+	await page.context().clearCookies();
+	await login(page, 'english@example.com');
+	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+	await expect(page.getByRole('navigation', { name: 'Main menu' })).toBeVisible();
 });
 
 test('英語にすると、課題の一覧・起票・詳細・ボード・タイムライン・設定・管理の画面が英語で出る', async ({
@@ -1597,6 +1609,10 @@ test('英語にすると、課題の一覧・起票・詳細・ボード・タ�
 	await login(page, ADMIN);
 	await createProject(page, 'ENGL', '英語の確認');
 	await createIssue(page, 'ENGL', '英語で開く課題');
+	// 言語はアカウントにも保存するので、並行するテストがログインする管理者とは別の管理者で見る
+	const url = await invite(page, 'english-admin@example.com', 'admin', '英語の確認');
+	await logout(page);
+	await acceptInvite(page, url, '英語 花子');
 	await page.goto('/account');
 	await page.getByRole('radiogroup', { name: '言語' }).getByText('English').click();
 	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
@@ -1619,7 +1635,11 @@ test('英語にすると、課題の一覧・起票・詳細・ボード・タ�
 	await visible(en.admin_invite);
 	await visible(en.admin_actions);
 
+	// 日本語に戻すと、アカウントの言語も戻る（ログインし直しても日本語）
 	await page.goto('/account');
 	await page.getByRole('radiogroup', { name: 'Language' }).getByText('日本語').click();
+	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+	await page.context().clearCookies();
+	await login(page, 'english-admin@example.com');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
 });

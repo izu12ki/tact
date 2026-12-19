@@ -2,6 +2,7 @@
 import { and, asc, eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -18,7 +19,6 @@ import { assertWritable, requireProject } from './projects';
 /** 1 プロジェクトの上限。Workers Free の外部への呼び出し（1 リクエスト 50 回）を Slack の DM・通知メールと分け合うため */
 export const WEBHOOK_LIMIT = 5;
 
-const URL_MESSAGE = 'URL は https:// で始めてください（http:// は localhost だけ）';
 /** http を許すホスト（手元の開発と E2E 用。本番の Workers からは届かない） */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
@@ -36,19 +36,19 @@ const WebhookInput = v.object({
 	name: v.pipe(
 		v.string(),
 		v.trim(),
-		v.minLength(1, '名前を入力してください'),
-		v.maxLength(50, '名前は50文字以内で入力してください')
+		v.minLength(1, () => m.error_name_required()),
+		v.maxLength(50, () => m.error_name_too_long())
 	),
 	url: v.pipe(
 		v.string(),
 		v.trim(),
-		v.minLength(1, 'URL を入力してください'),
-		v.maxLength(2000, 'URL は2000文字以内で入力してください'),
-		v.check(isAllowedUrl, URL_MESSAGE)
+		v.minLength(1, () => m.error_webhook_url_required()),
+		v.maxLength(2000, () => m.error_webhook_url_too_long()),
+		v.check(isAllowedUrl, () => m.error_webhook_url_scheme())
 	),
 	events: v.pipe(
-		v.array(v.picklist(WEBHOOK_EVENTS, '送る出来事を選び直してください')),
-		v.minLength(1, '送る出来事を 1 つ以上選んでください'),
+		v.array(v.picklist(WEBHOOK_EVENTS, () => m.error_webhook_event_invalid())),
+		v.minLength(1, () => m.error_webhook_events_required()),
 		v.transform((events) => WEBHOOK_EVENTS.filter((e) => events.includes(e)))
 	)
 });
@@ -87,7 +87,7 @@ async function requireWebhook(ctx: AppContext, projectId: string, id: string) {
 		})
 		.from(webhook)
 		.where(and(eq(webhook.id, id), eq(webhook.projectId, projectId)));
-	if (!w) throw new AppError('not_found', 'Webhook が見つかりません');
+	if (!w) throw new AppError('not_found', m.error_webhook_not_found());
 	return w;
 }
 
@@ -99,7 +99,7 @@ export async function createWebhook(ctx: AppContext, key: string, input: unknown
 		.from(webhook)
 		.where(eq(webhook.projectId, p.id));
 	if (rows.length >= WEBHOOK_LIMIT)
-		throw new AppError('validation', `Webhook は 1 プロジェクトに ${WEBHOOK_LIMIT} 本までです`);
+		throw new AppError('validation', m.error_webhook_project_limit({ max: WEBHOOK_LIMIT }));
 	await ctx.db.insert(webhook).values({
 		id: uuidv7(),
 		projectId: p.id,

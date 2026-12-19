@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { HOURS_MESSAGE } from '#lib/hours.ts';
+import { m } from '#lib/paraglide/messages.js';
 import type { DB } from '../db';
 import { category, milestone } from '../db/schema';
 import {
@@ -365,7 +365,7 @@ describe('api issues', () => {
 		await createIssue(ctx, 'ACME', { title: 'a', estimatedHours: 3 });
 		await expect(
 			updateIssue(ctx, 'ACME', 1, toServiceInput({ estimatedHours: '  ' }, 'update'))
-		).rejects.toMatchObject({ code: 'validation', fields: { estimatedHours: [HOURS_MESSAGE] } });
+		).rejects.toMatchObject({ code: 'validation', fields: { estimatedHours: [m.error_hours()] } });
 		expect((await getApiIssue(ctx, 'ACME', 1)).estimatedHours).toBe(3);
 	});
 

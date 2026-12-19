@@ -1,4 +1,4 @@
-import { MAIL_PLAN_RESTRICTED } from '#lib/mail.ts';
+import { mailPlanRestricted } from '#lib/mail.ts';
 
 export interface MailMessage {
 	to: string;
@@ -48,7 +48,7 @@ export function isReservedAddress(to: string): boolean {
  */
 export function mailFailureReason(e: unknown): string | null {
 	const code = typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined;
-	return code === 'E_RECIPIENT_PLAN_RESTRICTED' ? MAIL_PLAN_RESTRICTED : null;
+	return code === 'E_RECIPIENT_PLAN_RESTRICTED' ? mailPlanRestricted() : null;
 }
 
 /** "名前 <addr>" をバインディングの形 { name, email } にする。名前が無ければアドレスだけ */

@@ -1,3 +1,4 @@
+import type { Cookies } from '@sveltejs/kit';
 import { getLocale, isLocale, type Locale } from '#lib/paraglide/runtime.js';
 
 /** 表示言語を入れる Cookie（paraglide.config.ts）。app.html のインラインスクリプトも同じ名前で読む */
@@ -21,4 +22,15 @@ export function saveLocale(locale: Locale) {
 	const secure = location.protocol === 'https:' ? '; secure' : '';
 	document.cookie = `${LOCALE_COOKIE}=${locale}; path=/; max-age=${MAX_AGE}; samesite=lax${secure}`;
 	location.reload();
+}
+
+/** サーバーから表示言語の Cookie を書く（ログインしたとき）。画面の JS が読むので httpOnly にしない */
+export function setLocaleCookie(cookies: Cookies, locale: Locale, url: URL) {
+	cookies.set(LOCALE_COOKIE, locale, {
+		path: '/',
+		maxAge: MAX_AGE,
+		sameSite: 'lax',
+		httpOnly: false,
+		secure: url.protocol === 'https:'
+	});
 }

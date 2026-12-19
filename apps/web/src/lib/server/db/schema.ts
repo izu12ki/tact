@@ -12,6 +12,7 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { CUSTOM_FIELD_TYPES, type CustomFieldItem, type CustomValues } from '../../custom-fields';
 import { COLORS, PRIORITIES, RESOLUTIONS, type IssueChangeItem } from '../../labels';
+import type { Locale } from '../../paraglide/runtime.js';
 
 const now = sql`(cast(unixepoch('subsecond') * 1000 as integer))`;
 const createdAt = () => integer('created_at', { mode: 'timestamp_ms' }).notNull().default(now);
@@ -43,6 +44,11 @@ export const user = sqliteTable(
 		disabledAt: integer('disabled_at', { mode: 'timestamp_ms' }),
 		/** 担当者に設定されたとき・メンションされたときに、メールでも知らせるか（アカウント設定で変える） */
 		emailNotifications: integer('email_notifications', { mode: 'boolean' }).notNull().default(true),
+		/**
+		 * 表示言語（アカウント設定で変えたときに、Cookie の locale と一緒に保存する）。通知のメール・Slack の DM を
+		 * 受け取る人の言語で書くのと、別のブラウザでログインしたときに Cookie へ戻すのに使う。null は未設定（日本語）
+		 */
+		locale: text().$type<Locale>(),
 		createdAt: createdAt(),
 		updatedAt: updatedAt()
 	},

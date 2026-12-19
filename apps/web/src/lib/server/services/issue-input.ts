@@ -21,6 +21,7 @@ import type { DB } from '../db';
 import { cachedRead } from '../db/cached-read';
 import { category, comment, issue, issueType, milestone, user } from '../db/schema';
 import { AppError } from '../errors';
+import { m } from '#lib/paraglide/messages.js';
 import type { IssueEvent } from '../notifications';
 import {
 	DateOrEmptySchema as DateOrEmpty,
@@ -143,7 +144,7 @@ export async function loadFieldSets(db: DB, projectId: string): Promise<FieldSet
 		typeIds: toMap(types),
 		categoryIds: toMap(categories),
 		milestoneIds: toMap(milestones),
-		completedMilestoneIds: new Set(milestones.filter((m) => m.completedAt).map((m) => m.id)),
+		completedMilestoneIds: new Set(milestones.filter((ms) => ms.completedAt).map((ms) => ms.id)),
 		assignable: toMap(assignable),
 		issuesByNumber: new Map(refs.map((r) => [r.number, r])),
 		issuesById: new Map(refs.map((r) => [r.id, r])),
@@ -346,7 +347,7 @@ function toFieldSets(
 		typeIds: toMap(rows.types),
 		categoryIds: toMap(rows.categories),
 		milestoneIds: toMap(milestones),
-		completedMilestoneIds: new Set(milestones.filter((m) => m.completedAt).map((m) => m.id)),
+		completedMilestoneIds: new Set(milestones.filter((ms) => ms.completedAt).map((ms) => ms.id)),
 		assignable: toMap(rows.assignable),
 		issuesByNumber: new Map(refs.map((r) => [r.number, r])),
 		issuesById: new Map(refs.map((r) => [r.id, r])),
@@ -422,7 +423,7 @@ export async function loadUpdateRows(ctx: AppContext, key: string, number: numbe
 	});
 	const project = checkProjectAccess(ctx, rows.access);
 	const [row] = rows.issue;
-	if (!row) throw new AppError('not_found', '課題が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_issue_not_found());
 	const cur = row.issue;
 	const refs = (rows.parent ?? []).map(toRef);
 	// 今の親課題（変更履歴に「#12 タイトル」で残す）。親課題は子課題を持つので削除されていない（削除で親子を外す）
@@ -508,13 +509,13 @@ export async function loadBulkEditRows(
 const TitleSchema = v.pipe(
 	v.string(),
 	v.trim(),
-	v.minLength(1, 'タイトルを入力してください'),
-	v.maxLength(200, 'タイトルは200文字以内で入力してください')
+	v.minLength(1, () => m.error_issue_title_required()),
+	v.maxLength(200, () => m.error_issue_title_too_long())
 );
 const MAX_DESCRIPTION = 50_000;
 const DescriptionSchema = v.pipe(
 	v.string(),
-	v.maxLength(MAX_DESCRIPTION, '説明は50,000文字以内で入力してください')
+	v.maxLength(MAX_DESCRIPTION, () => m.error_issue_description_too_long())
 );
 const MAX_COMMENT = 20_000;
 /**
@@ -524,23 +525,25 @@ const MAX_COMMENT = 20_000;
 export const CommentBodySchema = v.pipe(
 	v.string(),
 	v.trim(),
-	v.maxLength(MAX_COMMENT, 'コメントは20,000文字以内で入力してください')
+	v.maxLength(MAX_COMMENT, () => m.error_comment_too_long())
 );
-export const StatusSchema = v.pipe(v.string(), v.minLength(1, 'ステータスを選択してください'));
-const ResolutionOrEmpty = v.union(
-	[v.literal(''), v.picklist(RESOLUTIONS)],
-	'完了理由を選択してください'
+export const StatusSchema = v.pipe(
+	v.string(),
+	v.minLength(1, () => m.error_issue_status_required())
+);
+const ResolutionOrEmpty = v.union([v.literal(''), v.picklist(RESOLUTIONS)], () =>
+	m.error_issue_resolution_required()
 );
 
 /** '' は担当者なし。重複と空文字は除き、指定した順を保つ */
 const AssigneeIdsSchema = v.pipe(
-	v.union([v.literal(''), v.array(v.string())], '担当者は ID の配列で指定してください'),
+	v.union([v.literal(''), v.array(v.string())], () => m.error_issue_assignees_format()),
 	v.transform((ids) => [...new Set(ids === '' ? [] : ids.filter(Boolean))]),
-	v.maxLength(MAX_ASSIGNEES, `担当者は${MAX_ASSIGNEES}人までです`)
+	v.maxLength(MAX_ASSIGNEES, () => m.error_issue_assignees_max({ max: MAX_ASSIGNEES }))
 );
 /** '' はカテゴリーなし。重複と空文字は除く（並びは保存時にプロジェクトのカテゴリー順にする） */
 const CategoryIdsSchema = v.pipe(
-	v.union([v.literal(''), v.array(v.string())], 'カテゴリーは ID の配列で指定してください'),
+	v.union([v.literal(''), v.array(v.string())], () => m.error_issue_categories_format()),
 	v.transform((ids) => [...new Set(ids === '' ? [] : ids.filter(Boolean))])
 );
 /** '' は親課題なし。番号（12）か課題キー（ACME-12）で指定する */
@@ -555,7 +558,7 @@ const ParentSchema = v.union(
 			v.transform((s) => Number(s.match(/\d+$/)![0]))
 		)
 	],
-	'親課題は課題番号か課題キーで指定してください'
+	() => m.error_issue_parent_format()
 );
 
 const CreateInput = v.object({
@@ -599,23 +602,23 @@ function invalid(field: string, msg: string): AppError {
 
 function assertDateRange(start: string | null, due: string | null): void {
 	if (start && due && start > due) {
-		throw invalid('startDate', '開始日は期限日以前の日付にしてください');
+		throw invalid('startDate', m.error_issue_start_after_due());
 	}
 }
 
 export function assertStatusIn(fields: FieldSets, key: string): void {
 	if (!fields.statuses.some((s) => s.key === key)) {
-		throw invalid('status', 'ステータスが見つかりません');
+		throw invalid('status', m.error_issue_status_not_found());
 	}
 }
 
 function assertTypeIn(fields: FieldSets, id: string): void {
-	if (!fields.typeIds.has(id)) throw invalid('typeId', '課題種別が見つかりません');
+	if (!fields.typeIds.has(id)) throw invalid('typeId', m.error_issue_input_type_not_found());
 }
 
 function assertCategoriesIn(fields: FieldSets, ids: string[]): void {
 	if (ids.some((id) => !fields.categoryIds.has(id))) {
-		throw invalid('categoryIds', 'カテゴリーが見つかりません');
+		throw invalid('categoryIds', m.error_issue_category_not_found());
 	}
 }
 
@@ -663,7 +666,7 @@ function parseCustomInput(
 ): { def: CustomFieldDef; value: CustomValue | null }[] {
 	for (const id of Object.keys(input)) {
 		if (!fields.customFields.some((d) => d.id === id)) {
-			throw invalidCustom(id, 'カスタム属性が見つかりません');
+			throw invalidCustom(id, m.error_issue_custom_field_not_found());
 		}
 	}
 	const out: { def: CustomFieldDef; value: CustomValue | null }[] = [];
@@ -687,11 +690,12 @@ function createCustomValues(
 	for (const def of fields.customFields) {
 		const value = given.get(def.id) ?? null;
 		if (!appliesTo(def, typeId)) {
-			if (value !== null) throw invalidCustom(def.id, 'この種別の課題には使えないカスタム属性です');
+			if (value !== null) throw invalidCustom(def.id, m.error_issue_custom_field_not_for_type());
 			continue;
 		}
 		if (value === null) {
-			if (def.required) throw invalidCustom(def.id, `「${def.name}」を入力してください`);
+			if (def.required)
+				throw invalidCustom(def.id, m.error_issue_custom_field_required({ name: def.name }));
 			continue;
 		}
 		out[def.id] = value;
@@ -715,12 +719,13 @@ function customValuesDelta(
 	for (const { def, value } of parseCustomInput(fields, input)) {
 		const before = shown[def.id];
 		if (!appliesTo(def, typeId)) {
-			if (value !== null) throw invalidCustom(def.id, 'この種別の課題には使えないカスタム属性です');
+			if (value !== null) throw invalidCustom(def.id, m.error_issue_custom_field_not_for_type());
 			continue;
 		}
 		if (value === null) {
 			if (before === undefined) continue;
-			if (def.required) throw invalidCustom(def.id, `「${def.name}」を入力してください`);
+			if (def.required)
+				throw invalidCustom(def.id, m.error_issue_custom_field_required({ name: def.name }));
 			delta[def.id] = null;
 		} else if (!sameCustomValue(before, value)) {
 			delta[def.id] = value;
@@ -731,15 +736,16 @@ function customValuesDelta(
 
 /** 新しく割り当てる場合に使う。完了済みのマイルストーンは割り当てられない。 */
 function assertMilestoneIn(fields: FieldSets, id: string): void {
-	if (!fields.milestoneIds.has(id)) throw invalid('milestoneId', 'マイルストーンが見つかりません');
+	if (!fields.milestoneIds.has(id))
+		throw invalid('milestoneId', m.error_issue_milestone_not_found());
 	if (fields.completedMilestoneIds.has(id)) {
-		throw invalid('milestoneId', '完了済みのマイルストーンは設定できません');
+		throw invalid('milestoneId', m.error_issue_milestone_completed());
 	}
 }
 
 function assertAssignableIn(fields: FieldSets, ids: string[]): void {
 	if (ids.some((id) => !fields.assignable.has(id))) {
-		throw invalid('assigneeIds', 'このユーザーは担当者にできません');
+		throw invalid('assigneeIds', m.error_issue_not_assignable());
 	}
 }
 
@@ -755,12 +761,12 @@ function resolveParent(
 	if (number === undefined) return undefined;
 	if (number === '') return null;
 	const p = fields.issuesByNumber.get(number);
-	if (!p || p.deleted) throw invalid('parentNumber', '親課題が見つかりません');
-	if (self && p.id === self.id) throw invalid('parentNumber', '自分自身は親課題にできません');
+	if (!p || p.deleted) throw invalid('parentNumber', m.error_issue_parent_not_found());
+	if (self && p.id === self.id) throw invalid('parentNumber', m.error_issue_parent_self());
 	if (self && p.id === self.parentId) return p.id;
-	if (p.parentId) throw invalid('parentNumber', '子課題を親課題にはできません');
+	if (p.parentId) throw invalid('parentNumber', m.error_issue_parent_is_subtask());
 	if (self && fields.parentIds.has(self.id)) {
-		throw invalid('parentNumber', '子課題がある課題は、ほかの課題の子課題にできません');
+		throw invalid('parentNumber', m.error_issue_has_subtasks());
 	}
 	return p.id;
 }
@@ -910,7 +916,7 @@ const BulkChangesInput = v.strictObject(
 		startDate: v.optional(DateOrEmpty),
 		dueDate: v.optional(DateOrEmpty)
 	},
-	'変えられない項目が含まれています'
+	() => m.error_issue_bulk_unknown_field()
 );
 
 export type BulkChanges = v.InferOutput<typeof BulkChangesInput>;
@@ -958,10 +964,7 @@ export function assertOneLevel(
 	const parents = new Set([...parentOf.values()].filter(Boolean));
 	for (const { cur, patch } of changes) {
 		if (patch.parentId && (parentOf.get(patch.parentId) || parents.has(cur.id))) {
-			throw invalid(
-				'parentNumber',
-				`子課題の子課題になる組み合わせがあります（#${cur.number}）。子課題は 1 階層までです`
-			);
+			throw invalid('parentNumber', m.error_issue_nested_subtask({ number: cur.number }));
 		}
 	}
 }
@@ -1003,8 +1006,8 @@ export function describeChanges(
 		from: string | null | undefined,
 		to: string | null | undefined
 	) => changes.push({ field, from: from ?? null, to: to ?? null });
-	const lookup = (m: Map<string, string>, id: string | null | undefined) =>
-		id ? (m.get(id) ?? null) : null;
+	const lookup = (names: Map<string, string>, id: string | null | undefined) =>
+		id ? (names.get(id) ?? null) : null;
 	const userNames = (ids: readonly string[]) =>
 		ids.length === 0
 			? null

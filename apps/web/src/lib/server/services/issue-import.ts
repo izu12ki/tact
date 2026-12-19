@@ -14,9 +14,10 @@ import {
 	type IssueImportResult
 } from '#lib/backlog-issues.ts';
 import { appliesTo, parseCustomValueCsv, type CustomValues } from '#lib/custom-fields.ts';
-import { PROJECT_STATUS_MAX, STATUS_MAX_MESSAGE } from '#lib/board-limits.ts';
+import { PROJECT_STATUS_MAX, statusMaxMessage } from '#lib/board-limits.ts';
 import { parseHours } from '#lib/hours.ts';
 import { INITIAL_STATUS, RESOLUTION_LABEL, type Resolution } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize, type Role } from '../authz';
 import type { AppContext } from '../context';
 import {
@@ -123,8 +124,9 @@ const RESOLUTION_BY_LABEL = new Map(
 	Object.entries(RESOLUTION_LABEL).map(([k, label]) => [label, k as Resolution])
 );
 
-const ISSUES_MESSAGE = `一度に取り込めるのは${MAX_IMPORT_ISSUES}件までです。Backlog で絞り込んで CSV を分けてください`;
-const COMMENTS_MESSAGE = `一度に取り込めるコメントは${MAX_IMPORT_COMMENTS.toLocaleString('en-US')}件までです。Backlog で絞り込んで CSV を分けてください`;
+const issuesMessage = () => m.import_issues_too_many({ max: MAX_IMPORT_ISSUES });
+const commentsMessage = () =>
+	m.import_issues_too_many_comments({ max: MAX_IMPORT_COMMENTS.toLocaleString('en-US') });
 
 const Text = (max: number) => v.pipe(v.string(), v.maxLength(max));
 const Short = Text(1000);
@@ -160,10 +162,10 @@ const RowSchema = v.object({
 });
 const Rows = v.pipe(
 	v.array(RowSchema),
-	v.maxLength(MAX_IMPORT_ISSUES, ISSUES_MESSAGE),
+	v.maxLength(MAX_IMPORT_ISSUES, issuesMessage),
 	v.check(
 		(rows) => rows.reduce((n, r) => n + r.comments.length, 0) <= MAX_IMPORT_COMMENTS,
-		COMMENTS_MESSAGE
+		commentsMessage
 	)
 );
 const PlanInput = v.object({ rows: Rows });
@@ -278,7 +280,7 @@ export function composeDescription(
 	const long = (name: string) => name.length > NAME_MAX;
 	const clippedCategories = r.categories.filter(long);
 	// マイルストーンは 1 つ目だけ入る。切り詰めた 1 つ目と 2 つ目以降の元の名前を残す
-	const otherMilestones = r.milestones.filter((m, i) => i > 0 || long(m));
+	const otherMilestones = r.milestones.filter((name, i) => i > 0 || long(name));
 	const lines = [
 		`- Backlog から移行: ${r.key}`,
 		r.title.length > TITLE_MAX && `- 件名（Backlog）: ${r.title}`,
@@ -317,11 +319,11 @@ const HEADER_ROOM = Math.max(restHeader(99, 99).length, partHeader(99, 99).lengt
 
 /** 行のエラー（直せないもの） */
 function rowError(r: BacklogIssueRow, seen: Set<string>): string | null {
-	if (!KEY.test(r.key) || r.keyId === null) return 'キーの形式が正しくありません';
-	if (seen.has(r.key)) return 'CSV 内でキーが重複しています';
+	if (!KEY.test(r.key) || r.keyId === null) return m.error_import_row_key();
+	if (seen.has(r.key)) return m.error_import_row_duplicate_key();
 	seen.add(r.key);
-	if (r.title === '') return '件名がありません';
-	if (r.createdAt === null) return '登録日の形式が正しくありません';
+	if (r.title === '') return m.error_import_row_no_title();
+	if (r.createdAt === null) return m.error_import_row_created_at();
 	return null;
 }
 
@@ -375,19 +377,19 @@ function splitLong(r: BacklogIssueRow): LongSplit | null {
 /** 確認画面に出す、直して取り込むこと */
 function adjustNotes(r: BacklogIssueRow, s: { description: string; split: boolean }): string[] {
 	const dates = datesOf(r);
-	const clipped = (label: string, names: string[]) =>
-		names.some((n) => n.length > NAME_MAX) && `${label}の名前を50文字に切り詰めます`;
+	const clipped = (note: () => string, names: string[]) =>
+		names.some((n) => n.length > NAME_MAX) && note();
 	return [
-		r.title.length > TITLE_MAX && '件名を200文字に切り詰めます',
-		dates.startReason === 'order' && '開始日を入れません（期限日より後）',
-		dates.startReason === 'format' && '開始日を入れません（日付の形式が正しくない）',
-		dates.dueReason && '期限日を入れません（日付の形式が正しくない）',
-		clipped('種別', [r.type]),
-		clipped('状態', [r.status]),
-		clipped('カテゴリー', r.categories),
-		clipped('マイルストーン', r.milestones.slice(0, 1)),
-		s.description !== r.description && '詳細の続きをコメントに分けます',
-		s.split && '20,000文字を超えるコメントを分けて登録します'
+		r.title.length > TITLE_MAX && m.import_adjust_title(),
+		dates.startReason === 'order' && m.import_adjust_start_after_due(),
+		dates.startReason === 'format' && m.import_adjust_start_format(),
+		dates.dueReason && m.import_adjust_due_format(),
+		clipped(m.import_adjust_type_name, [r.type]),
+		clipped(m.import_adjust_status_name, [r.status]),
+		clipped(m.import_adjust_category_name, r.categories),
+		clipped(m.import_adjust_milestone_name, r.milestones.slice(0, 1)),
+		s.description !== r.description && m.import_adjust_description_split(),
+		s.split && m.import_adjust_comment_split()
 	].filter((x) => typeof x === 'string');
 }
 
@@ -458,7 +460,7 @@ export async function buildImport(
 			valid.push(r);
 			splits.set(r, split);
 		} else {
-			const reason = error ?? '移行情報（本文の末尾に残す列など）が50,000文字を超えています';
+			const reason = error ?? m.error_import_row_note_too_long();
 			rowErrors.push({ rowNumber: r.rowNumber, key: r.key, reason });
 		}
 	}
@@ -734,13 +736,16 @@ export async function buildImport(
 						: 'none';
 		person.userId = person.match === 'auto' ? matched[0] : null;
 	}
-	const memberIds = new Set(members.map((m) => m.userId));
+	const memberIds = new Set(members.map((x) => x.userId));
 
 	if (statuses.length + newStatuses.length > PROJECT_STATUS_MAX) {
 		throw new AppError(
 			'validation',
-			`${STATUS_MAX_MESSAGE}。この CSV で新しく作るステータス（${newStatuses.map((s) => s.name).join('、')}）を足すと${statuses.length + newStatuses.length}個になります。` +
-				'プロジェクトの設定でステータスの名前を Backlog の状態に合わせるか、ステータスを減らしてから読み込み直してください'
+			m.error_import_status_max({
+				limit: statusMaxMessage(),
+				names: newStatuses.map((s) => s.name).join(m.admin_list_sep()),
+				count: statuses.length + newStatuses.length
+			})
 		);
 	}
 	const done = statuses.find((s) => s.key === 'done');
@@ -755,7 +760,7 @@ export async function buildImport(
 			statuses: newStatuses.map((s) => s.name),
 			types: typeSet.created.map((t) => t.name),
 			categories: categorySet.created.map((c) => c.name),
-			milestones: milestoneSet.created.map((m) => m.name)
+			milestones: milestoneSet.created.map((x) => x.name)
 		},
 		people: [...people.values()],
 		users: users.map((u) => ({ ...u, member: u.role === 'admin' || memberIds.has(u.id) })),
@@ -801,18 +806,13 @@ export async function planIssueImport(
 	return (await buildImport(ctx, key, rows)).plan;
 }
 
-const raced = (label: string) =>
-	`取り込み中に同じ名前の${label}が追加されたため、何も書き込んでいません。CSV を読み込み直してください`;
 /** 一意インデックスの列（SQLite の「UNIQUE constraint failed: 表.列」に出る形）と、当たったときの文言 */
-const CONFLICTS: [column: string, message: string][] = [
-	['issue.backlog_key', '既に取り込んだ課題があります。CSV を読み込み直してください'],
-	[
-		'issue.number',
-		'取り込み中に課題が起票されたため、何も書き込んでいません。CSV を読み込み直してください'
-	],
-	['issue_type.name', raced('種別')],
-	['category.name', raced('カテゴリー')],
-	['milestone.name', raced('マイルストーン')]
+const CONFLICTS: [column: string, message: () => string][] = [
+	['issue.backlog_key', m.error_import_conflict_imported],
+	['issue.number', m.error_import_conflict_number],
+	['issue_type.name', m.error_import_conflict_type],
+	['category.name', m.error_import_conflict_category],
+	['milestone.name', m.error_import_conflict_milestone]
 ];
 
 /**
@@ -823,7 +823,7 @@ function conflictMessage(e: unknown): string | null {
 	for (let x = e; x; x = (x as { cause?: unknown }).cause) {
 		const message = x instanceof Error ? x.message : String(x);
 		const hit = CONFLICTS.find(([column]) => message.includes(column));
-		if (hit) return hit[1];
+		if (hit) return hit[1]();
 	}
 	return null;
 }
@@ -836,20 +836,19 @@ export async function importIssues(
 	authorize(ctx.actor, 'project:manage');
 	const { rows, people, milestones } = parse(ImportInput, input);
 	const releaseDates = new Map(
-		milestones.filter((m) => m.releaseDate).map((m) => [m.name, m.releaseDate])
+		milestones.filter((x) => x.releaseDate).map((x) => [x.name, x.releaseDate])
 	);
 	const built = await buildImport(ctx, key, rows);
 	const { plan, project: p, issues } = built;
 	if (plan.alreadyImported.length > 0) {
-		const shown = plan.alreadyImported.slice(0, 10).join('、');
-		const more =
-			plan.alreadyImported.length > 10 ? ` ほか ${plan.alreadyImported.length - 10} 件` : '';
-		throw new AppError(
-			'conflict',
-			`既に取り込んだ課題があります: ${shown}${more}。取り込み済みの課題を除いた CSV を使ってください`
-		);
+		const shown = plan.alreadyImported.slice(0, 10).join(m.admin_list_sep());
+		const keys =
+			plan.alreadyImported.length > 10
+				? m.import_keys_more({ keys: shown, count: plan.alreadyImported.length - 10 })
+				: shown;
+		throw new AppError('conflict', m.import_already_imported({ keys }));
 	}
-	if (issues.length === 0) throw new AppError('validation', '取り込める課題がありません');
+	if (issues.length === 0) throw new AppError('validation', m.error_import_no_issues());
 
 	const users = new Map(plan.users.map((u) => [u.id, u]));
 	const names = new Map(plan.people.map((x) => [x.key, x.name]));
@@ -858,7 +857,7 @@ export async function importIssues(
 		if (x.userId && !users.has(x.userId)) {
 			throw new AppError(
 				'validation',
-				`対応先のユーザーが見つかりません（${names.get(x.key) ?? x.key}）`
+				m.error_import_user_not_found({ name: names.get(x.key) ?? x.key })
 			);
 		}
 		mapping.set(x.key, x.userId);
@@ -988,11 +987,11 @@ export async function importIssues(
 		stmts.push(
 			...insertChunks(
 				milestone,
-				built.newMilestones.map((m) => ({
-					id: m.id,
+				built.newMilestones.map((ms) => ({
+					id: ms.id,
 					projectId: p.id,
-					name: m.name,
-					releaseDate: releaseDates.get(m.name) ?? null
+					name: ms.name,
+					releaseDate: releaseDates.get(ms.name) ?? null
 				}))
 			).map((part) => ctx.db.insert(milestone).values(part))
 		);

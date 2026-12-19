@@ -5,6 +5,7 @@
 // 移行情報の行は記録として残す。
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import { inList } from '../db/limits';
@@ -126,7 +127,7 @@ export async function reassignUnknownAuthor(
 			and(eq(projectMember.projectId, p.id), eq(projectMember.userId, user.id))
 		)
 		.where(and(eq(user.id, userId), isNull(user.disabledAt), ne(user.id, UNKNOWN_USER_ID)));
-	if (!target) throw new AppError('validation', '付け替え先のユーザーが見つかりません');
+	if (!target) throw new AppError('validation', m.error_import_reassign_user_not_found());
 	const prefix = prefixOf(name);
 	// 文字数は SQLite の数え方（文字単位）で揃える（JS の length は絵文字を 2 と数える）
 	const len = sql`length(${prefix})`;

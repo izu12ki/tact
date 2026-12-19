@@ -11,6 +11,7 @@ import { cachedRead } from '../db/cached-read';
 import { project, projectMember } from '../db/schema';
 import { AppError } from '../errors';
 import type { StatusDef } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { heavyOpsPolicyRead, toHeavyOpsPolicy } from './instance-settings';
 import { issueTypesQuery, statusesQuery, type IssueTypeRow } from './issue-fields';
 import type { ProjectRow } from './projects';
@@ -93,7 +94,7 @@ export function checkProjectAccess(
 ): ProjectRow {
 	const [row] = rows;
 	if (!row || (ctx.actor.role !== 'admin' && !row.memberId)) {
-		throw new AppError('not_found', 'プロジェクトが見つかりません');
+		throw new AppError('not_found', m.error_project_not_found());
 	}
 	return row.project;
 }

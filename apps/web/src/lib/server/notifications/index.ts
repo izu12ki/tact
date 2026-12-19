@@ -3,6 +3,7 @@ import { inList, insertChunks } from '../db/limits';
 import { uuidv7 } from 'uuidv7';
 import { extractMentionIds } from '#lib/mentions.ts';
 import type { Priority, StatusDef } from '#lib/labels.ts';
+import { baseLocale } from '#lib/paraglide/runtime.js';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
 import { derivedId } from '../derived-id';
@@ -133,7 +134,8 @@ async function loadFacts(db: DB, input: NotifyInput): Promise<NotifyFacts> {
 
 /**
  * Slack をオンにしている受信者の連携先（トークン未設定・該当者なしなら null）と、メールで受け取る人
- * （メールの通知をオフにした人・無効化された人を除く）のアドレス。両方要るときも 1 往復で読む
+ * （メールの通知をオフにした人・無効化された人を除く）のアドレス。両方要るときも 1 往復で読む。
+ * どちらも受け取る人の言語（user.locale）を一緒に読み、DM・メールをその言語で書く
  */
 async function externalTargets(ctx: AppContext, slackUserIds: string[], mailUserIds: string[]) {
 	const cfg = channelConfig(ctx, 'slack');
@@ -142,8 +144,13 @@ async function externalTargets(ctx: AppContext, slackUserIds: string[], mailUser
 			? ctx
 					.readBatch([
 						ctx.db
-							.select({ userId: userIntegration.userId, externalId: userIntegration.externalId })
+							.select({
+								userId: userIntegration.userId,
+								externalId: userIntegration.externalId,
+								locale: user.locale
+							})
 							.from(userIntegration)
+							.innerJoin(user, eq(user.id, userIntegration.userId))
 							.where(
 								and(
 									eq(userIntegration.provider, 'slack'),
@@ -157,7 +164,7 @@ async function externalTargets(ctx: AppContext, slackUserIds: string[], mailUser
 			? ctx
 					.readBatch([
 						ctx.db
-							.select({ id: user.id, email: user.email })
+							.select({ id: user.id, email: user.email, locale: user.locale })
 							.from(user)
 							.where(
 								and(
@@ -238,14 +245,23 @@ async function sendExternal(
 	};
 	if (target) {
 		for (const l of target.links)
-			sendLater(ctx, target.cfg, l, toDirectMessage(src, byUser.get(l.userId)!));
+			sendLater(
+				ctx,
+				target.cfg,
+				l,
+				toDirectMessage(src, byUser.get(l.userId)!, l.locale ?? baseLocale)
+			);
 	}
 	const accountUrl = `${ctx.baseUrl}/account`;
 	sendMailsLater(
 		ctx,
 		mailUsers.map((u) => ({
 			userId: u.id,
-			mail: notificationMail(u.email, toDirectMessage(src, byUser.get(u.id)!), accountUrl)
+			mail: notificationMail(
+				u.email,
+				toDirectMessage(src, byUser.get(u.id)!, u.locale ?? baseLocale),
+				accountUrl
+			)
 		}))
 	);
 }
@@ -516,14 +532,23 @@ async function sendBulkExternal(
 	const src = { baseUrl: ctx.baseUrl, project, actorName: ctx.actor.name };
 	if (target) {
 		for (const l of target.links)
-			sendLater(ctx, target.cfg, l, bulkDirectMessage(src, byUser.get(l.userId)!));
+			sendLater(
+				ctx,
+				target.cfg,
+				l,
+				bulkDirectMessage(src, byUser.get(l.userId)!, l.locale ?? baseLocale)
+			);
 	}
 	const accountUrl = `${ctx.baseUrl}/account`;
 	sendMailsLater(
 		ctx,
 		mailUsers.map((u) => ({
 			userId: u.id,
-			mail: notificationMail(u.email, bulkDirectMessage(src, byUser.get(u.id)!), accountUrl)
+			mail: notificationMail(
+				u.email,
+				bulkDirectMessage(src, byUser.get(u.id)!, u.locale ?? baseLocale),
+				accountUrl
+			)
 		}))
 	);
 }

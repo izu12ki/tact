@@ -1,4 +1,5 @@
 import { error, fail, isHttpError, isRedirect } from '@sveltejs/kit';
+import { m } from '#lib/paraglide/messages.js';
 
 /**
  * restricted は管理者の設定（重い操作を使えるロール）で使えない操作。forbidden と違い 404 にせず、理由を 403 で返す
@@ -24,8 +25,6 @@ export class AppError extends Error {
 	}
 }
 
-const GENERIC_ERROR = { message: 'エラーが発生しました。時間をおいて再度お試しください' };
-
 /**
  * handleError（hooks.server.ts）で画面に返す本文。SvelteKit 3 は error(400, …) などアプリが投げた HTTP エラーにも
  * handleError を呼ぶので、決まった文言で上書きすると、command の入力エラー（「500 件を超えています」など）が画面に届かない。
@@ -39,7 +38,7 @@ export function publicErrorBody(input: {
 	if (input.kind === 'app' && (input.error as { message?: unknown }).message !== 'Not found') {
 		return undefined;
 	}
-	return GENERIC_ERROR;
+	return { message: m.error_generic() };
 }
 
 /** DB のエラー（cause をたどる）が、一意インデックス column（「表.列」の形）に当たったものか */

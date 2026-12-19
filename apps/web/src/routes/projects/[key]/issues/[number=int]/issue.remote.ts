@@ -5,6 +5,7 @@ import { existingCustomValues } from '#lib/custom-fields.ts';
 import { can } from '#lib/server/authz.ts';
 import { getUnreadCount } from '#lib/notifications.remote.ts';
 import { AppError } from '#lib/server/errors.ts';
+import { m } from '#lib/paraglide/messages.js';
 import type { AppContext } from '#lib/server/context.ts';
 import { remoteContext, runCommand, runForm, runQuery } from '#lib/server/remote-helpers.ts';
 import type { ProjectRow } from '#lib/server/services/projects.ts';
@@ -44,10 +45,10 @@ function parseCustomFieldsJson(raw: string | undefined): Record<string, unknown>
 	try {
 		parsed = JSON.parse(raw);
 	} catch {
-		throw new AppError('validation', 'カスタム属性の値が正しくありません');
+		throw new AppError('validation', m.error_issue_custom_fields_invalid());
 	}
 	if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-		throw new AppError('validation', 'カスタム属性の値が正しくありません');
+		throw new AppError('validation', m.error_issue_custom_fields_invalid());
 	}
 	return parsed as Record<string, unknown>;
 }
@@ -139,7 +140,7 @@ export const getIssueDetail = query(IssueRef, ({ key, number }) => {
 			categories,
 			customFields,
 			// 完了済みは選択肢から外す。ただし現在設定されているものは残す
-			milestones: milestones.filter((m) => !m.completedAt || m.id === issue.milestoneId),
+			milestones: milestones.filter((ms) => !ms.completedAt || ms.id === issue.milestoneId),
 			children,
 			watching,
 			/** 開いたときに既読にするものがあるか。なければ画面は既読のリクエストを送らず、unreadCounts でサイドバーを更新する */

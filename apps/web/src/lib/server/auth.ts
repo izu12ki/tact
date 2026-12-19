@@ -68,7 +68,9 @@ export function createAuth(
 					input: false,
 					defaultValue: 'member'
 				},
-				disabledAt: { type: 'date', required: false, input: false }
+				disabledAt: { type: 'date', required: false, input: false },
+				// 表示言語（アカウント設定で保存する）。ログインしたときに Cookie へ戻す（login/+page.server.ts）
+				locale: { type: 'string', required: false, input: false }
 			}
 		},
 		rateLimit: {

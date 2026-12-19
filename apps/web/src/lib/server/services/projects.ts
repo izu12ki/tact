@@ -8,7 +8,8 @@ import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
 import { COLORS } from '#lib/labels.ts';
-import { PROJECT_KEY_PATTERN, PROJECT_KEY_RULE } from '#lib/project-key.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { PROJECT_KEY_PATTERN, projectKeyRule } from '#lib/project-key.ts';
 import { project, projectMember, user } from '../db/schema';
 import { AppError } from '../errors';
 import { parse } from '../validation';
@@ -22,13 +23,15 @@ const KeySchema = v.pipe(
 	v.string(),
 	v.trim(),
 	v.toUpperCase(),
-	v.regex(new RegExp(`^${PROJECT_KEY_PATTERN}$`), `キーは${PROJECT_KEY_RULE}で入力してください`)
+	v.regex(new RegExp(`^${PROJECT_KEY_PATTERN}$`), () =>
+		m.error_project_key_format({ rule: projectKeyRule() })
+	)
 );
 const ProjectNameSchema = v.pipe(
 	v.string(),
 	v.trim(),
-	v.minLength(1, 'プロジェクト名を入力してください'),
-	v.maxLength(100, 'プロジェクト名は100文字以内で入力してください')
+	v.minLength(1, () => m.error_project_name_required()),
+	v.maxLength(100, () => m.error_project_name_too_long())
 );
 const DescriptionSchema = v.optional(v.pipe(v.string(), v.maxLength(10_000)), '');
 /** 絵文字 1 つや 2 文字程度の略称を想定。空はキーの頭文字 */
@@ -38,14 +41,14 @@ const IconSchema = v.optional(
 		v.trim(),
 		v.check(
 			(s) => Array.from(new Intl.Segmenter().segment(s)).length <= 2,
-			'アイコンは2文字以内で入力してください'
+			() => m.error_project_icon_too_long()
 		)
 	),
 	''
 );
 /** '' は自動 */
 const ColorSchema = v.optional(
-	v.union([v.literal(''), v.picklist(COLORS)], '色を選択してください'),
+	v.union([v.literal(''), v.picklist(COLORS)], () => m.error_color_required()),
 	''
 );
 
@@ -113,7 +116,7 @@ async function fetchProject(ctx: AppContext, where: SQL): Promise<ProjectRow> {
 		)
 		.where(where);
 	if (!row || (ctx.actor.role !== 'admin' && !row.memberId)) {
-		throw new AppError('not_found', 'プロジェクトが見つかりません');
+		throw new AppError('not_found', m.error_project_not_found());
 	}
 	return row.project;
 }
@@ -126,7 +129,7 @@ export function forgetProject(ctx: AppContext, key: string): void {
 }
 
 export function assertWritable(p: ProjectRow): void {
-	if (p.archivedAt) throw new AppError('conflict', 'アーカイブ済みのプロジェクトは変更できません');
+	if (p.archivedAt) throw new AppError('conflict', m.error_project_archived());
 }
 
 export async function createProject(ctx: AppContext, input: unknown): Promise<{ key: string }> {
@@ -148,10 +151,10 @@ export async function createProject(ctx: AppContext, input: unknown): Promise<{ 
 	return { key: data.key };
 }
 
-const keyTaken = () =>
-	new AppError('conflict', 'このキーは既に使われています', {
-		key: ['このキーは既に使われています']
-	});
+const keyTaken = () => {
+	const message = m.error_project_key_taken();
+	return new AppError('conflict', message, { key: [message] });
+};
 
 /** キーを変えると URL と課題キー（ACME-12 など）が変わる。変更後のキーを返す */
 export async function updateProject(
@@ -240,16 +243,13 @@ export async function addMembers(ctx: AppContext, key: string, userIds: string[]
 	authorize(ctx.actor, 'project:manage');
 	const p = await requireProject(ctx, key);
 	const ids = [...new Set(userIds)];
-	if (ids.length === 0) throw new AppError('validation', '追加するユーザーを選んでください');
+	if (ids.length === 0) throw new AppError('validation', m.error_add_users_none());
 	const found = await ctx.db
 		.select({ disabledAt: user.disabledAt, role: user.role })
 		.from(user)
 		.where(inList(user.id, ids));
 	if (found.length !== ids.length || found.some((u) => u.disabledAt || u.role === 'admin')) {
-		throw new AppError(
-			'validation',
-			'追加できないユーザーです（管理者は全プロジェクトに参加済みです）'
-		);
+		throw new AppError('validation', m.error_add_members_invalid());
 	}
 	// チーム経由で入っていれば、個人としても追加した印を立てる（チームから外れても残る）。
 	// 人数によらず変数を増やさないよう、user から選んで入れる
@@ -275,15 +275,12 @@ export async function removeMember(ctx: AppContext, key: string, userId: string)
 	authorize(ctx.actor, 'project:manage');
 	const p = await requireProject(ctx, key);
 	const row = and(eq(projectMember.projectId, p.id), eq(projectMember.userId, userId));
-	const [m] = await ctx.db
+	const [member] = await ctx.db
 		.select({ direct: projectMember.direct, viaTeam: sql`${teamPathExists()}`.mapWith(Boolean) })
 		.from(projectMember)
 		.where(row);
-	if (m && !m.direct && m.viaTeam) {
-		throw new AppError(
-			'validation',
-			'チーム経由で参加しているので、個人としては外せません。チームから外すか、このプロジェクトからチームを外してください'
-		);
+	if (member && !member.direct && member.viaTeam) {
+		throw new AppError('validation', m.error_member_via_team());
 	}
 	// チーム経由でも入っていれば、個人として追加した印だけを外す（参加は残る）。そうでなければ行を消す。
 	// 担当から外す処理は project_member_unassign トリガーが行う

@@ -1,3 +1,4 @@
+import type { Locale } from '#lib/paraglide/runtime.js';
 import type { IntegrationProviderId, NotificationType } from '../../db/schema';
 
 export interface ChannelConfig {
@@ -22,6 +23,8 @@ export interface DirectMessage {
 	count?: number;
 	/** 2 行目。空なら出さない */
 	detail: string;
+	/** 受け取る人の言語（user.locale。未設定は日本語）。1 行目もこの言語で書く */
+	locale: Locale;
 }
 
 /** 個人宛ての外部通知先。新しいサービスはこれを実装して index.ts に 1 行足す */
@@ -31,7 +34,7 @@ export interface UserChannelProvider {
 	/** メールアドレスから相手を特定する。例外は投げない */
 	lookup(cfg: ChannelConfig, email: string): Promise<LookupResult>;
 	/** 1 件の通知を送る。例外は投げない */
-	send(cfg: ChannelConfig, externalId: string, m: DirectMessage): Promise<SendResult>;
-	/** オンにした直後の確認メッセージ。例外は投げない */
+	send(cfg: ChannelConfig, externalId: string, dm: DirectMessage): Promise<SendResult>;
+	/** オンにした直後の確認メッセージ（オンにした人の画面の言語で書く）。例外は投げない */
 	sendWelcome(cfg: ChannelConfig, externalId: string): Promise<SendResult>;
 }

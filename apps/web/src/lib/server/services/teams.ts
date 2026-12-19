@@ -6,6 +6,7 @@
 import { and, asc, eq, isNull, not, sql, type SQL } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize, type Role } from '../authz';
 import type { AppContext } from '../context';
 import type { DB } from '../db';
@@ -19,14 +20,16 @@ import { teamPathExists } from './team-path';
 export const TeamNameSchema = v.pipe(
 	v.string(),
 	v.trim(),
-	v.minLength(1, 'チーム名を入力してください'),
-	v.maxLength(50, 'チーム名は50文字以内で入力してください')
+	v.minLength(1, () => m.error_team_name_required()),
+	v.maxLength(50, () => m.error_team_name_too_long())
 );
 const TeamInput = v.object({ name: TeamNameSchema });
 
-const NAME_TAKEN = '同じ名前のチームがあります';
-const nameTaken = () => new AppError('conflict', NAME_TAKEN, { name: [NAME_TAKEN] });
-const teamNotFound = () => new AppError('not_found', 'チームが見つかりません');
+const nameTaken = () => {
+	const message = m.error_team_name_taken();
+	return new AppError('conflict', message, { name: [message] });
+};
+const teamNotFound = () => new AppError('not_found', m.error_team_not_found());
 
 /** 範囲（range の条件をすべて満たす）の参加の行のうち、チーム経由でだけ入っていて teamId のほかに経路がないものを消す文 */
 function leaveDelete(db: DB, teamId: string, ...range: [SQL, ...SQL[]]) {
@@ -112,13 +115,13 @@ export async function addTeamMembers(
 	authorize(ctx.actor, 'user:manage');
 	await requireTeam(ctx, teamId);
 	const ids = [...new Set(userIds)];
-	if (ids.length === 0) throw new AppError('validation', '追加するユーザーを選んでください');
+	if (ids.length === 0) throw new AppError('validation', m.error_add_users_none());
 	const found = await ctx.db
 		.select({ disabledAt: user.disabledAt })
 		.from(user)
 		.where(inList(user.id, ids));
 	if (found.length !== ids.length || found.some((u) => u.disabledAt)) {
-		throw new AppError('validation', '追加できないユーザーです');
+		throw new AppError('validation', m.error_add_team_members_invalid());
 	}
 	// 人数・プロジェクト数によらず変数を増やさないよう、user と project_team から選んで入れる
 	await ctx.db.batch([
@@ -186,7 +189,7 @@ export async function addProjectTeams(
 	authorize(ctx.actor, 'project:manage');
 	const p = await requireProject(ctx, key);
 	const ids = [...new Set(teamIds)];
-	if (ids.length === 0) throw new AppError('validation', '追加するチームを選んでください');
+	if (ids.length === 0) throw new AppError('validation', m.error_add_teams_none());
 	const found = await ctx.db.select({ id: team.id }).from(team).where(inList(team.id, ids));
 	if (found.length !== ids.length) throw teamNotFound();
 	// チーム数・人数によらず変数を増やさないよう、team と team_member から選んで入れる
@@ -356,10 +359,10 @@ export async function getTeamDetail(ctx: AppContext, teamId: string): Promise<Te
 		a.userName < b.userName ? -1 : a.userName > b.userName ? 1 : 0;
 	return {
 		team: t,
-		members: members.map(({ disabledAt, ...m }) => ({
-			...m,
+		members: members.map(({ disabledAt, ...member }) => ({
+			...member,
 			disabled: disabledAt !== null,
-			leaves: leavesOf.get(m.id) ?? []
+			leaves: leavesOf.get(member.id) ?? []
 		})),
 		projects: projects.map(({ archivedAt, ...p }) => ({ ...p, archived: archivedAt !== null })),
 		candidates,
