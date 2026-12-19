@@ -1,6 +1,7 @@
 <script lang="ts" generics="T extends { id: string }">
 	import type { Snippet } from 'svelte';
 	import { enhance } from '#lib/forms.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { matchesSearch } from '#lib/search-text.ts';
 
 	/**
@@ -10,7 +11,7 @@
 	let {
 		action,
 		legend,
-		unit,
+		countLabel,
 		items,
 		searchTexts,
 		searchPlaceholder,
@@ -19,8 +20,8 @@
 		action: string;
 		/** 一覧の見出し（追加するユーザー など） */
 		legend: string;
-		/** 数える単位（人・チーム） */
-		unit: string;
+		/** 数を単位つきで書く（「3 人」「3 チーム」） */
+		countLabel: (count: number) => string;
 		items: T[];
 		/** 絞り込みで照らし合わせる文字（名前・メールアドレスなど） */
 		searchTexts: (item: T) => string[];
@@ -73,7 +74,7 @@
 		<input
 			type="search"
 			class="input mb-2"
-			aria-label={`${legend}を絞り込む`}
+			aria-label={m.admin_checklist_filter({ legend })}
 			placeholder={searchPlaceholder}
 			bind:value={query}
 			onkeydown={(e) => {
@@ -92,8 +93,8 @@
 							onchange={(e) => toggleMatches(e.currentTarget.checked)}
 						/>
 						{query.trim()
-							? `一致した ${matches.length} ${unit}をすべて選ぶ`
-							: `すべて選ぶ（${matches.length} ${unit}）`}
+							? m.admin_checklist_select_matches({ items: countLabel(matches.length) })
+							: m.admin_checklist_select_all({ items: countLabel(matches.length) })}
 					</label>
 				</li>
 			{/if}
@@ -110,18 +111,20 @@
 					</label>
 				</li>
 			{:else}
-				<li class="note">一致する候補はありません</li>
+				<li class="note">{m.admin_checklist_no_matches()}</li>
 			{/each}
 			{#if matches.length > shown.length}
 				<li class="note">
-					{matches.length} 件のうち {shown.length} 件を表示しています。絞り込むと、ほかの候補も出ます
+					{m.admin_checklist_truncated({ total: matches.length, shown: shown.length })}
 				</li>
 			{/if}
 		</ul>
 	</fieldset>
 	<div>
 		<button type="submit" class="btn btn-outline" disabled={selected.length === 0}>
-			{selected.length > 0 ? `${selected.length} ${unit}を追加` : '追加'}
+			{selected.length > 0
+				? m.admin_checklist_add({ items: countLabel(selected.length) })
+				: m.admin_add()}
 		</button>
 	</div>
 </form>

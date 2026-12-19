@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ChevronDown, ChevronUp, Plus, X } from '@lucide/svelte';
 	import { MAX_CUSTOM_FIELD_ITEMS } from '#lib/custom-fields.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// 選択肢の入力欄（1 行 1 つ）。送るときは itemId と itemName を同じ順で並べる（空の itemId は新しい選択肢）
 	let { initial = [], label }: { initial?: { id: string; name: string }[]; label: string } =
@@ -20,14 +21,14 @@
 </script>
 
 <fieldset class="items">
-	<legend class="label">選択肢</legend>
+	<legend class="label">{m.settings_cf_items()}</legend>
 	{#each rows as r, i (r.key)}
 		<div class="item">
 			<input type="hidden" name="itemId" value={r.id} />
 			<input
 				class="input"
 				name="itemName"
-				aria-label={`${label} の選択肢 ${i + 1}`}
+				aria-label={m.settings_cf_item_label({ label, n: i + 1 })}
 				maxlength={50}
 				bind:value={r.name}
 			/>
@@ -35,8 +36,8 @@
 				type="button"
 				class="icon-btn"
 				disabled={i === 0}
-				aria-label="選択肢を上へ"
-				title="上へ"
+				aria-label={m.settings_cf_item_up()}
+				title={m.admin_move_up()}
 				onclick={() => move(i, -1)}
 			>
 				<ChevronUp />
@@ -45,8 +46,8 @@
 				type="button"
 				class="icon-btn"
 				disabled={i === rows.length - 1}
-				aria-label="選択肢を下へ"
-				title="下へ"
+				aria-label={m.settings_cf_item_down()}
+				title={m.admin_move_down()}
 				onclick={() => move(i, 1)}
 			>
 				<ChevronDown />
@@ -55,8 +56,8 @@
 				type="button"
 				class="icon-btn"
 				disabled={rows.length === 1}
-				aria-label="選択肢を削除"
-				title="削除"
+				aria-label={m.settings_cf_item_delete()}
+				title={m.admin_delete()}
 				onclick={() => rows.splice(i, 1)}
 			>
 				<X />
@@ -70,10 +71,10 @@
 			disabled={rows.length >= MAX_CUSTOM_FIELD_ITEMS}
 			onclick={() => rows.push(row('', ''))}
 		>
-			<Plus />選択肢を追加
+			<Plus />{m.settings_cf_item_add()}
 		</button>
 	</div>
-	<p class="hint">1 つ以上、100 個まで。名前に「,」は使えません</p>
+	<p class="hint">{m.settings_cf_items_hint()}</p>
 </fieldset>
 
 <style>

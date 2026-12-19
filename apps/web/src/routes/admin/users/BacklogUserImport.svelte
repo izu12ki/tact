@@ -12,14 +12,15 @@
 		mergeImportResults,
 		readBacklogUsers,
 		sendImportChunks,
-		SKIP_LABEL,
+		skipLabel,
 		type BacklogUserRow,
 		type ImportRole,
 		type UserImportResult,
 		type UserImportSkip
 	} from '#lib/backlog-users.ts';
 	import { decodeCsv } from '#lib/csv.ts';
-	import { ROLE_LABEL } from '#lib/labels.ts';
+	import { roleLabel } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { previewUserImport, runUserImport } from './user-import.remote';
 
 	type Plan = Awaited<ReturnType<typeof previewUserImport>>;
@@ -101,7 +102,7 @@
 			unchecked = {};
 			preview = { plan, rows: read.rows };
 		} catch (err) {
-			message = failure(err, '読み込めませんでした');
+			message = failure(err, m.import_load_failed());
 			close();
 		} finally {
 			pending = false;
@@ -141,10 +142,10 @@
 				close();
 				result = done;
 			} else {
-				const cause = failure(outcome.error, '取り込みの途中で失敗しました');
+				const cause = failure(outcome.error, m.import_users_failed_midway());
 				message = formatImportFailure(cause, targets.length, outcome.sent);
 				// 済んだ回があれば、その分の結果も出す
-				if (outcome.sent > 0) result = `途中までの結果: ${done}`;
+				if (outcome.sent > 0) result = m.import_users_partial_result({ result: done });
 			}
 			// 途中で失敗しても、それまでの分は招待できているので、招待中の一覧を読み直す
 			await invalidateAll();
@@ -157,15 +158,11 @@
 
 <div class="card">
 	<div class="card-head">
-		<h2 class="card-title">Backlog の CSV から招待</h2>
-		<p class="card-desc">
-			Backlog のスペース設定からエクスポートしたユーザー一覧の CSV
-			を読み込み、まとめて招待します。招待した人は、CSV
-			の参加プロジェクトと同じキーのプロジェクトに参加します。
-		</p>
+		<h2 class="card-title">{m.import_users_title()}</h2>
+		<p class="card-desc">{m.import_users_desc()}</p>
 	</div>
 	<div class="field max-w-[420px]">
-		<label class="label" for="backlog-users-csv">ユーザー CSV</label>
+		<label class="label" for="backlog-users-csv">{m.import_users_csv()}</label>
 		<input
 			bind:this={input}
 			class="input"
@@ -191,16 +188,14 @@
 				<div class="alert">
 					<TriangleAlert color="var(--c-amber)" />
 					<div class="grid gap-1">
-						<p class="m-0">
-							まだ存在しないプロジェクトがあります。このまま取り込むと、これらのプロジェクトには参加させません。
-						</p>
+						<p class="m-0">{m.import_users_missing_projects()}</p>
 						<p class="mono m-0 text-[0.8125rem]" data-testid="missing-keys">
-							{plan.missingKeys.join('、')}
+							{plan.missingKeys.join(m.admin_list_sep())}
 						</p>
 						<p class="m-0 text-[0.8125rem] text-muted-foreground">
-							Backlog と同じキーで<a class="link" href="/admin/projects/new">
-								プロジェクトを作って
-							</a>から CSV を読み込み直すと、そのプロジェクトにも参加させられます。
+							{m.import_users_missing_before()}<a class="link" href="/admin/projects/new">
+								{m.import_users_missing_link()}
+							</a>{m.import_users_missing_after()}
 						</p>
 					</div>
 				</div>
@@ -209,9 +204,8 @@
 				<div class="alert">
 					<Archive class="text-muted-foreground" />
 					<p class="m-0">
-						アーカイブ済みのプロジェクトには参加させません: <span class="mono">
-							{plan.archivedKeys.join('、')}
-						</span>
+						{m.import_users_archived()}
+						<span class="mono">{plan.archivedKeys.join(m.admin_list_sep())}</span>
 					</p>
 				</div>
 			{/if}
@@ -220,26 +214,26 @@
 				class="grid-table preview"
 				style="--cols: 96px minmax(104px, 0.9fr) minmax(176px, 1.2fr) 232px minmax(144px, 1fr) 152px"
 			>
-				<div role="table" aria-label="取り込む内容" style="min-width: 920px">
+				<div role="table" aria-label={m.import_users_table()} style="min-width: 920px">
 					<div role="row" class="grid-table-head">
 						<span role="columnheader">
 							<label class="flex items-center gap-2">
 								<input
 									type="checkbox"
-									aria-label="取り込める人をすべて選ぶ"
+									aria-label={m.import_users_select_all()}
 									checked={selectable.length > 0 && checkedCount === selectable.length}
 									indeterminate={checkedCount > 0 && checkedCount < selectable.length}
 									disabled={selectable.length === 0 || pending}
 									onchange={(e) => checkAll(e.currentTarget.checked)}
 								/>
-								取り込む
+								{m.import_users_include_col()}
 							</label>
 						</span>
-						<span role="columnheader">名前</span>
-						<span role="columnheader">メールアドレス</span>
-						<span role="columnheader">ロール</span>
-						<span role="columnheader">参加させるプロジェクト</span>
-						<span role="columnheader">扱い</span>
+						<span role="columnheader">{m.admin_name()}</span>
+						<span role="columnheader">{m.admin_email()}</span>
+						<span role="columnheader">{m.admin_role()}</span>
+						<span role="columnheader">{m.import_users_projects_col()}</span>
+						<span role="columnheader">{m.import_users_action_col()}</span>
 					</div>
 					{#each plan.rows as row (row.rowNumber)}
 						{@const ok = importable(row)}
@@ -248,7 +242,7 @@
 							<span role="cell">
 								<input
 									type="checkbox"
-									aria-label={`${label} を取り込む`}
+									aria-label={m.import_users_include({ label })}
 									checked={ok && !unchecked[row.rowNumber]}
 									disabled={!ok || pending}
 									onchange={(e) => (unchecked[row.rowNumber] = !e.currentTarget.checked)}
@@ -266,12 +260,12 @@
 								{#if row.action === 'invite'}
 									<select
 										class="select w-28 shrink-0"
-										aria-label={`${label} さんの招待ロール`}
+										aria-label={m.import_users_role_label({ label })}
 										bind:value={roleOf[row.rowNumber]}
 										disabled={pending}
 									>
 										{#each roles as value (value)}
-											<option {value}>{ROLE_LABEL[value]}</option>
+											<option {value}>{roleLabel(value)}</option>
 										{/each}
 									</select>
 									<span class="truncate text-xs text-muted-foreground">{row.backlogRole}</span>
@@ -282,17 +276,17 @@
 								{/if}
 							</span>
 							<span role="cell" class="text-[0.8125rem]">
-								{(ok && row.projects.map((p) => p.name).join('、')) || '—'}
+								{(ok && row.projects.map((p) => p.name).join(m.admin_list_sep())) || '—'}
 							</span>
 							<span role="cell" class="text-[0.8125rem]">
 								{#if row.reason}
-									{SKIP_LABEL[row.reason]}
+									{skipLabel(row.reason)}
 								{:else if !ok}
-									{SKIP_LABEL.no_projects}
+									{skipLabel('no_projects')}
 								{:else if row.action === 'invite'}
-									招待
+									{m.import_users_invite()}
 								{:else}
-									参加を追加
+									{m.import_users_join()}
 								{/if}
 							</span>
 						</div>
@@ -301,16 +295,13 @@
 			</div>
 
 			{#if count > MAX_IMPORT_USERS}
-				<FormAlert
-					message={`一度に取り込めるのは${MAX_IMPORT_USERS}人までです。チェックを外して分けて取り込んでください（招待した人は次回の確認画面で「招待中」として除かれます）`}
-				/>
+				<FormAlert message={m.import_users_max({ max: MAX_IMPORT_USERS })} />
 			{/if}
 			<div class="grid gap-1" id="backlog-import-summary" data-testid="import-summary">
 				<p class="m-0">{formatImportPreview(tally)}</p>
 				{#if tally.skipped.no_projects}
 					<p class="m-0 text-[0.8125rem] text-muted-foreground">
-						「参加できるプロジェクトがない」は、CSV と同じキーのプロジェクトがこのツールに 1
-						つもない（またはアーカイブ済みの）人です。招待ロールが管理者でなければ招待できません。
+						{m.import_users_no_projects_hint()}
 					</p>
 				{/if}
 			</div>
@@ -322,15 +313,15 @@
 					disabled={pending || count === 0 || count > MAX_IMPORT_USERS}
 					onclick={run}
 				>
-					取り込む（{count} 人）
+					{m.import_users_run({ count })}
 				</button>
 				<button type="button" class="btn btn-outline" disabled={pending} onclick={close}>
-					やめる
+					{m.import_cancel()}
 				</button>
 			</div>
 			{#if progress}
 				<p role="status" class="m-0 text-[0.8125rem] text-muted-foreground">
-					取り込み中… {progress.sent} / {progress.total} 人
+					{m.import_users_progress({ sent: progress.sent, total: progress.total })}
 				</p>
 			{/if}
 		</div>

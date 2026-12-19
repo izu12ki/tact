@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { enhance } from '#lib/forms.ts';
 	import FormAlert from '#lib/components/FormAlert.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -8,17 +9,15 @@
 
 <section class="grid w-full max-w-[960px] gap-6">
 	<div class="grid gap-1">
-		<h1 class="page-title">チーム</h1>
-		<p class="page-desc">
-			チームに入れたメンバーは、そのチームが入っているプロジェクトの参加者になります
-		</p>
+		<h1 class="page-title">{m.team_title()}</h1>
+		<p class="page-desc">{m.team_desc()}</p>
 	</div>
 
 	{#if form?.message}<FormAlert message={form.message} />{/if}
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">チームを作成</h2>
+			<h2 class="card-title">{m.team_create()}</h2>
 		</div>
 		<form
 			method="POST"
@@ -28,24 +27,26 @@
 			style="grid-template-columns: minmax(0, 1fr) auto"
 		>
 			<div class="field">
-				<label class="label" for="team-name">チーム名</label>
+				<label class="label" for="team-name">{m.team_name()}</label>
 				<input class="input" id="team-name" name="name" maxlength="50" required />
 			</div>
-			<button type="submit" class="btn btn-primary">チームを作成</button>
+			<button type="submit" class="btn btn-primary">{m.team_create()}</button>
 		</form>
 	</div>
 
 	<div class="card">
 		{#if data.teams.length === 0}
-			<p class="card-desc">チームはまだありません</p>
+			<p class="card-desc">{m.team_empty()}</p>
 		{:else}
 			<ul class="list">
 				{#each data.teams as t (t.id)}
 					<li class="team">
 						<a href={`/admin/teams/${t.id}`} class="font-medium">{t.name}</a>
-						<span class="text-[0.8125rem] text-muted-foreground">{t.memberCount} 名</span>
 						<span class="text-[0.8125rem] text-muted-foreground">
-							プロジェクト {t.projectCount}
+							{m.admin_member_count({ count: t.memberCount })}
+						</span>
+						<span class="text-[0.8125rem] text-muted-foreground">
+							{m.team_project_count({ count: t.projectCount })}
 						</span>
 					</li>
 				{/each}

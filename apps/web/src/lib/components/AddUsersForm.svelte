@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Role } from '#lib/server/authz.ts';
 	import { colorFor } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import CheckListForm from './CheckListForm.svelte';
 	import RolePill from './RolePill.svelte';
 
@@ -19,11 +20,11 @@
 
 <CheckListForm
 	{action}
-	legend="追加するユーザー"
-	unit="人"
+	legend={m.admin_add_users_legend()}
+	countLabel={(count) => m.admin_count_people({ count })}
 	items={candidates}
 	searchTexts={(c) => [c.name, c.email]}
-	searchPlaceholder="名前・メールアドレスで絞り込む"
+	searchPlaceholder={m.admin_add_users_search()}
 >
 	{#snippet row(c)}
 		<span class="avatar" style:--c={colorFor(c.name)}>{c.name[0]}</span>
