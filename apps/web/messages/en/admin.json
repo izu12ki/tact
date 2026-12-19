@@ -28,13 +28,8 @@
 	"admin_edit_suffix": "(edit)",
 	"admin_member_count": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{count} member",
 				"countPlural=other": "{count} members"
@@ -43,13 +38,8 @@
 	],
 	"admin_count_people": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{count} person",
 				"countPlural=other": "{count} people"
@@ -58,13 +48,8 @@
 	],
 	"admin_count_teams": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{count} team",
 				"countPlural=other": "{count} teams"
@@ -96,13 +81,8 @@
 	"admin_checklist_add": "Add {items}",
 	"settings_purged": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Permanently deleted {count} issue",
 				"countPlural=other": "Permanently deleted {count} issues"
@@ -128,13 +108,8 @@
 	"settings_members_title": "Members",
 	"settings_members_desc": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{count} member. Admins are members of every project.",
 				"countPlural=other": "{count} members. Admins are members of every project."
@@ -210,13 +185,8 @@
 	"settings_purge_issues_desc": "Deletes all issues (including deleted ones) with their comments, change history, and attachments. Project settings and members stay, and the next issue starts at number 1. This can't be undone.",
 	"settings_purge_issues_confirm_desc": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Permanently deletes {count} issue (including deleted ones).\nThis can't be undone.",
 				"countPlural=other": "Permanently deletes {count} issues (including deleted ones).\nThis can't be undone."
@@ -228,14 +198,8 @@
 	"settings_purge_project_desc": "Deletes the project with all of its issues, settings, and memberships. The key becomes free, so you can create a project with the same key again. This can't be undone.",
 	"settings_purge_project_confirm_desc": [
 		{
-			"declarations": [
-				"input name",
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input name", "input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Permanently deletes \"{name}\" and {count} issue (including deleted ones).\nThis can't be undone.",
 				"countPlural=other": "Permanently deletes \"{name}\" and {count} issues (including deleted ones).\nThis can't be undone."
@@ -316,10 +280,7 @@
 				"local issuesPlural = issues: plural",
 				"local commentsPlural = comments: plural"
 			],
-			"selectors": [
-				"issuesPlural",
-				"commentsPlural"
-			],
+			"selectors": ["issuesPlural", "commentsPlural"],
 			"match": {
 				"issuesPlural=one, commentsPlural=one": "Imported {issues} issue ({range}) and {comments} comment",
 				"issuesPlural=one, commentsPlural=other": "Imported {issues} issue ({range}) and {comments} comments",
@@ -345,10 +306,7 @@
 				"local issuesPlural = issues: plural",
 				"local commentsPlural = comments: plural"
 			],
-			"selectors": [
-				"issuesPlural",
-				"commentsPlural"
-			],
+			"selectors": ["issuesPlural", "commentsPlural"],
 			"match": {
 				"issuesPlural=one, commentsPlural=one": "{issues} issue ({range}) and {comments} comment will be imported",
 				"issuesPlural=one, commentsPlural=other": "{issues} issue ({range}) and {comments} comments will be imported",
@@ -399,13 +357,8 @@
 	"import_will_join": "Will join the project",
 	"import_run": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Import {count} issue",
 				"countPlural=other": "Import {count} issues"
@@ -473,13 +426,8 @@
 	"import_users_no_projects_hint": "\"No projects to join\" means that none of the person's projects in the CSV match a project in this tool by key (or the matching projects are archived). They can be invited only as an admin.",
 	"import_users_run": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "Import {count} person",
 				"countPlural=other": "Import {count} people"
@@ -518,13 +466,8 @@
 	"team_empty": "No teams yet",
 	"team_project_count": [
 		{
-			"declarations": [
-				"input count",
-				"local countPlural = count: plural"
-			],
-			"selectors": [
-				"countPlural"
-			],
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
 			"match": {
 				"countPlural=one": "{count} project",
 				"countPlural=other": "{count} projects"
