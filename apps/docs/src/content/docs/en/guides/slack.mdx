@@ -1,0 +1,50 @@
+---
+title: Slack integration
+description: Set up Slack DMs for notifications that involve you
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+You can get events that involve you (being assigned, comments on issues you're involved in, status changes, mentions) as Slack DMs. The content is the same as in-app notifications.
+
+## Admins: set up a Slack app (once)
+
+<Steps>
+
+1. At https://api.slack.com/apps, choose **Create New App** → **Blank app**, and enter an app name (for example, `tactNotification`) and the workspace. Go through the scopes and events screens without adding anything, and create the app.
+2. Under **OAuth & Permissions**, add `chat:write`, `users:read`, and `users:read.email` to **Bot Token Scopes**.
+3. On the same screen, install the app with **Install to Workspace**, and copy the **Bot User OAuth Token** that starts with `xoxb-`.
+4. In **App Home**, turn on **Messages Tab** (so users can see their DMs with the bot).
+5. Set the token as a Worker secret.
+
+   ```sh
+   pnpm exec cf workers secrets update SLACK_BOT_TOKEN --worker tact --type secret_text
+   ```
+
+</Steps>
+
+:::note
+Depending on your workspace settings, installing the app may need approval from a Slack admin.
+:::
+
+## Each user: turn on Slack notifications
+
+<Steps>
+
+1. Click your name at the bottom of the sidebar, and open **Account** from the menu.
+2. In **Slack notifications**, click **Turn on**. You're done when the bot sends you a confirmation message in Slack.
+
+</Steps>
+
+:::caution[Your email addresses must match]
+Messages arrive only if the email address you log in to this app with is the same as the email address in your Slack profile. If you see "Couldn't find a Slack account", check the email address in your Slack profile. If you change your email address in Slack, turn notifications off and then on again.
+:::
+
+## What you get
+
+- One line such as "Hanako commented." and a link to the issue (for a comment, to that comment)
+- Details on a second line (the first 200 characters of the comment, the status before and after, the priority)
+- You don't get your own actions. One action sends each person one message.
+- Messages are written in the display language the recipient chose in their account settings (Japanese if they haven't chosen one).
+
+Messages that fail to send aren't sent again (the failure is recorded in the Worker logs).

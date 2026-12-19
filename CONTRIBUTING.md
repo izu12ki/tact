@@ -1,5 +1,7 @@
 # 開発への参加
 
+日本語 | [English](CONTRIBUTING.en.md)
+
 不具合の報告、機能の提案、Pull Request を歓迎します。Issue と Pull Request は日本語か英語で書いてください。
 
 ## Issue
@@ -36,6 +38,7 @@ pnpm dev                         # http://localhost:5173
 - 業務ロジックと権限チェックは `apps/web/src/lib/server/services/` に書き、ここに単体テストを足します。
 - 画面（`apps/web/src/routes/`）は services を呼ぶだけにします。
 - 画面をまたぐ主要な操作は、E2E テスト（`apps/web/e2e/`）で確かめます。テストは並行して流れるので、使うプロジェクトと利用者はテストごとに作ります（`apps/web/e2e/support.ts` の冒頭）。
+- 画面の文言は `apps/web/messages/<言語>/*.json`（日本語と英語）に書きます。書き方と用語は [`apps/web/messages/README.md`](apps/web/messages/README.md) を参照してください。
 
 ### DB スキーマを変えるとき
 
@@ -70,7 +73,7 @@ Workers の無料プランは 1 リクエストの CPU 時間が 10ms までで�
 
 利用者から見える変更は、同じ Pull Request でドキュメントも直します。
 
-- 手順・設定・画面の説明: `apps/docs/src/content/docs/`
+- 手順・設定・画面の説明: `apps/docs/src/content/docs/`（日本語）と `apps/docs/src/content/docs/en/`（英語）。両方を直します。
 - REST API: `skills/tact/reference.md`（必要なら `SKILL.md` も）
 
 ### Changeset
