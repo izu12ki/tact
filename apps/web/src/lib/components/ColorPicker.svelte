@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { COLORS, COLOR_LABEL, colorVar } from '#lib/labels.ts';
+	import { COLORS, colorLabel, colorVar } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	interface Props {
 		name: string;
@@ -19,16 +20,16 @@
 	onchange={(e) => onchange?.((e.target as HTMLInputElement).value)}
 >
 	{#if allowAuto}
-		<label class="swatch auto" title="自動">
+		<label class="swatch auto" title={m.color_auto()}>
 			<input type="radio" {name} value="" checked={value === ''} />
-			<span class="sr-only">自動</span>
-			<span aria-hidden="true">自動</span>
+			<span class="sr-only">{m.color_auto()}</span>
+			<span aria-hidden="true">{m.color_auto()}</span>
 		</label>
 	{/if}
 	{#each COLORS as c (c)}
-		<label class="swatch" style:--c={colorVar(c)} title={COLOR_LABEL[c]}>
+		<label class="swatch" style:--c={colorVar(c)} title={colorLabel(c)}>
 			<input type="radio" {name} value={c} checked={value === c} />
-			<span class="sr-only">{COLOR_LABEL[c]}</span>
+			<span class="sr-only">{colorLabel(c)}</span>
 		</label>
 	{/each}
 </div>
