@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
+import { m } from '#lib/paraglide/messages.js';
 import { handleAction } from '#lib/server/errors.ts';
 import { clientBucket, consumeRateLimit, SIGNUP_LIMIT } from '#lib/server/ratelimit.ts';
 import { createFirstAdmin, needsSetup } from '#lib/server/services/setup.ts';
@@ -19,7 +20,7 @@ export const actions: Actions = {
 				SIGNUP_LIMIT
 			))
 		) {
-			return fail(429, { message: '試行回数が多すぎます', fields: {} });
+			return fail(429, { message: m.error_signup_too_many_attempts(), fields: {} });
 		}
 		const input = formObject(await request.formData());
 		return handleAction(async () => {

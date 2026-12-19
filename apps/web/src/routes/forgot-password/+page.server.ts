@@ -1,4 +1,5 @@
 import { fail } from '@sveltejs/kit';
+import { m } from '#lib/paraglide/messages.js';
 import {
 	clientBucket,
 	consumeRateLimit,
@@ -18,7 +19,7 @@ export const actions: Actions = {
 			!(await consumeRateLimit(db, `app:reset:${clientBucket(getClientAddress())}`, RESET_LIMIT)) ||
 			!(await consumeRateLimit(db, `app:reset-email:${email}`, RESET_EMAIL_LIMIT))
 		) {
-			return fail(429, { message: '試行回数が多すぎます。しばらくしてから再度お試しください' });
+			return fail(429, { message: m.error_too_many_attempts() });
 		}
 		try {
 			await locals.auth.api.requestPasswordReset({

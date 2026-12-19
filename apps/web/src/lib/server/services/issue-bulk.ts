@@ -4,6 +4,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { BatchItem } from 'drizzle-orm/batch';
 import { BULK_EDIT_CHUNK, type BulkEditChunkResult } from '#lib/issue-bulk-edit.ts';
 import type { IssueChangeItem } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { inList, insertChunks } from '../db/limits';
 import { generateNKeysBetween } from 'fractional-indexing';
 import { uuidv7 } from 'uuidv7';
@@ -42,6 +43,7 @@ import { clearOwnWatchUnread } from './watch-unread';
 
 export const BULK_MAX = 100;
 
+// 一括起票・一括更新（bulkCreateIssues・bulkUpdateIssues）は API（/api/v1）だけが使うので、その文言は訳さない
 const BulkInput = v.object(
 	{
 		items: v.pipe(
@@ -320,16 +322,26 @@ export async function bulkUpdateIssues(
 }
 
 const BulkEditInput = v.object({
-	opId: v.pipe(v.string(), v.uuid('操作 ID が正しくありません')),
+	opId: v.pipe(
+		v.string(),
+		v.uuid(() => m.error_bulk_op_id())
+	),
 	numbers: v.pipe(
-		v.array(v.pipe(v.number(), v.integer(), v.minValue(1)), '課題番号の配列で指定してください'),
-		v.minLength(1, '1 件以上指定してください'),
-		v.maxLength(BULK_EDIT_CHUNK, `1 回に ${BULK_EDIT_CHUNK} 件までです`),
-		v.check((ns) => new Set(ns).size === ns.length, '同じ課題が複数回指定されています')
+		v.array(v.pipe(v.number(), v.integer(), v.minValue(1)), () => m.error_bulk_numbers_array()),
+		v.minLength(1, () => m.error_bulk_numbers_empty()),
+		v.maxLength(BULK_EDIT_CHUNK, () => m.error_bulk_chunk_max({ max: BULK_EDIT_CHUNK })),
+		v.check(
+			(ns) => new Set(ns).size === ns.length,
+			() => m.error_bulk_duplicate()
+		)
 	),
 	changes: v.unknown(),
 	comment: v.optional(
-		v.pipe(v.string(), v.trim(), v.maxLength(20_000, 'コメントは20,000文字以内で入力してください'))
+		v.pipe(
+			v.string(),
+			v.trim(),
+			v.maxLength(20_000, () => m.error_bulk_comment_too_long())
+		)
 	)
 });
 
@@ -370,7 +382,7 @@ export async function bulkEditIssues(
 	const bulk = prepareBulkChanges(ctx.actor, fields, changes);
 	if (body) authorize(ctx.actor, 'comment:create');
 	if (!body && Object.values(bulk).every((x) => x === undefined)) {
-		throw new AppError('validation', '変える項目かコメントを入力してください');
+		throw new AppError('validation', m.error_bulk_nothing_to_change());
 	}
 
 	const byNumber = new Map(rows.map((r) => [r.number, r]));
@@ -379,11 +391,11 @@ export async function bulkEditIssues(
 	for (const number of numbers) {
 		const cur = byNumber.get(number);
 		if (!cur) {
-			skipped.push({ number, message: '課題が見つかりません' });
+			skipped.push({ number, message: m.bulk_skipped_not_found() });
 			continue;
 		}
 		if (cur.deletedAt) {
-			skipped.push({ number, message: '削除されています' });
+			skipped.push({ number, message: m.bulk_skipped_deleted() });
 			continue;
 		}
 		let patch: IssuePatch;

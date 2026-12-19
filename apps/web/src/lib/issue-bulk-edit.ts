@@ -1,12 +1,13 @@
 // 課題一覧のまとめて操作。ブラウザとサーバーで共有する（$lib/server と Svelte を import しない）。
 // 1 回のリクエストの CPU 時間を Workers の無料プランの 10ms に収めるため、選んだ課題をブラウザから BULK_EDIT_CHUNK 件ずつ送る。
+import { m } from '#lib/paraglide/messages.js';
 
 /** 1 回の操作で選べる課題の数（「条件に一致するすべて」の番号を 1 回のリクエストで取れる数） */
 export const BULK_EDIT_MAX = 500;
 /** 1 回のリクエストで変える課題の数 */
 export const BULK_EDIT_CHUNK = 25;
-/** 上限を超えたときの文言（サーバーで使う。画面は表示言語の bulk_over_limit を出す） */
-export const BULK_EDIT_OVER_LIMIT = '500 件を超えています。絞り込んでください';
+/** 上限を超えたときの文言（サーバーで使う。リクエストの言語で作るので、投げるときに呼ぶ） */
+export const BULK_EDIT_OVER_LIMIT = () => m.bulk_over_limit({ max: String(BULK_EDIT_MAX) });
 
 /** 選択を保つときに見ない、課題一覧の URL のクエリ（ページと並び順） */
 const IGNORED_PARAMS = new Set(['page', 'sort', 'order']);

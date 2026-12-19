@@ -1,4 +1,5 @@
 import { redirect } from '@sveltejs/kit';
+import { m } from '#lib/paraglide/messages.js';
 import { ISSUE_PAGE_SIZE, lastPage, parsePage, withPage } from '#lib/pagination.ts';
 import { appContext } from '#lib/server/context.ts';
 import { AppError, handleAction, handleLoad } from '#lib/server/errors.ts';
@@ -26,7 +27,7 @@ function targetOf(fd: FormData): { key: string; number: number } {
 	const key = String(fd.get('key') ?? '');
 	const number = Number(fd.get('number'));
 	if (!key || !Number.isInteger(number) || number < 1) {
-		throw new AppError('validation', '課題を指定してください');
+		throw new AppError('validation', m.error_watching_issue_required());
 	}
 	return { key, number };
 }
