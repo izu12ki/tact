@@ -2,7 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import * as v from 'valibot';
 import { NO_PASSWORD_KEY } from '#lib/password-key.ts';
-import { isLoginBlocked, recordLoginFailure, recordLoginSuccess } from '#lib/server/ratelimit.ts';
+import { recordLoginSuccess, reserveLoginAttempt } from '#lib/server/ratelimit.ts';
 import { safeRedirect } from '#lib/server/redirect.ts';
 import { needsSetup } from '#lib/server/services/setup.ts';
 import { isDisabledEmail } from '#lib/server/services/users.ts';
@@ -30,14 +30,14 @@ export const actions: Actions = {
 
 		const db = locals.base.db;
 		const ip = getClientAddress();
-		if (await isLoginBlocked(db, ip, email)) {
+		// 照合の前に失敗として数えておき、成功したら戻す（同時に送った試行も 1 回ずつ数える）
+		if (!(await reserveLoginAttempt(db, ip, email))) {
 			return fail(429, {
 				message: '試行回数が多すぎます。しばらくしてから再度お試しください',
 				email
 			});
 		}
 		if (await isDisabledEmail(db, email)) {
-			await recordLoginFailure(db, ip, email);
 			return fail(400, { message: INVALID, email });
 		}
 		try {
@@ -47,7 +47,6 @@ export const actions: Actions = {
 			});
 		} catch (e) {
 			if (!(e instanceof APIError)) throw e;
-			await recordLoginFailure(db, ip, email);
 			return fail(400, { message: INVALID, email });
 		}
 		await recordLoginSuccess(db, ip, email);

@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import { handleAction } from '#lib/server/errors.ts';
-import { consumeRateLimit, SIGNUP_LIMIT } from '#lib/server/ratelimit.ts';
+import { clientBucket, consumeRateLimit, SIGNUP_LIMIT } from '#lib/server/ratelimit.ts';
 import { createFirstAdmin, needsSetup } from '#lib/server/services/setup.ts';
 import { formObject } from '#lib/server/validation.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -13,7 +13,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 export const actions: Actions = {
 	default: async ({ request, locals, getClientAddress }) => {
 		if (
-			!(await consumeRateLimit(locals.base.db, `app:signup:${getClientAddress()}`, SIGNUP_LIMIT))
+			!(await consumeRateLimit(
+				locals.base.db,
+				`app:signup:${clientBucket(getClientAddress())}`,
+				SIGNUP_LIMIT
+			))
 		) {
 			return fail(429, { message: '試行回数が多すぎます', fields: {} });
 		}
