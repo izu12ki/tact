@@ -1,0 +1,139 @@
+---
+title: Tact
+description: A self-hosted project management tool where development agencies and their clients share issues
+# The default "page | site" title would be "Tact | Tact", so only the top page overrides it
+head:
+  - tag: title
+    content: Tact | Open source project management
+template: splash
+hero:
+  title: Open source project management
+  tagline: A self-hosted project management tool. It runs on the free plans of Cloudflare Workers and D1 (MIT License).
+  image:
+    file: ../../../assets/logo.svg
+    alt: Tact logo
+  actions:
+    - text: Try the demo
+      link: /en/guides/demo/
+      icon: right-arrow
+    - text: Get started
+      link: /en/guides/requirements/
+      icon: open-book
+      variant: minimal
+    - text: Deploy
+      link: /en/guides/deploy/
+      icon: rocket
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+<LinkCard
+  title="Try the demo"
+  description="See the real screens with a view-only account. Operations you can't try in the demo, such as creating issues and dragging, are shown there too."
+  href="/en/guides/demo/"
+/>
+
+![Switching from the issue list to the board and the timeline, then showing the timeline by week](/screens/overview.gif)
+
+## Features
+
+<CardGrid>
+  <Card title="Issues" icon="list-format">
+    Issue keys (like `ACME-12`), statuses and issue types (customizable per
+    project), priorities, multiple assignees, start and due dates, multiple
+    categories, milestones, parent issues and subtasks, and custom fields. You
+    can search by any of these fields.
+  </Card>
+  <Card title="Board" icon="puzzle">
+    Drag cards to move them between columns and reorder them. Each column shows
+    25 cards first and loads more as you scroll down. The done column shows the
+    most recently completed issues first.
+  </Card>
+  <Card title="Timeline" icon="analytics">
+    Shows issues as bars from start date to due date. Drag a bar to change the
+    dates. Weekends and Japanese holidays are shaded gray
+    ([Timeline](/en/guides/timeline/)).
+  </Card>
+  <Card title="Editor" icon="pencil">
+    A WYSIWYG Markdown editor for issue descriptions and comments, with tables,
+    pasting and dropping files, and `@` mentions. Mention suggestions match
+    names and also the name in Latin letters that each person sets in their
+    account. Issue keys (`PROJ-12`) in descriptions and comments link to the
+    issue.
+  </Card>
+  <Card title="Comments" icon="comment">
+    React with emoji. You can add custom emoji too.
+  </Card>
+  <Card title="Attachments" icon="document">
+    Stored in Cloudflare R2.
+  </Card>
+  <Card title="Profile photos" icon="seti:image">
+    Each person can set a profile photo in their account. It appears next to
+    their name in the assignee field, the issue list, the board, the timeline,
+    the assignee filter and mention suggestions. People without a photo show
+    the first letter of their name.
+  </Card>
+  <Card title="Client guests and viewers" icon="padlock">
+    Invite clients as guests and show them only the projects they belong to.
+    Guests can create and edit issues and comment (but not delete). Invite
+    people who only need to look as viewers: they can't create, edit, comment
+    or attach anything ([Permissions](/en/reference/permissions/)).
+  </Card>
+  <Card title="Teams" icon="star">
+    Group users into named teams and add a whole team to a project. Adding
+    people to or removing them from a team changes the members of every project
+    the team is in. People added individually stay even if they leave the team
+    ([Permissions](/en/reference/permissions/)).
+  </Card>
+  <Card title="Notifications" icon="information">
+    In-app notifications for assignments, status changes, comments and `@`
+    mentions. Assignments and mentions are also sent by email.
+  </Card>
+  <Card title="Slack integration" icon="slack">
+    Get the notifications that concern you as Slack DMs ([Slack
+    integration](/en/guides/slack/)).
+  </Card>
+  <Card title="Webhooks" icon="rocket">
+    Sends issue creation, updates, comments and deletion as JSON to a URL you
+    set per project. Requests are signed ([Webhooks](/en/guides/webhook/)).
+  </Card>
+  <Card title="Display" icon="moon">
+    English and Japanese screens, dark mode, and a choice of text sizes. Each
+    person picks the language in their account settings.
+  </Card>
+  <Card title="REST API" icon="setting">
+    With an API key that each person creates, you can create or update issues
+    in bulk and build schedules. A key acts with the permissions of the person
+    who created it. Includes a Skill for AI agents (in the Agent Skills format,
+    usable from Claude Code, Codex and others).
+  </Card>
+  <Card title="Email" icon="email">
+    Sends invitations, password resets, and assignment and mention
+    notifications by email, through SMTP2GO, Resend or Cloudflare Email
+    Sending. Without email settings, you can hand invitation links over
+    yourself ([Email setup](/en/guides/mail/)).
+  </Card>
+</CardGrid>
+
+## Get started
+
+Each organization deploys Tact to its own Cloudflare account (there is no hosted SaaS version). Small teams can run it on the Cloudflare Workers Free plan.
+
+<CardGrid>
+  <LinkCard
+    title="Requirements"
+    description="The accounts to prepare and the tools to install on the computer you deploy from"
+    href="/en/guides/requirements/"
+  />
+  <LinkCard
+    title="Workers plans and server costs"
+    description="How many people the free plan supports, and what the Workers Paid plan costs"
+    href="/en/guides/workers-plan/"
+  />
+  <LinkCard
+    title="Deploy"
+    description="From getting the source to opening the initial setup screen"
+    href="/en/guides/deploy/"
+  />
+</CardGrid>

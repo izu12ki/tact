@@ -12,41 +12,44 @@ export default defineConfig({
 			lastUpdated: true,
 			customCss: ['./src/styles/custom.css'],
 			defaultLocale: 'root',
-			locales: { root: { label: '日本語', lang: 'ja' } },
+			locales: {
+				root: { label: '日本語', lang: 'ja' },
+				en: { label: 'English', lang: 'en' }
+			},
 			sidebar: [
 				{
-					label: 'はじめに',
+					label: 'はじめに', translations: { en: 'Getting started' },
 					items: [
-						{ label: 'デモ', slug: 'guides/demo' },
-						{ label: '必要なもの', slug: 'guides/requirements' },
-						{ label: 'Workers のプランとサーバー費用', slug: 'guides/workers-plan' },
-						{ label: 'デプロイ手順', slug: 'guides/deploy' },
-						{ label: 'アップデート', slug: 'guides/update' }
+						{ label: 'デモ', translations: { en: 'Demo' }, slug: 'guides/demo' },
+						{ label: '必要なもの', translations: { en: 'Requirements' }, slug: 'guides/requirements' },
+						{ label: 'Workers のプランとサーバー費用', translations: { en: 'Workers plans and server costs' }, slug: 'guides/workers-plan' },
+						{ label: 'デプロイ手順', translations: { en: 'Deploy' }, slug: 'guides/deploy' },
+						{ label: 'アップデート', translations: { en: 'Update' }, slug: 'guides/update' }
 					]
 				},
 				{
-					label: 'ガイド',
+					label: 'ガイド', translations: { en: 'Guides' },
 					items: [
-						{ label: 'メール送信の設定', slug: 'guides/mail' },
-						{ label: 'Slack 連携', slug: 'guides/slack' },
-						{ label: 'Webhook', slug: 'guides/webhook' },
-						{ label: 'タイムライン', slug: 'guides/timeline' },
-						{ label: 'Backlog からの移行', slug: 'guides/backlog-import' }
+						{ label: 'メール送信の設定', translations: { en: 'Email setup' }, slug: 'guides/mail' },
+						{ label: 'Slack 連携', translations: { en: 'Slack integration' }, slug: 'guides/slack' },
+						{ label: 'Webhook', translations: { en: 'Webhooks' }, slug: 'guides/webhook' },
+						{ label: 'タイムライン', translations: { en: 'Timeline' }, slug: 'guides/timeline' },
+						{ label: 'Backlog からの移行', translations: { en: 'Migrate from Backlog' }, slug: 'guides/backlog-import' }
 					]
 				},
 				{
-					label: 'リファレンス',
+					label: 'リファレンス', translations: { en: 'Reference' },
 					items: [
-						{ label: '権限', slug: 'reference/permissions' },
-						{ label: '環境変数', slug: 'reference/env' },
-						{ label: 'CPU 時間と D1 の読み取り', slug: 'reference/cpu-and-d1' },
-						{ label: '利用人数と費用の見積もり', slug: 'reference/capacity-estimate' }
+						{ label: '権限', translations: { en: 'Permissions' }, slug: 'reference/permissions' },
+						{ label: '環境変数', translations: { en: 'Environment variables' }, slug: 'reference/env' },
+						{ label: 'CPU 時間と D1 の読み取り', translations: { en: 'CPU time and D1 reads' }, slug: 'reference/cpu-and-d1' },
+						{ label: '利用人数と費用の見積もり', translations: { en: 'Capacity and cost estimates' }, slug: 'reference/capacity-estimate' }
 					]
 				},
 				{
-					label: '開発に参加する',
+					label: '開発に参加する', translations: { en: 'Contributing' },
 					items: [
-						{ label: 'ローカル開発', slug: 'contributing/local-dev' }
+						{ label: 'ローカル開発', translations: { en: 'Local development' }, slug: 'contributing/local-dev' }
 					]
 				}
 			]

@@ -1,0 +1,71 @@
+---
+title: Workers plans and server costs
+description: How many people can use Tact on the Workers Free plan, and estimated server costs on the Workers Paid plan
+---
+
+import Estimate from '../../../../components/Estimate.astro';
+
+Tact runs on Cloudflare Workers and D1. Small teams can use it on the Free plan. For larger numbers of people, switch to the Workers Paid plan (from $5 a month).
+
+## Free plan limits
+
+| Limit | Free plan |
+|---|---|
+| Requests | 100,000 a day |
+| CPU time per request | 10ms |
+| D1 storage | 500MB per database |
+| D1 reads and writes | 5 million rows read and 100,000 rows written a day (total across all databases in the account) |
+
+Values as of November 2026. Check Cloudflare's [Workers](https://developers.cloudflare.com/workers/platform/limits/) and [D1](https://developers.cloudflare.com/d1/platform/limits/) limits pages for the latest values. How much each screen and operation uses is listed in [CPU time and D1 reads](/en/reference/cpu-and-d1/).
+
+## Hosting limit on the Workers Free plan (estimate)
+
+<Estimate>
+
+With **about 120 users**, you can use Tact for free for **about a year**, until D1 storage (500MB) fills up.
+
+This estimate assumes 10–30 members per project, with each person in 7–8 projects. See [Capacity and cost estimates](/en/reference/capacity-estimate/) for the full assumptions and breakdown.
+
+</Estimate>
+
+The more people, the sooner storage fills up. If people often use filters or the timeline in projects with many issues, D1 reads go up and may reach the daily limit first.
+
+## When to switch to the Workers Paid plan
+
+Switch to the Workers Paid plan if any of the following apply. You can check your usage in the Cloudflare dashboard.
+
+- D1 storage is close to 500MB
+- D1 reads are close to 5 million rows a day
+- Requests are close to 100,000 a day
+- You see "Worker exceeded resource limits" (error 1102)
+
+If you go over a D1 daily limit, every operation that uses the database, including logging in, fails until 9:00 JST that day. On the Workers Paid plan, the CPU time limit per request is no longer 10ms, and each database can hold up to 10GB.
+
+## Free up D1 storage
+
+When an admin permanently deletes a project or issues ([Permissions](/en/reference/permissions/)), the issues, comments, change history, and the notifications for those issues are removed from D1, which frees up storage. Deleting an issue (so it stays in **Deleted issues**) or archiving a project doesn't free up storage.
+
+However, D1 stores data in chunks (pages) of a few KB, and storage only goes down by the chunks that become completely empty.
+
+- Issues added in one go by importing from Backlog, and projects that weren't in use at the same time as other projects, free up roughly as much storage as you delete. This is the case when you permanently delete issues you imported as a test.
+- Data written little by little while other projects were in use shares chunks with those projects' data. Deleting it doesn't reduce storage much, and data written later won't necessarily fill the freed gaps. Don't count on deleting a long-used project to free up storage.
+
+## Workers Paid plan costs (estimate)
+
+<Estimate>
+
+Up to **about 960–1,000 people** can use Tact for a year for **$5 a month**.
+
+This estimate assumes the same usage as above. With more people than that, you pay for the usage over the included amounts.
+
+</Estimate>
+
+| Users | Monthly cost after a year of use |
+|---|---|
+| Up to about 960 | $5 |
+| 2,000 | About $9–10 |
+| 5,000 | About $26–29 |
+
+- Prices as of December 2026. Check Cloudflare's [Workers](https://developers.cloudflare.com/workers/platform/pricing/) and [D1](https://developers.cloudflare.com/d1/platform/pricing/) pricing pages for the latest prices.
+- A database can hold up to 10GB. With 1,000 people, it fills up in about 2 years.
+- Sending email costs extra. If each person receives 5 emails a day, 1,000 people receive 150,000 emails a month, which costs about $51 a month with Cloudflare Email Sending ([Email setup](/en/guides/mail/)). Each user can choose in their account settings whether to receive email.

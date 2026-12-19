@@ -1,0 +1,110 @@
+---
+title: Email setup
+description: How to choose and set up the service that sends invitation, password reset, and notification emails
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Invitation emails, password reset emails, and notification emails ([Notification emails](#notification-emails)) are sent with one of the following.
+
+| | Requirements | Price (as of November 2026) |
+|---|---|---|
+| **Cloudflare Email Sending (recommended on the Paid plan)** | Cloudflare manages the DNS of the sending domain. On the Workers Free plan, it can send only to addresses verified in your Cloudflare account | Free to verified addresses (not counted). Sending to other recipients needs the Workers Paid plan, which includes 3,000 emails a month. Beyond that, $0.35 per 1,000 emails |
+| SMTP2GO | Any DNS provider | Free tier: 1,000 emails a month, 200 a day |
+| Resend | Any DNS provider | Free tier: 3,000 emails a month, 100 a day (each recipient counts as one email) |
+
+If you're on the Workers Paid plan and Cloudflare manages the DNS of your sending domain, **we recommend Cloudflare Email Sending**. You don't need a contract or an API key with another service.
+
+Even on the Workers Free plan, you can use Cloudflare Email Sending if you have only a few users and can register all their email addresses in your Cloudflare account ([On the Free plan](#on-the-free-plan)). If your DNS is managed somewhere other than Cloudflare, we recommend SMTP2GO or Resend.
+
+Check each service's pricing page for the latest terms.
+
+## Cloudflare Email Sending (recommended)
+
+:::caution[Beta]
+As of October 2026, it's in beta. New accounts start with a low daily sending limit, which goes up automatically as you build a sending history.
+:::
+
+<Steps>
+
+1. If you haven't added the sending domain to Cloudflare, add it and move its DNS to Cloudflare
+2. In the dashboard, go to **Compute → Email Service → Email Sending**, choose **Onboard Domain**, and select the domain. The SPF, DKIM, and DMARC records are added automatically
+3. Set the secrets (they take effect as soon as they're set, so you don't need to redeploy)
+
+   ```bash
+   cd apps/web
+   pnpm exec cf workers secrets update MAIL_FROM --worker tact --type secret_text       # e.g. Tact <noreply@example.com> (an address on the domain from step 2)
+   pnpm exec cf workers secrets update MAIL_PROVIDER --worker tact --type secret_text   # cloudflare (always set this last)
+   ```
+
+</Steps>
+
+You don't need `MAIL_API_KEY`. Emails are sent through the Worker binding (`EMAIL` in `apps/web/cloudflare.config.ts`).
+
+### On the Free plan
+
+On the Workers Free plan, you can send only to addresses registered and verified under **Destination addresses** in your Cloudflare account. An account can register up to 200 addresses. In addition to the steps above, register the address of each person who will receive email, one at a time.
+
+<Steps>
+
+1. Register the address in the dashboard under **Compute → Email Service → Email Routing → Destination addresses** (or run `pnpm exec cf email-routing addresses create --email someone@example.com`)
+2. Ask the person to click **Verify email address** in the confirmation email from Cloudflare
+
+</Steps>
+
+Register people you invite, and have them verify their address, before you invite them. Email can't be sent to unverified addresses (`E_RECIPIENT_PLAN_RESTRICTED`), with the following results.
+
+- Invitations: The invitation is still created, and the screen shows **Couldn't send the invitation email.** with the reason. Give the person the invitation link shown on screen. When you import users from Backlog, the result also lists the people who couldn't be emailed and why.
+- Password reset: The email doesn't arrive. Nothing is shown on screen, so that no one can find out who is registered.
+- Notification emails: They don't arrive. They're sent after the screen gets its response, so nothing is shown on screen; they appear only in the Workers logs.
+
+:::caution[If your domain has no DMARC record]
+Step 2 adds a record with `p=reject`. If you also send email from that domain through other services such as Google Workspace, make sure SPF and DKIM are set up for them too.
+:::
+
+## SMTP2GO / Resend
+
+<Steps>
+
+1. Sign up for the service and authenticate the sending domain (add SPF / DKIM records to your DNS). If you can't change your DNS, SMTP2GO also lets you verify just the sender address (Single sender emails), but without SPF and DKIM, your emails are more likely to land in spam
+2. Create an API key
+3. Set the secrets (they take effect as soon as they're set, so you don't need to redeploy)
+
+   ```bash
+   cd apps/web
+   pnpm exec cf workers secrets update MAIL_API_KEY --worker tact --type secret_text
+   pnpm exec cf workers secrets update MAIL_FROM --worker tact --type secret_text       # e.g. Tact <noreply@example.com>
+   pnpm exec cf workers secrets update MAIL_PROVIDER --worker tact --type secret_text   # smtp2go or resend (always set this last)
+   ```
+
+</Steps>
+
+:::caution[Set MAIL_PROVIDER last]
+Secrets take effect in production as soon as they're set. If you change `MAIL_PROVIDER` while `MAIL_FROM` (and, for SMTP2GO and Resend, `MAIL_API_KEY`) isn't set yet, every page returns an error until it is.
+:::
+
+## Notification emails
+
+When people are set as an assignee or `@` mentioned, they're notified by email at the email address they log in with (when issues are updated with the bulk API, each person gets one combined email). Like in Backlog, the subject looks like `[ACME-12] Issue title`. Comments and status changes aren't sent by email; they're notified only in the app and by Slack DM. For people you used to pick under 「お知らせしたいユーザー」 (users to notify) on Backlog comments, mention them in the comment instead.
+
+Email is on for everyone at first, and each person can turn it off with **Email notifications** in account settings. While email sending isn't set up (`MAIL_PROVIDER=console`), emails are only written to the logs.
+
+Notification emails are written in the display language each recipient chose in their account settings (Japanese if they haven't chosen one). Invitation and password reset emails are written in both Japanese and English.
+
+The free tiers' daily limits (200 emails for SMTP2GO, 100 for Resend) are shared with invitation and password reset emails. Watch the limit if your team assigns issues and mentions people more than a few dozen times a day. Once you go over it, invitation and password reset emails also stop arriving for the rest of that day. One operation sends at most 40 notification emails.
+
+## If you don't set up email sending
+
+With `MAIL_PROVIDER=console` (the default), invitation, password reset, and notification emails aren't actually sent; they're only written to the Workers logs (in `apps/web`, run `pnpm exec cf observability tail --worker tact`). You can give people the invitation link shown on screen, but password reset links have to be taken from the logs.
+
+## If emails don't arrive
+
+- Even if sending fails, the operation in the app still succeeds. If an invitation email couldn't be sent, the invitation screen says so. Failures also appear in the Workers logs (Observability in the dashboard, or `pnpm exec cf observability tail --worker tact`) as `invitation mail failed` (`reset password mail failed` for password reset, `[mail] notification` for notifications).
+- If you use Cloudflare Email Sending on the Workers Free plan, emails don't reach addresses that aren't verified in your Cloudflare account ([On the Free plan](#on-the-free-plan)).
+- With Cloudflare Email Sending, you can also check sending results in the **Email Sending** logs in the dashboard.
+- Emails to reserved domains (RFC 2606, 6761) such as `example.com` aren't sent. The logs show `[mail] skipped`. This keeps emails to fictional users for demos and tests from bouncing and hurting the sender's reputation.
+- You can give anyone their invitation at any time with **Reissue link** in **Pending invitations** on the admin screen.
+
+:::caution
+**Reissue link** reissues the invitation, and the previous link stops working.
+:::

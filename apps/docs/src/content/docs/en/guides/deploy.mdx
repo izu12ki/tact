@@ -1,0 +1,63 @@
+---
+title: Deploy
+description: From getting the source to deploying to Cloudflare Workers and the initial setup
+---
+
+import { Steps } from '@astrojs/starlight/components';
+
+Before you start, get everything in [Requirements](/en/guides/requirements/) ready. To update to a new version, see [Update](/en/guides/update/).
+
+<Steps>
+
+1. Get the source and install the tools
+
+   ```bash
+   git clone <URL of this repository> tact
+   cd tact
+   git checkout "$(git tag --list 'web@*' --sort=-version:refname | head -n 1)"  # latest release
+   mise install
+   pnpm install
+   ```
+
+2. Log in to Cloudflare, and create the database (D1) and the storage for attachments (R2)
+
+   ```bash
+   cd apps/web
+   pnpm exec cf auth login
+   pnpm exec cf d1 create --name project-manager --primary-location-hint apac   # a region near your users (apac for Japan)
+   pnpm db:migrate:remote                                                      # create the tables
+   pnpm exec cf r2 buckets create --name project-manager-attachments
+   ```
+
+   `cf` is the Cloudflare CLI, installed by `pnpm install`. `cf auth login` opens a browser to log in.
+
+   D1 and R2 are bound by their names in `apps/web/cloudflare.config.ts` (`project-manager` and `project-manager-attachments`), so you don't need to write the IDs shown into the config file. If you create them with other names, change `name` in the config file to the same names.
+
+3. Deploy
+
+   ```bash
+   pnpm deploy
+   ```
+
+   You'll use the URL shown (for example, `https://tact.<subdomain>.workers.dev`) in the next step. The app isn't usable until you set the secrets.
+
+4. Set the secrets
+
+   ```bash
+   pnpm exec cf workers secrets update BETTER_AUTH_SECRET --worker tact --type secret_text   # output of `openssl rand -base64 32`
+   pnpm exec cf workers secrets update BETTER_AUTH_URL --worker tact --type secret_text      # the URL shown in step 3
+   ```
+
+   Each command asks for the value after you run it; paste it in. Secrets take effect as soon as you set them, so you don't need to deploy again. `tact` is the Worker's name (`name` in `apps/web/cloudflare.config.ts`).
+
+   To send email, set `MAIL_PROVIDER` / `MAIL_FROM` (and `MAIL_API_KEY` for SMTP2GO and Resend) ([Email setup](/en/guides/mail/)). If you don't, invitation links are shown on screen, so you can pass them on by hand.
+
+5. Do the initial setup
+
+   Opening the URL from step 3 shows the initial setup screen (`/setup`). Create the first admin account.
+
+</Steps>
+
+## Use a custom domain
+
+Set it up in the Cloudflare dashboard under the Worker's **Settings → Domains & Routes**, then set that URL again with `pnpm exec cf workers secrets update BETTER_AUTH_URL --worker tact --type secret_text`.
