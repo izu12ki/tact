@@ -9,7 +9,6 @@
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { MAX_ROMAJI_LENGTH, shrinkAvatar } from '#lib/avatar.ts';
 	import { FONT_SIZES, fontSize } from '#lib/font-size.svelte.ts';
-	import { API_KEY_RESTRICTED_EXISTING_NOTE, API_KEY_RESTRICTED_NOTE } from '#lib/heavy-ops.ts';
 	import { formatDate, formatDateTime } from '#lib/labels.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { LOCALE_NAMES, saveLocale } from '#lib/locale.ts';
@@ -28,13 +27,13 @@
 	const SAMPLE_PX = { normal: 15, large: 18, xlarge: 21 } as const;
 
 	$effect(() => {
-		if (form?.nameSaved) toast.success('保存しました');
+		if (form?.nameSaved) toast.success(m.account_saved());
 	});
 	$effect(() => {
-		if (form?.avatarSaved) toast.success('アイコン写真を設定しました');
+		if (form?.avatarSaved) toast.success(m.account_avatar_saved());
 	});
 	$effect(() => {
-		if (form?.avatarRemoved) toast.success('アイコン写真を外しました');
+		if (form?.avatarRemoved) toast.success(m.account_avatar_removed());
 	});
 
 	/** 選んだアイコン写真のプレビュー（object URL） */
@@ -63,24 +62,22 @@
 		}
 	}
 	$effect(() => {
-		if (form?.passwordSaved)
-			toast.success('パスワードを変更しました。他の端末はログアウトされます');
+		if (form?.passwordSaved) toast.success(m.account_password_saved());
 	});
 	$effect(() => {
-		if (form?.slackEnabled)
-			toast.success('Slack 通知をオンにしました。Slack に確認のメッセージを送りました。');
+		if (form?.slackEnabled) toast.success(m.account_slack_enabled());
 	});
 	$effect(() => {
-		if (form?.slackDisabled) toast.success('Slack 通知をオフにしました');
+		if (form?.slackDisabled) toast.success(m.account_slack_disabled());
 	});
 	$effect(() => {
-		if (form?.emailEnabled) toast.success('メール通知をオンにしました');
+		if (form?.emailEnabled) toast.success(m.account_email_enabled());
 	});
 	$effect(() => {
-		if (form?.emailDisabled) toast.success('メール通知をオフにしました');
+		if (form?.emailDisabled) toast.success(m.account_email_disabled());
 	});
 	$effect(() => {
-		if (form?.apiKeyRevoked) toast.success('API キーを無効化しました');
+		if (form?.apiKeyRevoked) toast.success(m.account_api_key_revoked());
 	});
 
 	// 作成直後のトークン。画面を離れる（再読み込み・遷移）と消える
@@ -100,7 +97,7 @@
 
 <section class="grid w-full max-w-[640px] gap-6">
 	<div class="grid gap-1">
-		<h1 class="page-title">アカウント</h1>
+		<h1 class="page-title">{m.account_title()}</h1>
 		<p class="page-desc">{data.user?.email}</p>
 	</div>
 
@@ -111,9 +108,7 @@
 	{#if !data.canModifyAccount}
 		<div role="status" class="alert">
 			<Eye />
-			<div>
-				このアカウントは閲覧専用のため、表示名・アイコン写真・パスワード・通知の設定は変更できません。
-			</div>
+			<div>{m.account_view_only()}</div>
 		</div>
 	{:else}
 		<!-- 保存の後に欄を空にしない。Svelte は読み込み後に欄の初期値（value 属性）を外すため、form.reset() で空になり、
@@ -127,11 +122,11 @@
 			class="card"
 		>
 			<div class="card-head">
-				<h2 class="card-title">表示名</h2>
-				<p class="card-desc">課題やコメントに表示される名前です</p>
+				<h2 class="card-title">{m.account_name_title()}</h2>
+				<p class="card-desc">{m.account_name_desc()}</p>
 			</div>
 			<div class="field">
-				<label class="label" for="account-name">名前</label>
+				<label class="label" for="account-name">{m.account_name_label()}</label>
 				<input
 					class="input"
 					id="account-name"
@@ -142,7 +137,7 @@
 				/>
 			</div>
 			<div class="field">
-				<label class="label" for="account-romaji">ふりがな（アルファベット）</label>
+				<label class="label" for="account-romaji">{m.account_romaji_label()}</label>
 				<input
 					class="input"
 					id="account-romaji"
@@ -155,21 +150,15 @@
 					aria-describedby="account-romaji-hint"
 					value={data.romaji ?? ''}
 				/>
-				<p class="hint" id="account-romaji-hint">
-					半角の英字で入力します。コメントや本文の @ メンションで、この文字を打っても候補に出ます
-				</p>
+				<p class="hint" id="account-romaji-hint">{m.account_romaji_hint()}</p>
 			</div>
-			<div><button type="submit" class="btn btn-primary">保存</button></div>
+			<div><button type="submit" class="btn btn-primary">{m.account_save()}</button></div>
 		</form>
 
 		<div class="card">
 			<div class="card-head">
-				<h2 class="card-title">アイコン写真</h2>
-				<p class="card-desc">
-					PNG・JPEG・GIF・WebP（1MB
-					以下）。課題の担当者の欄や課題一覧・ボード・タイムライン、メンションの候補で、名前と一緒に表示します。設定しないときは名前の
-					1 文字目を表示します
-				</p>
+				<h2 class="card-title">{m.account_avatar_title()}</h2>
+				<p class="card-desc">{m.account_avatar_desc()}</p>
 			</div>
 			<div class="flex flex-wrap items-end gap-4">
 				<UserAvatar name={data.user?.name ?? ''} image={data.image} src={avatarPreview} size={64} />
@@ -188,7 +177,7 @@
 						}}
 				>
 					<div class="field">
-						<label class="label" for="account-avatar">画像</label>
+						<label class="label" for="account-avatar">{m.account_avatar_image()}</label>
 						<input
 							class="input"
 							id="account-avatar"
@@ -199,11 +188,13 @@
 							onchange={pickAvatar}
 						/>
 					</div>
-					<button type="submit" class="btn btn-primary" disabled={shrinking}>設定</button>
+					<button type="submit" class="btn btn-primary" disabled={shrinking}>
+						{m.account_avatar_set()}
+					</button>
 				</form>
 				{#if data.image}
 					<form method="POST" action="?/removeAvatar" use:enhance>
-						<button type="submit" class="btn btn-outline">写真を外す</button>
+						<button type="submit" class="btn btn-outline">{m.account_avatar_remove()}</button>
 					</form>
 				{/if}
 			</div>
@@ -212,8 +203,8 @@
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title" id="font-size-title">文字の大きさ</h2>
-			<p class="card-desc">画面全体の文字を大きくします。この端末のブラウザに保存されます</p>
+			<h2 class="card-title" id="font-size-title">{m.account_font_size_title()}</h2>
+			<p class="card-desc">{m.account_font_size_desc()}</p>
 		</div>
 		<div class="sizes" role="radiogroup" aria-labelledby="font-size-title">
 			{#each FONT_SIZES as s (s.value)}
@@ -225,8 +216,10 @@
 						checked={fontSize.current === s.value}
 						onchange={() => fontSize.set(s.value)}
 					/>
-					<span class="sample" style:font-size="{SAMPLE_PX[s.value]}px">あ</span>
-					{s.label}
+					<span class="sample" style:font-size="{SAMPLE_PX[s.value]}px">
+						{m.account_font_size_sample()}
+					</span>
+					{s.label()}
 				</label>
 			{/each}
 		</div>
@@ -265,12 +258,12 @@
 			class="card"
 		>
 			<div class="card-head">
-				<h2 class="card-title">パスワード変更</h2>
-				<p class="card-desc">変更後は他の端末からログアウトされます</p>
+				<h2 class="card-title">{m.account_password_title()}</h2>
+				<p class="card-desc">{m.account_password_desc()}</p>
 			</div>
 			<div class="grid gap-4">
 				<div class="field">
-					<label class="label" for="current-password">現在のパスワード</label>
+					<label class="label" for="current-password">{m.account_password_current()}</label>
 					<PasswordInput
 						id="current-password"
 						name="currentPassword"
@@ -279,7 +272,7 @@
 					/>
 				</div>
 				<div class="field">
-					<label class="label" for="new-password">新しいパスワード</label>
+					<label class="label" for="new-password">{m.account_password_new()}</label>
 					<PasswordInput
 						id="new-password"
 						name="newPassword"
@@ -289,19 +282,16 @@
 						maxlength={128}
 						aria-describedby="new-password-hint"
 					/>
-					<p class="hint" id="new-password-hint">10文字以上</p>
+					<p class="hint" id="new-password-hint">{m.password_min_length()}</p>
 				</div>
 			</div>
-			<div><PasswordSubmit>保存</PasswordSubmit></div>
+			<div><PasswordSubmit>{m.account_save()}</PasswordSubmit></div>
 		</form>
 
 		<div class="card">
 			<div class="card-head">
-				<h2 class="card-title">メール通知</h2>
-				<p class="card-desc">
-					担当者に設定されたときと、メンションされたときに、ログイン用のメールアドレス（{data.user
-						?.email}）にメールが届きます。コメントやステータスの変更はメールでは届きません。
-				</p>
+				<h2 class="card-title">{m.account_email_title()}</h2>
+				<p class="card-desc">{m.account_email_desc({ email: data.user?.email ?? '' })}</p>
 			</div>
 			<form
 				method="POST"
@@ -314,24 +304,20 @@
 					class="btn {data.email.on ? 'btn-outline' : 'btn-primary'}"
 					role="switch"
 					aria-checked={data.email.on}
-					aria-label="メール通知"
+					aria-label={m.account_email_title()}
 				>
-					{data.email.on ? 'オフにする' : 'オンにする'}
+					{data.email.on ? m.account_turn_off() : m.account_turn_on()}
 				</button>
 				<span class="text-sm text-muted-foreground">
-					{#if !data.email.configured}メール送信が未設定のため届きません（管理者に連絡してください）{:else if data.email.on}オン{:else}オフ{/if}
+					{#if !data.email.configured}{m.account_email_not_configured()}{:else if data.email.on}{m.account_on()}{:else}{m.account_off()}{/if}
 				</span>
 			</form>
 		</div>
 
 		<div class="card">
 			<div class="card-head">
-				<h2 class="card-title">Slack 通知</h2>
-				<p class="card-desc">
-					このアプリのログイン用メールアドレス（{data.user?.email}）と同じメールアドレスの Slack
-					アカウントに、DM で通知が届きます。Slack
-					のプロフィールのメールアドレスが異なる場合は届きません。
-				</p>
+				<h2 class="card-title">{m.account_slack_title()}</h2>
+				<p class="card-desc">{m.account_slack_desc({ email: data.user?.email ?? '' })}</p>
 			</div>
 			{#if form && 'slack' in form && form.message}<FormAlert message={form.message} />{/if}
 			<form
@@ -345,14 +331,13 @@
 					class="btn {data.slack.linked ? 'btn-outline' : 'btn-primary'}"
 					role="switch"
 					aria-checked={data.slack.linked}
-					aria-label="Slack 通知"
+					aria-label={m.account_slack_title()}
 					disabled={!data.slack.available && !data.slack.linked}
 				>
-					{data.slack.linked ? 'オフにする' : 'オンにする'}
+					{data.slack.linked ? m.account_turn_off() : m.account_turn_on()}
 				</button>
 				<span class="text-sm text-muted-foreground">
-					{#if data.slack.linked}Slack に連携中{:else if !data.slack.available}Slack
-						連携は未設定です（管理者に連絡してください）{:else}オフ{/if}
+					{#if data.slack.linked}{m.account_slack_linked()}{:else if !data.slack.available}{m.account_slack_not_configured()}{:else}{m.account_off()}{/if}
 				</span>
 			</form>
 		</div>
@@ -361,16 +346,13 @@
 	{#if data.apiKeys}
 		<div class="card">
 			<div class="card-head">
-				<h2 class="card-title">API キー</h2>
-				<p class="card-desc">
-					外部のツールから REST API
-					を使うためのキーです。キーはあなた本人として、あなたの権限の範囲で動作します。
-				</p>
+				<h2 class="card-title">{m.account_api_key_title()}</h2>
+				<p class="card-desc">{m.account_api_key_desc()}</p>
 			</div>
 			{#if form && 'apiKey' in form && form.message}<FormAlert message={form.message} />{/if}
 			{#if token}
 				<div class="field" role="status">
-					<label class="label" for="api-key-token">新しい API キー</label>
+					<label class="label" for="api-key-token">{m.account_api_key_new()}</label>
 					<div class="flex gap-2">
 						<input
 							class="input mono"
@@ -381,59 +363,65 @@
 							onfocus={(e) => e.currentTarget.select()}
 						/>
 						<button type="button" class="btn btn-outline" onclick={copyToken}>
-							{#if copied}<Check size={16} />コピーしました{:else}<Copy size={16} />コピー{/if}
+							{#if copied}<Check size={16} />{m.account_api_key_copied()}{:else}<Copy
+									size={16}
+								/>{m.account_api_key_copy()}{/if}
 						</button>
 					</div>
-					<p class="hint">この画面を離れると二度と表示されません。</p>
+					<p class="hint">{m.account_api_key_shown_once()}</p>
 				</div>
 			{/if}
 			{#if !data.canCreateApiKey}
 				<p class="hint" role="note">
-					{API_KEY_RESTRICTED_NOTE}。{#if data.apiKeys.length}{API_KEY_RESTRICTED_EXISTING_NOTE}。{/if}
+					{m.account_api_restricted_note()}{#if data.apiKeys.length}{m.account_api_restricted_existing()}{/if}
 				</p>
 			{:else}
 				<form method="POST" action="?/createApiKey" use:enhance class="flex items-end gap-3">
 					<div class="field flex-1">
-						<label class="label" for="api-key-name">名前</label>
+						<label class="label" for="api-key-name">{m.account_api_key_name()}</label>
 						<input
 							class="input"
 							id="api-key-name"
 							name="name"
 							required
 							maxlength={50}
-							placeholder="例: 集計スクリプト"
+							placeholder={m.account_api_key_name_placeholder()}
 						/>
 					</div>
-					<button type="submit" class="btn btn-primary">作成</button>
+					<button type="submit" class="btn btn-primary">{m.account_api_key_create()}</button>
 				</form>
 			{/if}
 			{#if data.apiKeys.length}
-				<ul class="grid gap-2" aria-label="API キー一覧">
+				<ul class="grid gap-2" aria-label={m.account_api_key_list()}>
 					{#each data.apiKeys as key (key.id)}
 						<li class="flex items-center justify-between gap-3 text-sm">
 							<div class="grid min-w-0 gap-0.5">
 								<span class="font-medium break-all">{key.name}</span>
 								<span class="text-xs text-muted-foreground">
-									<code>{key.prefix}…</code> ・ 作成 {formatDate(key.createdAt)} ・ 最終利用
-									{key.lastUsedAt ? formatDateTime(key.lastUsedAt) : '未使用'}
+									<code>{key.prefix}…</code> ・ {m.account_api_key_created_at({
+										date: formatDate(key.createdAt)
+									})} ・
+									{key.lastUsedAt
+										? m.account_api_key_last_used({ date: formatDateTime(key.lastUsedAt) })
+										: m.account_api_key_never_used()}
 								</span>
 							</div>
 							<ConfirmAction
 								action="?/revokeApiKey"
 								fields={{ id: key.id }}
-								title="API キーの無効化"
-								description={`「${key.name}」を無効化します。このキーを使っているツールは動かなくなります。`}
-								confirmLabel="無効化する"
+								title={m.account_api_key_revoke_title()}
+								description={m.account_api_key_revoke_desc({ name: key.name })}
+								confirmLabel={m.account_api_key_revoke_confirm()}
 								triggerClass="btn btn-danger btn-sm"
-								triggerLabel={`${key.name} を無効化`}
+								triggerLabel={m.account_api_key_revoke_label({ name: key.name })}
 							>
-								{#snippet trigger()}無効化{/snippet}
+								{#snippet trigger()}{m.account_api_key_revoke()}{/snippet}
 							</ConfirmAction>
 						</li>
 					{/each}
 				</ul>
 			{:else}
-				<p class="text-sm text-muted-foreground">API キーはまだありません。</p>
+				<p class="text-sm text-muted-foreground">{m.account_api_key_none()}</p>
 			{/if}
 		</div>
 	{/if}

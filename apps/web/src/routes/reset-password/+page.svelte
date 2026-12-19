@@ -3,6 +3,7 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import PasswordInput from '#lib/components/PasswordInput.svelte';
 	import PasswordSubmit from '#lib/components/PasswordSubmit.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -10,15 +11,15 @@
 
 <div class="card auth-card">
 	<div class="auth-head">
-		<h1>新しいパスワード</h1>
-		<p>10文字以上で設定してください</p>
+		<h1>{m.auth_reset_title()}</h1>
+		<p>{m.auth_reset_desc()}</p>
 	</div>
 	{#if !data.email}
 		<div role="alert" class="alert alert-destructive" style="grid-template-columns: 1fr">
 			<div>
-				リンクが無効か期限切れです。<a href="/forgot-password" class="underline">
-					もう一度やり直してください
-				</a>。
+				{m.auth_reset_link_invalid()}<a href="/forgot-password" class="underline">
+					{m.auth_reset_link_retry()}
+				</a>{m.auth_reset_link_invalid_end()}
 			</div>
 		</div>
 	{:else}
@@ -31,7 +32,7 @@
 			<input type="hidden" name="token" value={data.token} />
 			<!-- どのアカウントのパスワードかを見せる（パスワードマネージャーの保存先にもなる） -->
 			<div class="field">
-				<label class="label" for="email">メールアドレス</label>
+				<label class="label" for="email">{m.auth_email()}</label>
 				<input
 					class="input"
 					id="email"
@@ -42,7 +43,7 @@
 				/>
 			</div>
 			<div class="field">
-				<label class="label" for="password">パスワード</label>
+				<label class="label" for="password">{m.auth_password()}</label>
 				<PasswordInput
 					id="password"
 					name="password"
@@ -52,7 +53,7 @@
 					maxlength={128}
 				/>
 			</div>
-			<PasswordSubmit>パスワードを再設定</PasswordSubmit>
+			<PasswordSubmit>{m.auth_reset_submit()}</PasswordSubmit>
 		</form>
 	{/if}
 </div>

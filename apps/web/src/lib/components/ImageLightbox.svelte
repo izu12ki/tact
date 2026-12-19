@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { X } from '@lucide/svelte';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// ページに 1 つ置く。.markdown 内の画像（.md-img）のクリックで拡大表示する
 	const titleId = $props.id();
@@ -25,8 +26,8 @@
 		if (e.target === dialog) dialog?.close();
 	}}
 >
-	<h2 id={titleId} class="sr-only">画像の拡大表示</h2>
-	<button type="button" class="close" aria-label="閉じる" onclick={() => dialog?.close()}>
+	<h2 id={titleId} class="sr-only">{m.attach_image_view()}</h2>
+	<button type="button" class="close" aria-label={m.attach_close()} onclick={() => dialog?.close()}>
 		<X />
 	</button>
 	{#if image}<img src={image.src} alt={image.alt} />{/if}

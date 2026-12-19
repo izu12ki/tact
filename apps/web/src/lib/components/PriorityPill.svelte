@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { PRIORITY_CLASS, PRIORITY_LABEL, type Priority } from '#lib/labels.ts';
+	import { PRIORITY_CLASS, priorityLabel, type Priority } from '#lib/labels.ts';
 
 	let { priority, small = false }: { priority: Priority; small?: boolean } = $props();
 </script>
@@ -11,5 +11,5 @@
 	style:font-size={small ? '11px' : undefined}
 	style:padding={small ? '0 8px' : undefined}
 >
-	{PRIORITY_LABEL[priority]}
+	{priorityLabel(priority)}
 </span>

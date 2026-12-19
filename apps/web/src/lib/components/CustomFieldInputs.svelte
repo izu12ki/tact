@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { SquarePen } from '@lucide/svelte';
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import {
 		appliesTo,
 		hasItems,
@@ -96,7 +97,7 @@
 					aria-describedby={def.description ? `${id}-hint` : undefined}
 					{disabled}
 				>
-					<option value="">未設定</option>
+					<option value="">{m.issue_unset()}</option>
 					{#each def.items as it (it.id)}
 						<option value={it.id}>{it.name}</option>
 					{/each}
@@ -117,7 +118,7 @@
 							checked={value === undefined}
 							{disabled}
 						/>
-						未設定
+						{m.issue_unset()}
 					</label>
 					{#each def.items as it (it.id)}
 						<label class="choice">
@@ -162,7 +163,7 @@
 					name={`cfm:${def.id}`}
 					options={def.items.map((it) => ({ value: it.id, label: it.name }))}
 					selected={idsOf(value)}
-					placeholder="未設定"
+					placeholder={m.issue_unset()}
 					{disabled}
 					aria-describedby={def.description ? `${id}-hint` : undefined}
 				/>

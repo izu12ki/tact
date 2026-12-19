@@ -5,12 +5,15 @@
 	import {
 		carryOver,
 		formatIssueImportResult,
+		formatIssueRange,
 		MAX_CSV_BYTES,
 		readBacklogIssues,
 		type BacklogIssueRow
 	} from '#lib/backlog-issues.ts';
 	import { convertBacklogRows, keysWithBacklogNotation } from '#lib/backlog-notation.ts';
 	import { decodeCsv } from '#lib/csv.ts';
+	import { fieldLabel } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { previewIssueImport, runIssueImport } from './issue-import.remote';
 
 	let { projectKey }: { projectKey: string } = $props();
@@ -19,12 +22,12 @@
 	type Person = Plan['people'][number];
 	type Notation = 'markdown' | 'backlog';
 
-	const MATCH_LABEL: Record<Person['match'], string> = {
-		auto: '名前が一致',
-		ambiguous: '同じ名前のユーザーが複数います',
-		pending: '招待中（未承諾）',
-		none: '該当なし',
-		same_name: 'CSV に同じ名前の別の人がいるため選んでいません'
+	const MATCH_LABEL: Record<Person['match'], () => string> = {
+		auto: m.import_match_auto,
+		ambiguous: m.import_match_ambiguous,
+		pending: m.import_match_pending,
+		none: m.import_match_none,
+		same_name: m.import_match_same_name
 	};
 
 	let input = $state<HTMLInputElement>();
@@ -50,23 +53,25 @@
 		const c = preview?.plan.created;
 		if (!c) return [];
 		const kinds: [string, string[]][] = [
-			['ステータス', c.statuses],
-			['種別', c.types],
-			['カテゴリー', c.categories]
+			[fieldLabel('status'), c.statuses],
+			[fieldLabel('type'), c.types],
+			[fieldLabel('category'), c.categories]
 		];
 		return kinds.filter(([, names]) => names.length > 0);
 	});
 	const summary = $derived.by(() => {
 		if (!preview) return '';
 		const { issues, comments, firstNumber, lastNumber } = preview.plan;
-		if (issues === 0) return '取り込める課題がありません';
-		const range =
-			firstNumber === lastNumber ? `#${firstNumber}` : `#${firstNumber}〜#${lastNumber}`;
-		return `課題 ${issues} 件（${range}）とコメント ${comments} 件を取り込みます`;
+		if (issues === 0) return m.import_issues_none();
+		const range = formatIssueRange(firstNumber, lastNumber);
+		return m.import_issues_summary({ issues, range, comments });
 	});
 	/** 「、」で並べる（多いときは先頭だけ） */
 	const keyList = (keys: string[]) =>
-		[...keys.slice(0, 10), ...(keys.length > 10 ? [`ほか ${keys.length - 10} 件`] : [])].join('、');
+		[
+			...keys.slice(0, 10),
+			...(keys.length > 10 ? [m.import_more({ count: keys.length - 10 })] : [])
+		].join(m.admin_list_sep());
 
 	/** Backlog と違う番号になる課題を、理由ごとに「PROJ-2 → #10」の形で並べる */
 	const renumbered = $derived.by(() => {
@@ -78,12 +83,12 @@
 
 	const usesText = (u: Person['uses']) =>
 		[
-			u.reporter > 0 && `登録 ${u.reporter}`,
-			u.assignee > 0 && `担当 ${u.assignee}`,
-			u.comment > 0 && `コメント ${u.comment}`
+			u.reporter > 0 && m.import_uses_reporter({ count: u.reporter }),
+			u.assignee > 0 && m.import_uses_assignee({ count: u.assignee }),
+			u.comment > 0 && m.import_uses_comment({ count: u.comment })
 		]
 			.filter(Boolean)
-			.join('・');
+			.join(m.admin_dot_sep());
 
 	/** 400・409 はサーバーの文言を出し、それ以外は fallback を出す */
 	const failure = (err: unknown, fallback: string) => {
@@ -110,7 +115,7 @@
 			releaseDates = carryOver(releaseDates, plan.created.milestones, () => '');
 			preview = { plan, rows };
 		} catch (err) {
-			message = failure(err, '読み込めませんでした');
+			message = failure(err, m.import_load_failed());
 			close();
 		} finally {
 			pending = false;
@@ -123,7 +128,7 @@
 		result = '';
 		if (!file) return;
 		if (file.size > MAX_CSV_BYTES) {
-			message = 'CSV が大きすぎます（10MB まで）。Backlog で絞り込んで CSV を分けてください';
+			message = m.import_csv_too_large();
 			close();
 			return;
 		}
@@ -160,7 +165,7 @@
 			// 作ったステータス・カテゴリーや参加者を、同じ画面の一覧に出す
 			await invalidateAll();
 		} catch (err) {
-			message = failure(err, '取り込めませんでした。何も書き込んでいません');
+			message = failure(err, m.import_issues_failed());
 		} finally {
 			pending = false;
 		}
@@ -169,14 +174,11 @@
 
 <div class="card">
 	<div class="card-head">
-		<h2 class="card-title">Backlog の CSV から課題を取り込む</h2>
-		<p class="card-desc">
-			Backlog の課題一覧からエクスポートした CSV
-			を読み込み、このプロジェクトに課題とコメントを取り込みます。取り込んでも通知は送りません。
-		</p>
+		<h2 class="card-title">{m.import_issues_title()}</h2>
+		<p class="card-desc">{m.import_issues_desc()}</p>
 	</div>
 	<div class="field max-w-[420px]">
-		<label class="label" for="backlog-issues-csv">課題 CSV</label>
+		<label class="label" for="backlog-issues-csv">{m.import_issues_csv()}</label>
 		<input
 			bind:this={input}
 			class="input"
@@ -193,7 +195,7 @@
 			<CircleCheck color="var(--c-green)" />
 			<div class="grid gap-1">
 				<p class="m-0">{result}</p>
-				<a class="link" href={`/projects/${projectKey}`}>課題一覧を見る</a>
+				<a class="link" href={`/projects/${projectKey}`}>{m.import_view_issues()}</a>
 			</div>
 		</div>
 	{/if}
@@ -205,22 +207,23 @@
 
 			{#if plan.alreadyImported.length > 0}
 				<FormAlert
-					message={`既に取り込んだ課題があります: ${plan.alreadyImported.join('、')}。取り込み済みの課題を除いた CSV を使ってください`}
+					message={m.import_already_imported({
+						keys: plan.alreadyImported.join(m.admin_list_sep())
+					})}
 				/>
 			{/if}
 			{#if plan.backlogProjects.length > 1}
 				<div class="alert">
 					<TriangleAlert color="var(--c-amber)" />
 					<p class="m-0">
-						複数の Backlog プロジェクトの課題が含まれています: <span class="mono">
-							{plan.backlogProjects.join('、')}
-						</span>
+						{m.import_multiple_projects()}
+						<span class="mono">{plan.backlogProjects.join(m.admin_list_sep())}</span>
 					</p>
 				</div>
 			{/if}
 
 			<div class="field max-w-[420px]">
-				<label class="label" for="backlog-notation">本文とコメントの書き方</label>
+				<label class="label" for="backlog-notation">{m.import_notation()}</label>
 				<select
 					class="select w-full"
 					id="backlog-notation"
@@ -231,11 +234,11 @@
 						load();
 					}}
 				>
-					<option value="markdown">Markdown（そのまま取り込む）</option>
-					<option value="backlog">Backlog 記法（Markdown に変換して取り込む）</option>
+					<option value="markdown">{m.import_notation_markdown()}</option>
+					<option value="backlog">{m.import_notation_backlog()}</option>
 				</select>
 				<p class="m-0 text-[0.8125rem] text-muted-foreground">
-					Backlog のプロジェクト設定「テキスト整形のルール」に合わせて選んでください。
+					{m.import_notation_hint()}
 				</p>
 			</div>
 			{#if notationKeys.length > 0}
@@ -243,11 +246,9 @@
 					<TriangleAlert color="var(--c-amber)" />
 					<p class="m-0">
 						{#if notation === 'backlog'}
-							次の課題の本文・コメントに Backlog 記法（''太字''、{'{code}'}
-							など）があるため、Markdown に変換して取り込みます:
+							{m.import_notation_converting({ code: '{code}' })}
 						{:else}
-							次の課題の本文・コメントに Backlog 記法（''太字''、{'{code}'}
-							など）があります。Markdown のまま取り込むと、記号がそのまま表示されます:
+							{m.import_notation_found({ code: '{code}' })}
 						{/if}
 						<span class="mono">{keyList(notationKeys)}</span>
 					</p>
@@ -260,18 +261,18 @@
 					<div class="grid gap-1">
 						{#if renumbered.taken}
 							<p class="m-0">
-								次の課題は、同じ番号の課題がこのプロジェクトに既にあるため、Backlog
-								と違う番号になります: <span class="mono">{renumbered.taken}</span>
+								{m.import_renumbered_taken()}
+								<span class="mono">{renumbered.taken}</span>
 							</p>
 						{/if}
 						{#if renumbered.key}
 							<p class="m-0">
-								キーがこのプロジェクトのキー（{projectKey}）と違う課題は、続きの番号になります:
+								{m.import_renumbered_key({ key: projectKey })}
 								<span class="mono">{renumbered.key}</span>
 							</p>
 						{/if}
 						<p class="m-0 text-[0.8125rem] text-muted-foreground">
-							本文やコメントに書かれたキーは書き換えません。元のキーでも課題一覧のキーワードで探せます。
+							{m.import_renumbered_hint()}
 						</p>
 					</div>
 				</div>
@@ -279,28 +280,27 @@
 
 			{#if created.length > 0 || plan.created.milestones.length > 0}
 				<div class="grid gap-1" data-testid="issue-import-created">
-					<p class="m-0 text-[0.8125rem] font-medium">新しく作るもの</p>
+					<p class="m-0 text-[0.8125rem] font-medium">{m.import_created_title()}</p>
 					{#each created as [label, names] (label)}
-						<p class="m-0 text-[0.8125rem]">{label}: {names.join('、')}</p>
+						<p class="m-0 text-[0.8125rem]">{label}: {names.join(m.admin_list_sep())}</p>
 					{/each}
 					{#if plan.created.milestones.length > 0}
 						<div class="grid gap-1.5" data-testid="issue-import-milestones">
-							<p class="m-0 text-[0.8125rem]">マイルストーン（リリース予定日）</p>
+							<p class="m-0 text-[0.8125rem]">{m.import_milestones_release()}</p>
 							{#each plan.created.milestones as name (name)}
 								<div class="flex flex-wrap items-center gap-2 pl-3">
 									<span class="min-w-[96px] text-[0.8125rem]">{name}</span>
 									<input
 										class="input w-auto"
 										type="date"
-										aria-label={`${name} のリリース予定日`}
+										aria-label={m.import_release_date_label({ name })}
 										bind:value={releaseDates[name]}
 										disabled={pending}
 									/>
 								</div>
 							{/each}
 							<p class="m-0 text-[0.8125rem] text-muted-foreground">
-								CSV には日付が含まれないので、Backlog
-								の「バージョン・マイルストーン」の画面を見て入れてください。空欄でも取り込めます。
+								{m.import_milestones_hint()}
 							</p>
 						</div>
 					{/if}
@@ -309,21 +309,20 @@
 
 			{#if plan.customFieldColumns.length > 0}
 				<div class="grid gap-1" data-testid="issue-import-custom-field-columns">
-					<p class="m-0 text-[0.8125rem] font-medium">カスタム属性に入れる列</p>
+					<p class="m-0 text-[0.8125rem] font-medium">{m.import_custom_field_columns()}</p>
 					<p class="m-0 text-[0.8125rem]">
-						{plan.customFieldColumns.join(
-							'、'
-						)}（同じ名前のカスタム属性に入れます。選択肢にない値などは、属性に入れず本文の末尾に残します）
+						{m.import_custom_field_columns_desc({
+							columns: plan.customFieldColumns.join(m.admin_list_sep())
+						})}
 					</p>
 				</div>
 			{/if}
 
 			{#if plan.extraColumns.length > 0}
 				<div class="grid gap-1" data-testid="issue-import-extra-columns">
-					<p class="m-0 text-[0.8125rem] font-medium">本文の末尾に残す列</p>
+					<p class="m-0 text-[0.8125rem] font-medium">{m.import_extra_columns()}</p>
 					<p class="m-0 text-[0.8125rem]">
-						{plan.extraColumns.join('、')}（対応する項目がないため、値を「列名:
-						値」の形で移行情報に残します）
+						{m.import_extra_columns_desc({ columns: plan.extraColumns.join(m.admin_list_sep()) })}
 					</p>
 				</div>
 			{/if}
@@ -332,10 +331,16 @@
 				<div class="alert">
 					<TriangleAlert color="var(--c-amber)" />
 					<div class="grid gap-1" data-testid="issue-import-row-errors">
-						<p class="m-0">次の行は取り込みません</p>
+						<p class="m-0">{m.import_row_errors()}</p>
 						<ul class="m-0 grid gap-0.5 pl-5 text-[0.8125rem]">
 							{#each plan.rowErrors as e (e.rowNumber)}
-								<li>{e.rowNumber} 行目（{e.key || 'キーなし'}）: {e.reason}</li>
+								<li>
+									{m.import_row_error({
+										row: e.rowNumber,
+										key: e.key || m.import_no_key(),
+										reason: e.reason
+									})}
+								</li>
 							{/each}
 						</ul>
 					</div>
@@ -347,11 +352,11 @@
 					<TriangleAlert color="var(--c-amber)" />
 					<div class="grid gap-1" data-testid="issue-import-adjusted">
 						<p class="m-0">
-							次の課題は、そのままでは入らない値を直して取り込みます。元の値は本文の末尾に残し、長い詳細・コメントは分けてコメントにします
+							{m.import_adjusted()}
 						</p>
 						<ul class="m-0 grid gap-0.5 pl-5 text-[0.8125rem]">
 							{#each plan.adjusted as a (a.key)}
-								<li><span class="mono">{a.key}</span>: {a.notes.join('、')}</li>
+								<li><span class="mono">{a.key}</span>: {a.notes.join(m.admin_list_sep())}</li>
 							{/each}
 						</ul>
 					</div>
@@ -363,19 +368,12 @@
 					<div class="alert">
 						<TriangleAlert color="var(--c-amber)" />
 						<div class="grid gap-1">
-							<p class="m-0">
-								対応するユーザーがいない人がいます。ユーザー CSV
-								を取り込むか、メールで招待して承諾されてから取り込んでください。このまま取り込むと「不明なユーザー」として登録します（担当者は空にし、元の名前を本文に残します）。
-							</p>
+							<p class="m-0">{m.import_unmatched()}</p>
 							{#if unmatched.some((p) => p.sameName)}
-								<p class="m-0">
-									同じ名前の別の人を不明なユーザーのまま取り込むと、後から付け替えるときに分けられず、まとめて同じユーザーに付け替わります。
-								</p>
+								<p class="m-0">{m.import_unmatched_same_name()}</p>
 							{/if}
 							{#if unmatched.some((p) => p.match === 'pending')}
-								<p class="m-0">
-									未承諾の招待がある人がいます。承諾後に取り込むと本人として登録されます。今続けると不明なユーザーになります（後からこの画面の「不明なユーザーを本人に付け替える」で付け替えられます）。
-								</p>
+								<p class="m-0">{m.import_unmatched_pending()}</p>
 							{/if}
 						</div>
 					</div>
@@ -384,24 +382,27 @@
 					class="grid-table preview"
 					style="--cols: minmax(128px, 1fr) minmax(128px, 0.9fr) minmax(220px, 1.4fr) minmax(144px, 1fr)"
 				>
-					<div role="table" aria-label="人の対応付け" style="min-width: 680px">
+					<div role="table" aria-label={m.import_people_table()} style="min-width: 680px">
 						<div role="row" class="grid-table-head">
-							<span role="columnheader">Backlog の名前</span>
-							<span role="columnheader">登場</span>
-							<span role="columnheader">このツールのユーザー</span>
-							<span role="columnheader">メモ</span>
+							<span role="columnheader">{m.import_backlog_name()}</span>
+							<span role="columnheader">{m.import_appears()}</span>
+							<span role="columnheader">{m.import_tool_user()}</span>
+							<span role="columnheader">{m.import_note()}</span>
 						</div>
 						{#each plan.people as person (person.key)}
 							{@const selected = usersById.get(chosen[person.key])}
 							{@const label = person.sameName
-								? `${person.name}（${person.samples.join('、')}）`
+								? m.admin_name_paren({
+										name: person.name,
+										detail: person.samples.join(m.admin_list_sep())
+									})
 								: person.name}
 							<div role="row" class="row">
 								<span role="cell" class="grid min-w-0">
 									<span class="truncate font-medium">{person.name}</span>
 									<!-- 同じ名前の別人を見分けられるよう、出てくる課題のキーを出す -->
 									<span class="mono truncate text-[0.75rem] text-muted-foreground">
-										{person.samples.join('、')}
+										{person.samples.join(m.admin_list_sep())}
 									</span>
 								</span>
 								<span role="cell" class="text-[0.8125rem] text-muted-foreground">
@@ -410,20 +411,22 @@
 								<span role="cell">
 									<select
 										class="select w-full"
-										aria-label={`${label} の対応先`}
+										aria-label={m.import_target_label({ label })}
 										bind:value={chosen[person.key]}
 										disabled={pending}
 									>
-										<option value="">不明なユーザー</option>
+										<option value="">{m.import_unknown_user()}</option>
 										{#each plan.users as u (u.id)}
-											<option value={u.id}>{u.name}（{u.email}）</option>
+											<option value={u.id}>
+												{m.admin_name_paren({ name: u.name, detail: u.email })}
+											</option>
 										{/each}
 									</select>
 								</span>
 								<span role="cell" class="grid text-[0.8125rem]">
-									<span>{MATCH_LABEL[person.match]}</span>
+									<span>{MATCH_LABEL[person.match]()}</span>
 									{#if selected && !selected.member}
-										<span class="text-muted-foreground">プロジェクトに参加します</span>
+										<span class="text-muted-foreground">{m.import_will_join()}</span>
 									{/if}
 								</span>
 							</div>
@@ -439,10 +442,10 @@
 					disabled={pending || plan.issues === 0 || plan.alreadyImported.length > 0}
 					onclick={run}
 				>
-					取り込む（{plan.issues} 件）
+					{m.import_run({ count: plan.issues })}
 				</button>
 				<button type="button" class="btn btn-outline" disabled={pending} onclick={close}>
-					やめる
+					{m.import_cancel()}
 				</button>
 			</div>
 		</div>

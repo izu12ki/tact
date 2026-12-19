@@ -1,23 +1,24 @@
 <script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
 	import { diffText } from '#lib/text-diff.ts';
 
 	let { before, after }: { before: string; after: string } = $props();
 	const rows = $derived(diffText(before, after));
 	const MARK = { same: '', add: '+', del: '-' } as const;
-	const LABEL = { same: '', add: '追加', del: '削除' } as const;
+	const LABEL = { add: m.issue_diff_added, del: m.issue_diff_removed } as const;
 </script>
 
 {#if rows.length === 0}
-	<p class="m-0 text-xs text-muted-foreground">改行のみの変更です</p>
+	<p class="m-0 text-xs text-muted-foreground">{m.issue_diff_newlines_only()}</p>
 {:else}
 	<div class="diff">
 		{#each rows as r, i (i)}
 			{#if r.kind === 'skip'}
-				<div class="row skip">… {r.count}行 変更なし</div>
+				<div class="row skip">{m.issue_diff_unchanged({ count: r.count })}</div>
 			{:else}
 				<div class="row {r.kind}">
 					<span class="mark" aria-hidden="true">{MARK[r.kind]}</span>
-					{#if LABEL[r.kind]}<span class="sr-only">{LABEL[r.kind]}:</span>{/if}
+					{#if r.kind !== 'same'}<span class="sr-only">{LABEL[r.kind]()}:</span>{/if}
 					<span class="text">
 						{#each r.segments as s, j (j)}{#if s.changed}<mark>
 									{s.text}

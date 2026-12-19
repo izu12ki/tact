@@ -1,6 +1,8 @@
 // Backlog の課題 CSV の読み込み。ブラウザとサーバーの両方で使う（$lib/server を import しない）。
 // 日時はタイムゾーンが書かれていないので、読み込む人の環境（ブラウザ）のタイムゾーンで解釈する。
 import { columnIndex, parseCsv, restoreNewlines } from '#lib/csv.ts';
+import { fieldLabel, type IssueChangeField } from '#lib/labels.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 export const MAX_IMPORT_ISSUES = 500;
 export const MAX_IMPORT_COMMENTS = 5000;
@@ -118,9 +120,9 @@ const DATE_TIME = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2})(?::(\d{2}))?
 
 /** 'YYYY/MM/DD HH:MM(:SS)' をローカル時刻の epoch ミリ秒にする。読めなければ null */
 export function toEpoch(s: string): number | null {
-	const m = s.trim().match(DATE_TIME);
-	if (!m) return null;
-	const [y, mo, d, h, mi, sec] = m.slice(1).map((x) => Number(x ?? 0));
+	const match = s.trim().match(DATE_TIME);
+	if (!match) return null;
+	const [y, mo, d, h, mi, sec] = match.slice(1).map((x) => Number(x ?? 0));
 	const date = new Date(y, mo - 1, d, h, mi, sec);
 	// 2024/02/30 のような存在しない日時は繰り上がるので、読めないものとして扱う
 	if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
@@ -130,16 +132,16 @@ export function toEpoch(s: string): number | null {
 /** 'YYYY/MM/DD' → 'YYYY-MM-DD'。空は ''、形が違えば trim した元の値 */
 export function toIsoDate(s: string): string {
 	const t = s.trim();
-	const m = t.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
-	return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : t;
+	const match = t.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+	return match ? `${match[1]}-${match[2].padStart(2, '0')}-${match[3].padStart(2, '0')}` : t;
 }
 
 /** 改行を戻したコメントのセル（`YYYY/MM/DD HH:MM 名前\n本文`）を読む。本文が空なら null */
 export function parseBacklogComment(cell: string): BacklogComment | null {
 	const [first, ...rest] = cell.split('\n');
-	const m = first.match(/^(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}(?::\d{2})?) (.*)$/);
-	const comment = m
-		? { at: toEpoch(m[1]), author: m[2].trim(), body: rest.join('\n').trim() }
+	const match = first.match(/^(\d{4}\/\d{1,2}\/\d{1,2} \d{1,2}:\d{2}(?::\d{2})?) (.*)$/);
+	const comment = match
+		? { at: toEpoch(match[1]), author: match[2].trim(), body: rest.join('\n').trim() }
 		: { at: null, author: '', body: cell.trim() };
 	return comment.body === '' ? null : comment;
 }
@@ -168,11 +170,7 @@ export function readBacklogIssues(
 	const [header = [], ...lines] = parseCsv(text);
 	const required = columnIndex(header, REQUIRED);
 	if (!required) {
-		return {
-			ok: false,
-			message:
-				'Backlog の課題 CSV ではないようです（「キー」「件名」「詳細」「状態」「登録者」「登録日」の列が必要です）'
-		};
+		return { ok: false, message: m.import_issues_not_csv() };
 	}
 	const trimmed = header.map((h) => h.trim());
 	const index = new Map<Column, number>(Object.entries(required) as [Column, number][]);
@@ -193,12 +191,9 @@ export function readBacklogIssues(
 
 	// 表計算ソフトで保存し直すと、末尾に ",,,,," だけの行が付くことがある
 	const body = lines.filter((cells) => cells.some((c) => c.trim() !== ''));
-	if (body.length === 0) return { ok: false, message: 'CSV に課題がありません' };
+	if (body.length === 0) return { ok: false, message: m.import_issues_empty() };
 	if (body.length > MAX_IMPORT_ISSUES) {
-		return {
-			ok: false,
-			message: `一度に取り込めるのは${MAX_IMPORT_ISSUES}件までです。Backlog で絞り込んで CSV を分けてください`
-		};
+		return { ok: false, message: m.import_issues_too_many({ max: MAX_IMPORT_ISSUES }) };
 	}
 	const rows = body.map((cells, i): BacklogIssueRow => {
 		const raw = (name: Column) => {
@@ -253,7 +248,9 @@ export function readBacklogIssues(
 	if (commentCount > MAX_IMPORT_COMMENTS) {
 		return {
 			ok: false,
-			message: `一度に取り込めるコメントは${MAX_IMPORT_COMMENTS.toLocaleString('en-US')}件までです。Backlog で絞り込んで CSV を分けてください`
+			message: m.import_issues_too_many_comments({
+				max: MAX_IMPORT_COMMENTS.toLocaleString('en-US')
+			})
 		};
 	}
 	return { ok: true, rows };
@@ -269,24 +266,28 @@ export interface IssueImportResult {
 	created: { statuses: number; types: number; categories: number; milestones: number };
 }
 
-const CREATED_LABEL: [keyof IssueImportResult['created'], string][] = [
-	['statuses', 'ステータス'],
-	['types', '種別'],
-	['categories', 'カテゴリー'],
-	['milestones', 'マイルストーン']
+const CREATED_FIELD: [keyof IssueImportResult['created'], IssueChangeField][] = [
+	['statuses', 'status'],
+	['types', 'type'],
+	['categories', 'category'],
+	['milestones', 'milestone']
 ];
 
+/** 課題の番号の範囲。1 件なら「#7」、複数なら「#1〜#6」 */
+export function formatIssueRange(first: number, last: number): string {
+	return first === last ? `#${first}` : m.import_range({ first, last });
+}
+
 export function formatIssueImportResult(r: IssueImportResult): string {
-	const range =
-		r.firstNumber === r.lastNumber ? `#${r.firstNumber}` : `#${r.firstNumber}〜#${r.lastNumber}`;
-	const created = CREATED_LABEL.filter(([k]) => r.created[k] > 0)
-		.map(([k, label]) => `${label} ${r.created[k]}`)
-		.join('、');
+	const range = formatIssueRange(r.firstNumber, r.lastNumber);
+	const created = CREATED_FIELD.filter(([k]) => r.created[k] > 0)
+		.map(([k, field]) => m.import_created_item({ label: fieldLabel(field), count: r.created[k] }))
+		.join(m.admin_list_sep());
 	return [
-		`課題 ${r.issues} 件（${range}）とコメント ${r.comments} 件を取り込みました`,
-		r.skipped > 0 && `取り込まなかった行 ${r.skipped} 件`,
-		created && `作成したもの: ${created}`
+		m.import_issues_result({ issues: r.issues, range, comments: r.comments }),
+		r.skipped > 0 && m.import_issues_result_skipped({ count: r.skipped }),
+		created && m.import_issues_result_created({ created })
 	]
 		.filter(Boolean)
-		.join('。');
+		.join(m.admin_sentence_sep());
 }

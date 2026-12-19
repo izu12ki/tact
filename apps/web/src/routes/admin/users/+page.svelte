@@ -7,7 +7,8 @@
 	import InviteLinkBox from '#lib/components/InviteLinkBox.svelte';
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import RolePill from '#lib/components/RolePill.svelte';
-	import { formatDate, ROLE_LABEL, ROLES } from '#lib/labels.ts';
+	import { formatDate, roleLabel, ROLES } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import BacklogUserImport from './BacklogUserImport.svelte';
 	import type { PageProps } from './$types';
@@ -54,60 +55,61 @@
 
 <section class="grid w-full max-w-[960px] gap-6">
 	<div class="grid gap-1">
-		<h1 class="page-title">ユーザー</h1>
-		<p class="page-desc">ワークスペースのユーザーと招待を管理します</p>
+		<h1 class="page-title">{m.users_title()}</h1>
+		<p class="page-desc">{m.users_desc()}</p>
 	</div>
 
 	{#if form?.message}<FormAlert message={form.message} />{/if}
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">ユーザーを招待</h2>
-			<p class="card-desc">招待メールのリンクから登録できます</p>
+			<h2 class="card-title">{m.users_invite_title()}</h2>
+			<p class="card-desc">{m.users_invite_desc()}</p>
 		</div>
 		<form method="POST" action="?/invite" use:enhance={trackInvite} class="grid gap-5">
 			<div class="invite-grid">
 				<div class="field">
-					<label class="label" for="invite-email">メールアドレス</label>
+					<label class="label" for="invite-email">{m.admin_email()}</label>
 					<input class="input" id="invite-email" name="email" type="email" required />
 				</div>
 				<div class="field">
-					<label class="label" for="invite-role">ロール</label>
+					<label class="label" for="invite-role">{m.admin_role()}</label>
 					<select class="select" id="invite-role" name="role">
 						{#each roles as value (value)}
-							<option {value} selected={value === 'member'}>{ROLE_LABEL[value]}</option>
+							<option {value} selected={value === 'member'}>{roleLabel(value)}</option>
 						{/each}
 					</select>
 				</div>
 				<div class="grid content-start gap-3">
 					<div class="field">
-						<span class="label" id="invite-project-label">参加プロジェクト</span>
+						<span class="label" id="invite-project-label">{m.users_invite_projects()}</span>
 						<MultiSelect
 							id="invite-project"
 							name="projectIds"
 							options={data.projects.map((p) => ({ value: p.id, label: p.name }))}
 							aria-describedby="invite-project-hint"
 						/>
-						<p class="hint" id="invite-project-hint">
-							複数選択可。管理者は選ばなくても全プロジェクトを見られます
-						</p>
+						<p class="hint" id="invite-project-hint">{m.users_invite_projects_hint()}</p>
 					</div>
 					{#if data.teams.length > 0}
 						<div class="field">
-							<span class="label" id="invite-team-label">チーム</span>
+							<span class="label" id="invite-team-label">{m.users_invite_teams()}</span>
 							<MultiSelect
 								id="invite-team"
 								name="teamIds"
 								options={data.teams.map((t) => ({
 									value: t.id,
 									label:
-										t.projectKeys.length > 0 ? `${t.name}（${t.projectKeys.join('、')}）` : t.name
+										t.projectKeys.length > 0
+											? m.admin_name_paren({
+													name: t.name,
+													detail: t.projectKeys.join(m.admin_list_sep())
+												})
+											: t.name
 								}))}
 								aria-describedby="invite-team-hint"
 							/>
-							<p class="hint" id="invite-team-hint">
-								複数選択可。チームが入っているプロジェクトに参加します
-							</p>
+							<p class="hint" id="invite-team-hint">{m.users_invite_teams_hint()}</p>
 						</div>
 					{/if}
 				</div>
@@ -115,9 +117,9 @@
 			<div>
 				<button type="submit" class="btn btn-primary" disabled={inviting} aria-busy={inviting}>
 					{#if inviting}
-						<LoaderCircle size={16} class="motion-safe:animate-spin" />招待リンクを作成中…
+						<LoaderCircle size={16} class="motion-safe:animate-spin" />{m.admin_inviting()}
 					{:else}
-						招待する
+						{m.admin_invite()}
 					{/if}
 				</button>
 			</div>
@@ -130,20 +132,20 @@
 	<BacklogUserImport />
 
 	<div class="card" style="padding: 0; gap: 0; overflow: hidden">
-		<div style="padding: 20px 24px 12px"><h2 class="card-title">ユーザー一覧</h2></div>
+		<div style="padding: 20px 24px 12px"><h2 class="card-title">{m.users_list()}</h2></div>
 		<div class="overflow-x-auto">
 			<div
 				role="table"
-				aria-label="ユーザー一覧"
+				aria-label={m.users_list()}
 				class="users"
 				style="--cols: minmax(220px, 1.4fr) minmax(200px, 1.2fr) 118px 80px 96px"
 			>
 				<div role="row" class="grid-table-head">
-					<span role="columnheader">名前</span>
-					<span role="columnheader">メール</span>
-					<span role="columnheader">ロール</span>
-					<span role="columnheader">状態</span>
-					<span role="columnheader"><span class="sr-only">操作</span></span>
+					<span role="columnheader">{m.admin_name()}</span>
+					<span role="columnheader">{m.users_email_col()}</span>
+					<span role="columnheader">{m.admin_role()}</span>
+					<span role="columnheader">{m.users_status_col()}</span>
+					<span role="columnheader"><span class="sr-only">{m.admin_actions()}</span></span>
 				</div>
 				{#each data.users as u (u.id)}
 					<div role="row" class:opacity-65={!!u.disabledAt}>
@@ -157,40 +159,40 @@
 							{:else}
 								<select
 									class="select"
-									aria-label={`${u.name} さんのロール`}
+									aria-label={m.users_role_label({ name: u.name })}
 									value={u.role}
 									bind:this={roleSelects[u.id]}
 									onchange={(e) => requestRoleChange(u, e.currentTarget)}
 								>
 									{#each roles as value (value)}
-										<option {value}>{ROLE_LABEL[value]}</option>
+										<option {value}>{roleLabel(value)}</option>
 									{/each}
 								</select>
 							{/if}
 						</span>
 						<span role="cell">
 							{#if u.disabledAt}
-								<span class="pill pill-muted">無効</span>
+								<span class="pill pill-muted">{m.admin_disabled()}</span>
 							{:else}
-								<span class="text-[0.8125rem] text-muted-foreground">有効</span>
+								<span class="text-[0.8125rem] text-muted-foreground">{m.users_enabled()}</span>
 							{/if}
 						</span>
 						<span role="cell" class="flex justify-end">
 							{#if u.disabledAt}
 								<form method="POST" action="?/enable" use:enhance>
 									<input type="hidden" name="id" value={u.id} />
-									<button type="submit" class="btn btn-outline btn-sm">有効化</button>
+									<button type="submit" class="btn btn-outline btn-sm">{m.users_enable()}</button>
 								</form>
 							{:else if u.id !== data.user?.id}
 								<ConfirmAction
 									action="?/disable"
 									fields={{ id: u.id }}
-									title="ユーザーの無効化"
-									description={`${u.name} さんを無効化してよろしいですか？\nすぐにログアウトされ、ログインできなくなります。`}
-									confirmLabel="無効化する"
+									title={m.users_disable_title()}
+									description={m.users_disable_desc({ name: u.name })}
+									confirmLabel={m.users_disable_confirm()}
 									triggerClass="btn btn-danger btn-sm"
 								>
-									{#snippet trigger()}無効化{/snippet}
+									{#snippet trigger()}{m.users_disable()}{/snippet}
 								</ConfirmAction>
 							{/if}
 						</span>
@@ -204,22 +206,24 @@
 		bind:dialog={roleDialog}
 		action="?/changeRole"
 		fields={{ id: pendingChange?.id ?? '', role: pendingChange?.role ?? '' }}
-		title="ロールの変更"
+		title={m.users_change_role_title()}
 		description={pendingChange
-			? `${pendingChange.name}さんのロールを「${ROLE_LABEL[pendingChange.role]}」に変更します。このユーザーはログアウトされ、再ログインが必要になります。`
+			? m.users_change_role_desc({
+					name: pendingChange.name,
+					role: roleLabel(pendingChange.role)
+				})
 			: ''}
-		confirmLabel="変更する"
+		confirmLabel={m.users_change_role_confirm()}
 		onclose={resetRoleSelect}
 		onresult={(r) => {
-			if (r.type === 'success')
-				toast.success('ロールを変更しました。対象のユーザーはログアウトされました');
+			if (r.type === 'success') toast.success(m.users_role_changed());
 		}}
 	/>
 
 	<div class="card" style="gap: 12px; padding: 20px 24px">
-		<h2 class="card-title">招待中</h2>
+		<h2 class="card-title">{m.admin_pending_invitations()}</h2>
 		{#if data.invitations.length === 0}
-			<p class="m-0 text-muted-foreground">招待中のユーザーはいません</p>
+			<p class="m-0 text-muted-foreground">{m.users_no_invitations()}</p>
 		{:else}
 			<div class="grid">
 				{#each data.invitations as inv (inv.id)}
@@ -228,34 +232,32 @@
 						<span class="min-w-40 flex-1 truncate">{inv.email}</span>
 						<RolePill role={inv.role} />
 						{#if inv.projects.length > 0}<span class="text-[0.8125rem] text-muted-foreground">
-								{inv.projects.map((p) => p.name).join('、')}
+								{inv.projects.map((p) => p.name).join(m.admin_list_sep())}
 							</span>{/if}
 						{#if inv.teams.length > 0}<span class="text-[0.8125rem] text-muted-foreground">
-								チーム: {inv.teams.map((t) => t.name).join('、')}
+								{m.admin_via_teams({
+									teams: inv.teams.map((t) => t.name).join(m.admin_list_sep())
+								})}
 							</span>{/if}
-						{#if inv.expired}<span class="pill pill-urgent">期限切れ</span>{/if}
+						{#if inv.expired}<span class="pill pill-urgent">{m.admin_expired()}</span>{/if}
 						<span class="text-xs text-muted-foreground tabular-nums">
-							期限 {formatDate(inv.expiresAt)}
+							{m.users_expires({ date: formatDate(inv.expiresAt) })}
 						</span>
 						<form method="POST" action="?/reissue" use:enhance>
 							<input type="hidden" name="id" value={inv.id} />
-							<button
-								type="submit"
-								class="btn btn-ghost btn-xs"
-								title="再発行すると以前のリンクは無効になります"
-							>
-								リンクを再発行
+							<button type="submit" class="btn btn-ghost btn-xs" title={m.admin_reissue_hint()}>
+								{m.admin_reissue()}
 							</button>
 						</form>
 						<ConfirmAction
 							action="?/revoke"
 							fields={{ id: inv.id }}
-							title="招待の取り消し"
-							description={`${inv.email} 宛ての招待を取り消してよろしいですか？\n招待リンクは無効になります。`}
-							confirmLabel="取り消す"
+							title={m.admin_revoke_title()}
+							description={m.admin_revoke_desc({ email: inv.email })}
+							confirmLabel={m.admin_revoke_confirm()}
 							triggerClass="btn btn-ghost btn-xs"
 						>
-							{#snippet trigger()}取り消し{/snippet}
+							{#snippet trigger()}{m.admin_revoke()}{/snippet}
 						</ConfirmAction>
 					</div>
 				{/each}

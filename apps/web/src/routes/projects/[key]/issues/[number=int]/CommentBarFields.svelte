@@ -11,7 +11,14 @@
 	} from '@lucide/svelte';
 	import MultiSelect from '#lib/components/MultiSelect.svelte';
 	import type { BAR_FIELDS } from '#lib/comment-bar.ts';
-	import { RESOLUTIONS, RESOLUTION_LABEL, milestoneLabel, type StatusDef } from '#lib/labels.ts';
+	import {
+		RESOLUTIONS,
+		fieldLabel,
+		milestoneLabel,
+		resolutionLabel,
+		type StatusDef
+	} from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { getIssueDetail, postActivity } from './issue.remote';
 
 	// 課題の詳細の下の欄で変えられる属性（IssueView が広げている間だけ描く）。欄の名前と入力は右の属性カードと同じ。
@@ -51,7 +58,7 @@
 <div class="bar-fields">
 	<div class="bar-field">
 		<label class="prop-label" for={id('status')}>
-			<CircleDot style="--c: var(--c-blue)" />ステータス
+			<CircleDot style="--c: var(--c-blue)" />{fieldLabel('status')}
 		</label>
 		<select
 			class="select"
@@ -68,7 +75,7 @@
 	</div>
 	<div class="bar-field">
 		<span class="prop-label" id={`${id('assignee')}-label`}>
-			<UsersRound style="--c: var(--c-pink)" />担当者
+			<UsersRound style="--c: var(--c-pink)" />{fieldLabel('assignee')}
 		</span>
 		<div class="min-w-0">
 			<!-- 全員外したときも送るための空の値（サービス側で除く） -->
@@ -80,11 +87,11 @@
 					.filter((u) => !u.disabled || assigneeIds.includes(u.id))
 					.map((u) => ({
 						value: u.id,
-						label: u.disabled ? `${u.name}（無効）` : u.name,
+						label: u.disabled ? m.issue_user_disabled({ name: u.name }) : u.name,
 						avatar: u
 					}))}
 				selected={[...assigneeIds]}
-				placeholder="未割当"
+				placeholder={m.issue_unassigned()}
 				disabled={!perms.assign}
 				placement="above"
 			/>
@@ -92,7 +99,7 @@
 	</div>
 	<div class="bar-field">
 		<label class="prop-label" for={id('milestone')}>
-			<Milestone style="--c: var(--c-teal)" />マイルストーン
+			<Milestone style="--c: var(--c-teal)" />{fieldLabel('milestone')}
 		</label>
 		<select
 			class="select"
@@ -102,15 +109,19 @@
 			onchange={pick('milestoneId')}
 			disabled={!perms.edit}
 		>
-			<option value="">未設定</option>
-			{#each milestones as m (m.id)}
-				<option value={m.id}>{milestoneLabel(m)}{m.completedAt ? '（完了）' : ''}</option>
+			<option value="">{m.issue_unset()}</option>
+			{#each milestones as ms (ms.id)}
+				<option value={ms.id}>
+					{ms.completedAt
+						? m.issue_milestone_done({ name: milestoneLabel(ms) })
+						: milestoneLabel(ms)}
+				</option>
 			{/each}
 		</select>
 	</div>
 	<div class="bar-field">
 		<label class="prop-label" for={id('resolution')}>
-			<CircleCheck style="--c: var(--c-green)" />完了理由
+			<CircleCheck style="--c: var(--c-green)" />{fieldLabel('resolution')}
 		</label>
 		<select
 			class="select"
@@ -120,15 +131,15 @@
 			onchange={pick('resolution')}
 			disabled={!perms.edit}
 		>
-			<option value="">未設定</option>
+			<option value="">{m.issue_unset()}</option>
 			{#each RESOLUTIONS as r (r)}
-				<option value={r}>{RESOLUTION_LABEL[r]}</option>
+				<option value={r}>{resolutionLabel(r)}</option>
 			{/each}
 		</select>
 	</div>
 	<div class="bar-field">
 		<label class="prop-label" for={id('start')}>
-			<Calendar style="--c: var(--c-lime)" />開始日
+			<Calendar style="--c: var(--c-lime)" />{fieldLabel('startDate')}
 		</label>
 		<input
 			class="input"
@@ -142,7 +153,7 @@
 	</div>
 	<div class="bar-field">
 		<label class="prop-label" for={id('due')}>
-			<CalendarClock style="--c: var(--c-red)" />期限日
+			<CalendarClock style="--c: var(--c-red)" />{fieldLabel('dueDate')}
 		</label>
 		<input
 			class="input"
@@ -157,7 +168,7 @@
 	<!-- 右の属性カードと同じく step="any"（小数も入力でき、矢印キーは 1 時間ずつ） -->
 	<div class="bar-field">
 		<label class="prop-label" for={id('estimated-hours')}>
-			<Hourglass style="--c: var(--c-violet)" />予定時間
+			<Hourglass style="--c: var(--c-violet)" />{fieldLabel('estimatedHours')}
 		</label>
 		<div class="hours-field">
 			<input
@@ -173,12 +184,12 @@
 				step="any"
 				disabled={!perms.edit}
 			/>
-			<span>時間</span>
+			<span>{m.issue_hours_unit()}</span>
 		</div>
 	</div>
 	<div class="bar-field">
 		<label class="prop-label" for={id('actual-hours')}>
-			<Timer style="--c: var(--c-blue)" />実績時間
+			<Timer style="--c: var(--c-blue)" />{fieldLabel('actualHours')}
 		</label>
 		<div class="hours-field">
 			<input
@@ -194,7 +205,7 @@
 				step="any"
 				disabled={!perms.edit}
 			/>
-			<span>時間</span>
+			<span>{m.issue_hours_unit()}</span>
 		</div>
 	</div>
 </div>

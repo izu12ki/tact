@@ -15,7 +15,7 @@
 		Users,
 		UsersRound
 	} from '@lucide/svelte';
-	import { ROLE_LABEL } from '#lib/labels.ts';
+	import { roleLabel } from '#lib/labels.ts';
 	import { getUnreadCount } from '#lib/notifications.remote.ts';
 	import { isUnreadStale } from '#lib/unread-refresh.ts';
 	import { logout } from '#lib/logout.ts';
@@ -243,7 +243,7 @@
 			<UserAvatar name={user.name} image={user.image} size={32} />
 			<span class="stack" style="flex: 1; min-width: 0">
 				<span style="font-weight: 500" class="truncate">{user.name}</span>
-				<span class="sub truncate">{ROLE_LABEL[user.role]} · {user.email}</span>
+				<span class="sub truncate">{roleLabel(user.role)} · {user.email}</span>
 			</span>
 			<ChevronsUpDown size={16} class="muted-icon" />
 		</button>

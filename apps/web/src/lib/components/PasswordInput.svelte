@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Eye, EyeOff } from '@lucide/svelte';
 	import type { HTMLInputAttributes } from 'svelte/elements';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let { ...rest }: Omit<HTMLInputAttributes, 'type'> = $props();
 	let visible = $state(false);
@@ -12,7 +13,7 @@
 		type="button"
 		class="icon-btn"
 		style="position: absolute; top: 4px; right: 4px"
-		aria-label="表示を切り替え"
+		aria-label={m.password_toggle_visibility()}
 		aria-pressed={visible}
 		tabindex={-1}
 		onclick={() => (visible = !visible)}

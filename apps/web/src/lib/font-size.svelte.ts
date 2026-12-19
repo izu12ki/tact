@@ -1,7 +1,10 @@
+import { m } from '#lib/paraglide/messages.js';
+
+/** label は表示言語に合わせて描くときに呼ぶ */
 export const FONT_SIZES = [
-	{ value: 'normal', label: '標準' },
-	{ value: 'large', label: '大' },
-	{ value: 'xlarge', label: '特大' }
+	{ value: 'normal', label: m.account_font_size_normal },
+	{ value: 'large', label: m.account_font_size_large },
+	{ value: 'xlarge', label: m.account_font_size_xlarge }
 ] as const;
 
 export type FontSize = (typeof FONT_SIZES)[number]['value'];

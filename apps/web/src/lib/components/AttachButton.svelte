@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Paperclip } from '@lucide/svelte';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// どこに入れるか（textarea かエディタか）・どのプロジェクトへの添付かは、呼び出し側が onFiles で決める
 	let props: { onFiles: (files: File[]) => void } = $props();
@@ -16,8 +17,8 @@
 <button
 	type="button"
 	class="icon-btn"
-	aria-label="ファイルを添付"
-	title="ファイルを添付"
+	aria-label={m.attach_files()}
+	title={m.attach_files()}
 	onmousedown={(e) => e.preventDefault()}
 	onclick={() => input!.click()}
 >

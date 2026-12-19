@@ -4,6 +4,7 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import { MAX_CUSTOM_EMOJI_NAME, normalizeEmojiName } from '#lib/custom-emoji.ts';
 	import { formatDate } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -14,7 +15,7 @@
 	let filter = $state('');
 
 	$effect(() => {
-		if (form?.added) toast.success(`:${form.added}: を追加しました`);
+		if (form?.added) toast.success(m.emoji_added({ name: form.added }));
 	});
 
 	// 名前が空なら、ファイル名（拡張子を除く）を候補にする
@@ -34,19 +35,15 @@
 
 <section class="grid w-full max-w-[720px] gap-6">
 	<div class="grid gap-1">
-		<h1 class="page-title">カスタム絵文字</h1>
-		<p class="page-desc">
-			コメントのリアクションに使える絵文字です。登録した絵文字はワークスペースの全員が使えます
-		</p>
+		<h1 class="page-title">{m.emoji_title()}</h1>
+		<p class="page-desc">{m.emoji_desc()}</p>
 	</div>
 
 	{#if data.canCreate}
 		<div class="card">
 			<div class="card-head">
-				<h2 class="card-title">絵文字を追加</h2>
-				<p class="card-desc">
-					PNG・JPEG・GIF・WebP（256KB 以下）。正方形の画像がきれいに表示されます
-				</p>
+				<h2 class="card-title">{m.emoji_add_title()}</h2>
+				<p class="card-desc">{m.emoji_add_desc()}</p>
 			</div>
 			{#if form?.message}<FormAlert message={form.message} />{/if}
 			<form
@@ -66,7 +63,7 @@
 			>
 				<div class="add-grid">
 					<div class="field">
-						<label class="label" for="emoji-image">画像</label>
+						<label class="label" for="emoji-image">{m.emoji_image()}</label>
 						<input
 							class="input"
 							id="emoji-image"
@@ -78,7 +75,7 @@
 						/>
 					</div>
 					<div class="field">
-						<label class="label" for="emoji-name">名前</label>
+						<label class="label" for="emoji-name">{m.emoji_name()}</label>
 						<div class="name-input">
 							<span aria-hidden="true">:</span>
 							<input
@@ -87,41 +84,41 @@
 								name="name"
 								required
 								maxlength={MAX_CUSTOM_EMOJI_NAME}
-								placeholder="例: 承認"
+								placeholder={m.emoji_name_placeholder()}
 								autocomplete="off"
 								aria-describedby="emoji-name-hint"
 								bind:value={name}
 							/>
 							<span aria-hidden="true">:</span>
 						</div>
-						<p class="hint" id="emoji-name-hint">文字・数字・_・- が使えます</p>
+						<p class="hint" id="emoji-name-hint">{m.emoji_name_hint()}</p>
 					</div>
 					<div class="preview" aria-hidden="true">
 						{#if preview}<img src={preview} alt="" />{/if}
 					</div>
 				</div>
-				<div><button type="submit" class="btn btn-primary">追加する</button></div>
+				<div><button type="submit" class="btn btn-primary">{m.emoji_add_submit()}</button></div>
 			</form>
 		</div>
 	{/if}
 
 	<div class="card" style="gap: 12px">
 		<div class="flex flex-wrap items-center justify-between gap-3">
-			<h2 class="card-title">登録済み（{data.emojis.length}）</h2>
+			<h2 class="card-title">{m.emoji_list_title({ count: data.emojis.length })}</h2>
 			{#if data.emojis.length > 0}
 				<input
 					class="input search"
 					type="search"
-					placeholder="名前で絞り込み"
-					aria-label="名前で絞り込み"
+					placeholder={m.emoji_filter()}
+					aria-label={m.emoji_filter()}
 					bind:value={filter}
 				/>
 			{/if}
 		</div>
 		{#if data.emojis.length === 0}
-			<p class="m-0 text-muted-foreground">カスタム絵文字はまだありません</p>
+			<p class="m-0 text-muted-foreground">{m.emoji_none()}</p>
 		{:else}
-			<ul class="list" aria-label="カスタム絵文字一覧">
+			<ul class="list" aria-label={m.emoji_list()}>
 				{#each shown as e (e.id)}
 					<li>
 						<img src={e.url} alt={`:${e.name}:`} class="emoji" loading="lazy" />
@@ -133,18 +130,18 @@
 							<ConfirmAction
 								action="?/delete"
 								fields={{ id: e.id }}
-								title="カスタム絵文字の削除"
-								description={`:${e.name}: を削除します。\nこの絵文字で付けたリアクションも消えます。`}
-								confirmLabel="削除する"
+								title={m.emoji_delete_title()}
+								description={m.emoji_delete_desc({ name: e.name })}
+								confirmLabel={m.emoji_delete_confirm()}
 								triggerClass="btn btn-danger btn-sm"
-								triggerLabel={`:${e.name}: を削除`}
+								triggerLabel={m.emoji_delete_label({ name: e.name })}
 							>
-								{#snippet trigger()}削除{/snippet}
+								{#snippet trigger()}{m.emoji_delete()}{/snippet}
 							</ConfirmAction>
 						{/if}
 					</li>
 				{:else}
-					<li class="text-muted-foreground">該当する絵文字はありません</li>
+					<li class="text-muted-foreground">{m.emoji_no_match()}</li>
 				{/each}
 			</ul>
 		{/if}

@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { ROLE_CLASS, ROLE_COLOR, ROLE_LABEL } from '#lib/labels.ts';
+	import { ROLE_CLASS, ROLE_COLOR, roleLabel, type Role } from '#lib/labels.ts';
 
-	let { role }: { role: keyof typeof ROLE_LABEL } = $props();
+	let { role }: { role: Role } = $props();
 </script>
 
-<span class="pill {ROLE_CLASS[role]}" style:--c={ROLE_COLOR[role]}>{ROLE_LABEL[role]}</span>
+<span class="pill {ROLE_CLASS[role]}" style:--c={ROLE_COLOR[role]}>{roleLabel(role)}</span>

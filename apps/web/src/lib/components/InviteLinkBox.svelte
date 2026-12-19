@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Check, Copy, TriangleAlert } from '@lucide/svelte';
+	import { m } from '#lib/paraglide/messages.js';
 
 	// mailError: 招待メールを送れなかったときの説明（送れたとき・送らないときは null）
 	let { url, mailError = null }: { url: string; mailError?: string | null } = $props();
@@ -23,10 +24,10 @@
 	{#if mailError}
 		<div class="alert mb-2" data-testid="invite-mail-error">
 			<TriangleAlert color="var(--c-amber)" />
-			<p class="m-0">{mailError}下のリンクを直接相手に渡してください。</p>
+			<p class="m-0">{mailError}{m.admin_invite_mail_error_hint()}</p>
 		</div>
 	{/if}
-	<label class="label" for={inputId}>招待リンク</label>
+	<label class="label" for={inputId}>{m.admin_invite_link()}</label>
 	<div class="box">
 		<input
 			id={inputId}
@@ -36,11 +37,13 @@
 			onfocus={(e) => e.currentTarget.select()}
 		/>
 		<button type="button" onclick={copy}>
-			{#if copied}<Check size={16} />コピーしました{:else}<Copy size={16} />コピー{/if}
+			{#if copied}<Check size={16} />{m.admin_copied()}{:else}<Copy
+					size={16}
+				/>{m.admin_copy()}{/if}
 		</button>
 	</div>
 	<p class="hint">
-		このリンクは 7 日間有効です。{#if !mailError}メールが届かない場合は直接相手に渡してください。{/if}
+		{mailError ? m.admin_invite_link_valid() : m.admin_invite_link_valid_no_mail()}
 	</p>
 </div>
 

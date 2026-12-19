@@ -1,5 +1,6 @@
 // フォームの use:enhance は $app/forms ではなくここから使う（ESLint で $app/forms の enhance を禁止している）
 import { enhance as kitEnhance, type SubmitFunction } from '$app/forms';
+import { m } from './paraglide/messages.js';
 import { derivePasswordKey } from './password-key';
 import { toast } from './toast.svelte';
 
@@ -66,7 +67,7 @@ export function withPasswordKeys<S extends Data, F extends Data>(
 ): SubmitFunction<S, F> {
 	return async (input) => {
 		if (!globalThis.crypto?.subtle) {
-			toast.error('この接続ではパスワードを送れません。https:// で始まる URL で開いてください');
+			toast.error(m.form_insecure_connection());
 			input.cancel();
 			return;
 		}
@@ -85,7 +86,7 @@ export function withPasswordKeys<S extends Data, F extends Data>(
 		} catch (e) {
 			// 古いブラウザなどで鍵を作れないとき。黙って止まらないように知らせる
 			console.error('derivePasswordKey failed', e);
-			toast.error('パスワードを処理できませんでした。別のブラウザでお試しください');
+			toast.error(m.form_password_key_failed());
 			setDisabled(false);
 			input.cancel();
 			return;

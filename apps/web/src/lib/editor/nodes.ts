@@ -27,6 +27,7 @@ import {
 	mentionToMarkdown,
 	type MentionMdast
 } from '#lib/markdown/mention-mdast.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { renderTable, tableToMarkdown } from './table';
 
 /** 表など、エディタでは編集せず元の Markdown をそのまま書き出すブロック */
@@ -229,7 +230,7 @@ export class RawMarkdownNode extends DecoratorNode<null> {
 		const doc = $getDocument();
 		const el = doc.createElement('div');
 		el.className = 'raw-md';
-		el.title = '表は「Markdown ソースのまま編集」で直せます';
+		el.title = m.editor_table_hint({ label: m.editor_source_mode() });
 		el.appendChild(renderTable(this.getMarkdown(), doc));
 		return el;
 	}
@@ -288,13 +289,13 @@ export class UploadPlaceholderNode extends DecoratorNode<null> {
 	createDOM(): HTMLElement {
 		const el = $getDocument().createElement('span');
 		el.className = 'upload-placeholder';
-		el.textContent = `アップロード中: ${this.getFilename()}`;
+		el.textContent = m.attach_uploading({ name: this.getFilename() });
 		return el;
 	}
 
 	updateDOM(prev: this, dom: HTMLElement): boolean {
 		if (prev.getFilename() !== this.getFilename()) {
-			dom.textContent = `アップロード中: ${this.getFilename()}`;
+			dom.textContent = m.attach_uploading({ name: this.getFilename() });
 		}
 		return false;
 	}

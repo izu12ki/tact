@@ -4,14 +4,27 @@
 	import ConfirmAction from '#lib/components/ConfirmAction.svelte';
 	import {
 		CUSTOM_FIELD_TYPES,
-		CUSTOM_FIELD_TYPE_LABEL,
 		MAX_CUSTOM_FIELDS,
 		hasItems,
 		type CustomFieldDef,
 		type CustomFieldType
 	} from '#lib/custom-fields.ts';
 	import { enhance } from '#lib/forms.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import CustomFieldItemsEditor from './CustomFieldItemsEditor.svelte';
+
+	/** 形式の画面に出す名前 */
+	const TYPE_MESSAGE: Record<CustomFieldType, () => string> = {
+		text: m.settings_cf_type_text,
+		textarea: m.settings_cf_type_textarea,
+		number: m.settings_cf_type_number,
+		date: m.settings_cf_type_date,
+		select: m.settings_cf_type_select,
+		multiSelect: m.settings_cf_type_multi_select,
+		checkbox: m.settings_cf_type_checkbox,
+		radio: m.settings_cf_type_radio
+	};
+	const typeLabel = (t: CustomFieldType) => TYPE_MESSAGE[t]();
 
 	let {
 		customFields,
@@ -49,7 +62,7 @@
 		issueTypes
 			.filter((t) => ids.includes(t.id))
 			.map((t) => t.name)
-			.join('・');
+			.join(m.admin_dot_sep());
 	/** 種別を絞っているのに、選んでいた種別がすべて削除されている（どの課題にも出ない） */
 	const noLiveType = (f: CustomFieldDef) =>
 		f.issueTypeIds.length > 0 && typeNames(f.issueTypeIds) === '';
@@ -57,7 +70,7 @@
 
 {#snippet issueTypeChecks(selected: string[], idPrefix: string)}
 	<fieldset class="types">
-		<legend class="label">出す課題種別</legend>
+		<legend class="label">{m.settings_cf_issue_types_legend()}</legend>
 		{#each issueTypes as t (t.id)}
 			<label class="check">
 				<!-- defaultChecked: 追加できた後のフォームのリセット（form.reset）で、未選択に戻す -->
@@ -71,26 +84,24 @@
 				{t.name}
 			</label>
 		{/each}
-		<p class="hint w-full">何も選ばなければ「すべての課題」に出ます</p>
+		<p class="hint w-full">{m.settings_cf_issue_types_hint()}</p>
 	</fieldset>
 {/snippet}
 
 {#snippet requiredCheck(checked: boolean)}
 	<label class="check">
 		<input type="checkbox" name="required" defaultChecked={checked} />
-		必須（起票と、空にする更新で入力を求めます）
+		{m.settings_cf_required_check()}
 	</label>
 {/snippet}
 
 <div class="card">
 	<div class="card-head">
-		<h2 class="card-title">カスタム属性</h2>
-		<p class="card-desc">
-			課題に独自の項目を足します。課題の詳細と作成画面に出ます。形式は作った後に変えられません。削除すると、課題に入っている値も表示されなくなります
-		</p>
+		<h2 class="card-title">{m.settings_cf_title()}</h2>
+		<p class="card-desc">{m.settings_cf_desc()}</p>
 	</div>
 	{#if customFields.length > 0}
-		<ul class="list" aria-label="カスタム属性の一覧">
+		<ul class="list" aria-label={m.settings_cf_list()}>
 			{#each customFields as f, i (f.id)}
 				<li class="option-row">
 					<SquarePen size={16} class="row-icon shrink-0 text-muted-foreground" />
@@ -99,7 +110,7 @@
 							<summary>
 								<span class="truncate">{f.name}</span>
 								<Pencil size={14} class="shrink-0 text-muted-foreground" />
-								<span class="sr-only">を編集</span>
+								<span class="sr-only">{m.admin_edit_suffix()}</span>
 							</summary>
 							<form
 								method="POST"
@@ -109,10 +120,10 @@
 							>
 								<input type="hidden" name="id" value={f.id} />
 								<p class="text-[0.8125rem] text-muted-foreground">
-									形式: {CUSTOM_FIELD_TYPE_LABEL[f.type]}（変更できません）
+									{m.settings_cf_type_fixed({ type: typeLabel(f.type) })}
 								</p>
 								<div class="field">
-									<label class="label" for={`cf-name-${f.id}`}>属性名</label>
+									<label class="label" for={`cf-name-${f.id}`}>{m.settings_cf_name()}</label>
 									<input
 										class="input"
 										id={`cf-name-${f.id}`}
@@ -123,7 +134,7 @@
 									/>
 								</div>
 								<div class="field">
-									<label class="label" for={`cf-desc-${f.id}`}>説明</label>
+									<label class="label" for={`cf-desc-${f.id}`}>{m.settings_description()}</label>
 									<input
 										class="input"
 										id={`cf-desc-${f.id}`}
@@ -135,7 +146,7 @@
 								{@render requiredCheck(f.required)}
 								{#if noLiveType(f)}
 									<p class="warn text-[0.8125rem]">
-										選んでいた種別はすべて削除されています。このまま保存すると、すべての課題に出ます
+										{m.settings_cf_no_live_type_warning()}
 									</p>
 								{/if}
 								{@render issueTypeChecks(f.issueTypeIds, `cf-type-${f.id}`)}
@@ -146,7 +157,7 @@
 									{/key}
 								{/if}
 								<div>
-									<button type="submit" class="btn btn-outline">保存</button>
+									<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 								</div>
 							</form>
 						</details>
@@ -154,8 +165,9 @@
 						<span class="min-w-0 flex-1 truncate">{f.name}</span>
 					{/if}
 					<span class="row-meta min-w-0 shrink truncate text-[0.8125rem] text-muted-foreground">
-						{CUSTOM_FIELD_TYPE_LABEL[f.type]}{f.required ? ' · 必須' : ''}{f.issueTypeIds.length > 0
-							? ` · ${noLiveType(f) ? '出す種別なし（削除済み）' : typeNames(f.issueTypeIds)}`
+						{typeLabel(f.type)}{f.required ? ` · ${m.settings_cf_required()}` : ''}{f.issueTypeIds
+							.length > 0
+							? ` · ${noLiveType(f) ? m.settings_cf_no_live_type() : typeNames(f.issueTypeIds)}`
 							: ''}
 					</span>
 					{#if writable}
@@ -167,8 +179,8 @@
 								value="up"
 								class="icon-btn"
 								disabled={i === 0}
-								aria-label={`${f.name} を上へ`}
-								title="上へ"
+								aria-label={m.admin_move_up_label({ name: f.name })}
+								title={m.admin_move_up()}
 							>
 								<ChevronUp />
 							</button>
@@ -178,8 +190,8 @@
 								value="down"
 								class="icon-btn"
 								disabled={i === customFields.length - 1}
-								aria-label={`${f.name} を下へ`}
-								title="下へ"
+								aria-label={m.admin_move_down_label({ name: f.name })}
+								title={m.admin_move_down()}
 							>
 								<ChevronDown />
 							</button>
@@ -187,12 +199,12 @@
 						<ConfirmAction
 							action="?/deleteCustomField"
 							fields={{ id: f.id }}
-							title="カスタム属性の削除"
-							description={`カスタム属性「${f.name}」を削除してよろしいですか？\n課題に入っている値も表示されなくなります。`}
-							confirmLabel="削除する"
+							title={m.settings_cf_delete_title()}
+							description={m.settings_cf_delete_desc({ name: f.name })}
+							confirmLabel={m.admin_delete_confirm()}
 							triggerClass="btn btn-ghost btn-xs"
 						>
-							{#snippet trigger()}削除{/snippet}
+							{#snippet trigger()}{m.admin_delete()}{/snippet}
 						</ConfirmAction>
 					{/if}
 				</li>
@@ -201,43 +213,43 @@
 	{/if}
 	{#if writable}
 		{#if customFields.length >= MAX_CUSTOM_FIELDS}
-			<p class="hint">カスタム属性は1つのプロジェクトに{MAX_CUSTOM_FIELDS}個までです</p>
+			<p class="hint">{m.settings_cf_max({ max: MAX_CUSTOM_FIELDS })}</p>
 		{:else}
 			<form method="POST" action="?/addCustomField" use:enhance={trackAdd} class="grid gap-3">
 				<div class="add-head grid items-end gap-3">
 					<div class="field">
-						<label class="label" for="cf-name">属性名</label>
+						<label class="label" for="cf-name">{m.settings_cf_name()}</label>
 						<input
 							class="input"
 							id="cf-name"
 							name="name"
 							required
 							maxlength={50}
-							placeholder="例: 発生環境"
+							placeholder={m.settings_cf_name_placeholder()}
 						/>
 					</div>
 					<div class="field">
-						<label class="label" for="cf-type">形式</label>
+						<label class="label" for="cf-type">{m.settings_cf_type()}</label>
 						<select class="input" id="cf-type" name="type" bind:value={newType}>
 							{#each CUSTOM_FIELD_TYPES as t (t)}
-								<option value={t}>{CUSTOM_FIELD_TYPE_LABEL[t]}</option>
+								<option value={t}>{typeLabel(t)}</option>
 							{/each}
 						</select>
 					</div>
 				</div>
 				<div class="field">
-					<label class="label" for="cf-desc">説明</label>
+					<label class="label" for="cf-desc">{m.settings_description()}</label>
 					<input class="input" id="cf-desc" name="description" maxlength={200} />
 				</div>
 				{@render requiredCheck(false)}
 				{@render issueTypeChecks([], 'cf-new-type')}
 				{#if hasItems(newType)}
 					{#key addCount}
-						<CustomFieldItemsEditor label="新しい属性" />
+						<CustomFieldItemsEditor label={m.settings_cf_new_field()} />
 					{/key}
 				{/if}
 				<div>
-					<button type="submit" class="btn btn-outline">追加</button>
+					<button type="submit" class="btn btn-outline">{m.admin_add()}</button>
 				</div>
 			</form>
 		{/if}

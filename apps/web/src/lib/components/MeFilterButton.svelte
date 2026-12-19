@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { UserRound } from '@lucide/svelte';
+	import { m } from '#lib/paraglide/messages.js';
 
 	/**
 	 * 担当者・登録者の絞り込みの横に置く「自分」のボタン。押すと自分で絞り、もう一度押すと外す。
@@ -7,8 +8,8 @@
 	 */
 	let {
 		pressed,
-		label = '自分が担当の課題だけ表示',
-		offLabel = '自分が担当の課題の絞り込みを外す',
+		label = m.filter_assignee_me(),
+		offLabel = m.filter_assignee_me_off(),
 		onclick
 	}: {
 		pressed: boolean;

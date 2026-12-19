@@ -1,5 +1,7 @@
+import { m } from '#lib/paraglide/messages.js';
 import { holidayName } from './holidays';
 import { DONE_STATUS, type Status } from './labels';
+import { intlLocale } from '#lib/locale.ts';
 
 /** タイムラインの日付計算・グループ化（DOM 非依存）。日付はすべて 'YYYY-MM-DD'、計算は UTC。 */
 
@@ -40,9 +42,23 @@ export function isOffDay(date: string): boolean {
  * 週の表示は「2026年11月」。幅が足りなければ年を省き、それでも足りなければ出さない（隣の月の見出しと重ならないように）
  */
 export function monthLabel(date: string, widthPx: number, dayScale: boolean): string {
-	const month = `${Number(date.slice(5, 7))}月`;
-	if (!dayScale && widthPx >= MONTH_LABEL_FULL_PX) return `${date.slice(0, 4)}年${month}`;
-	return widthPx >= MONTH_LABEL_SHORT_PX ? month : '';
+	const f = monthFormats(intlLocale());
+	const d = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
+	if (!dayScale && widthPx >= MONTH_LABEL_FULL_PX) return f.full.format(d);
+	return widthPx >= MONTH_LABEL_SHORT_PX ? f.short.format(d) : '';
+}
+/** 月の見出しの書き方（言語ごとに 1 回だけ作る）。日本語は「2026年11月」・「11月」、英語は「Nov 2026」・「Nov」 */
+const MONTH_FORMATS = new Map<string, { full: Intl.DateTimeFormat; short: Intl.DateTimeFormat }>();
+function monthFormats(locale: string) {
+	let f = MONTH_FORMATS.get(locale);
+	if (!f) {
+		f = {
+			full: new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', timeZone: 'UTC' }),
+			short: new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' })
+		};
+		MONTH_FORMATS.set(locale, f);
+	}
+	return f;
 }
 /** 「2026年11月」・「11月」が左右の余白（6px ずつ）込みで収まる幅（px） */
 const MONTH_LABEL_FULL_PX = 84;
@@ -284,10 +300,15 @@ export function groupItems<T extends TimelineIssue>(
 				: [i.milestoneId ?? 'none'];
 		for (const k of keys) buckets.set(k, [...(buckets.get(k) ?? []), i]);
 	}
-	const release = new Map(milestones.map((m) => [m.id, m.releaseDate]));
+	const release = new Map(milestones.map((ms) => [ms.id, ms.releaseDate]));
 	const groups = [...buckets].map(([k, list]) => {
 		if (k === 'none') {
-			return make(k, by === 'assignee' ? '未割当' : 'マイルストーンなし', null, list);
+			return make(
+				k,
+				by === 'assignee' ? m.list_unassigned() : m.timeline_no_milestone(),
+				null,
+				list
+			);
 		}
 		const label = (by === 'assignee' ? names.get(k) : list[0].milestoneName) ?? '';
 		return make(k, label, by === 'milestone' ? (release.get(k) ?? null) : null, list);

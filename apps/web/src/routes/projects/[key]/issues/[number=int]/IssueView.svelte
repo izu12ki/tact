@@ -8,7 +8,7 @@
 	 * 課題を開いたときに課題の詳細の取得と並行して読み込む。2 回目以降は同じものを返す
 	 */
 	function loadRenderer(): Promise<RenderMarkdown> {
-		rendererLoad ??= import('#lib/markdown/render.ts').then((m) => m.renderMarkdown);
+		rendererLoad ??= import('#lib/markdown/render.ts').then((mod) => mod.renderMarkdown);
 		// 失敗したら次に開いたときに読み込み直す
 		rendererLoad.catch(() => (rendererLoad = undefined));
 		return rendererLoad;
@@ -78,23 +78,24 @@
 	import StatusPill from '#lib/components/StatusPill.svelte';
 	import {
 		DONE_STATUS,
-		ISSUE_CHANGE_FIELD_LABEL,
 		PRIORITIES,
-		PRIORITY_LABEL,
 		RESOLUTIONS,
-		RESOLUTION_LABEL,
 		colorFor,
+		fieldLabel,
 		formatDateTime,
 		milestoneLabel,
+		priorityLabel,
+		resolutionLabel,
 		type StatusDef
 	} from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import {
 		changedCustomFields,
 		customFieldsFromForm,
 		visibleCustomValues
 	} from '#lib/custom-fields.ts';
 	import { RECENT_ACTIVITY_COUNT } from '#lib/activity.ts';
-	import { BAR_FIELDS, EMPTY_BAR_MESSAGE, unchangedBarNames } from '#lib/comment-bar.ts';
+	import { BAR_FIELDS, unchangedBarNames } from '#lib/comment-bar.ts';
 	import { quoteComment } from '#lib/comment-quote.ts';
 	import { toggleReactionIn } from '#lib/reactions.ts';
 	import { toast } from '#lib/toast.svelte.ts';
@@ -713,19 +714,19 @@
 		try {
 			await downloadUrl(a.url, a.filename);
 		} catch {
-			toast.error('ダウンロードできませんでした');
+			toast.error(m.issue_download_failed());
 		}
 	}
 
-	const failed = () => toast.error('エラーが発生しました。時間をおいて再度お試しください');
+	const failed = () => toast.error(m.issue_error());
 
 	async function copyIssueKey(e: MouseEvent) {
 		const key = `${projectKey}-${issue.number}`;
 		try {
 			await navigator.clipboard.writeText(e.shiftKey ? `${key} ${issue.title}` : key);
-			toast.success('コピーしました');
+			toast.success(m.issue_copied());
 		} catch {
-			toast.error('コピーできませんでした');
+			toast.error(m.issue_copy_failed());
 		}
 	}
 
@@ -813,7 +814,7 @@
 				data.has(n)
 			);
 			if (!body && !sendsAttributes) {
-				barError = EMPTY_BAR_MESSAGE;
+				barError = m.comment_bar_empty();
 				focusCommentEditor();
 				return;
 			}
@@ -862,7 +863,7 @@
 				keepEditedTitleBody();
 				pickedType = undefined;
 				saves++;
-				toast.success('保存しました');
+				toast.success(m.issue_saved());
 				onsaved?.();
 			}
 		})
@@ -893,7 +894,7 @@
 						class="desc-diff"
 						ontoggle={(e) => (e.currentTarget.open ? openDiffs.add(id) : openDiffs.delete(id))}
 					>
-						<summary>本文を変更しました（差分を表示）</summary>
+						<summary>{m.issue_change_description_diff()}</summary>
 						{#if openDiffs.has(id)}
 							{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
 								<DescriptionDiff {before} {after} />
@@ -906,7 +907,7 @@
 						class="desc-diff"
 						ontoggle={(e) => (e.currentTarget.open ? openDiffs.add(id) : openDiffs.delete(id))}
 					>
-						<summary>本文を変更しました（差分を表示）</summary>
+						<summary>{m.issue_change_description_diff()}</summary>
 						{#if openDiffs.has(id)}
 							{@const diffQuery = getDescriptionDiff({
 								key: projectKey,
@@ -921,21 +922,21 @@
 								{/await}
 							{:else}
 								<p class="activity-empty" role="status">
-									{diffQuery.error ? '差分を読み込めませんでした' : '読み込み中…'}
+									{diffQuery.error ? m.issue_diff_failed() : m.issue_loading()}
 								</p>
 							{/if}
 						{/if}
 					</details>
 				{:else if ch.field === 'description'}
 					<!-- 差分の保存を始める前の履歴 -->
-					<span>本文を変更しました</span>
+					<span>{m.issue_change_description()}</span>
 				{:else}
 					<span class="change-field">
-						{ch.label ?? ISSUE_CHANGE_FIELD_LABEL[ch.field]}
+						{ch.label ?? fieldLabel(ch.field)}
 					</span>
-					<span class="change-value">{ch.from ?? '未設定'}</span>
-					<span class="change-arrow" aria-label="から">→</span>
-					<span class="change-value">{ch.to ?? '未設定'}</span>
+					<span class="change-value">{ch.from ?? m.issue_unset()}</span>
+					<span class="change-arrow" aria-label={m.issue_change_arrow()}>→</span>
+					<span class="change-value">{ch.to ?? m.issue_unset()}</span>
 				{/if}
 			</li>
 		{/each}
@@ -958,7 +959,7 @@
 					closeEdit();
 					pickedType = undefined;
 					saves++;
-					toast.success('保存しました');
+					toast.success(m.issue_saved());
 					onsaved?.();
 				}
 			} catch {
@@ -970,12 +971,14 @@
 		<input {...save.fields.number.as('hidden', ref.number)} />
 		<!-- 変えたカスタム属性の JSON を入れる欄（dropUnchanged が送信のときに値を決める） -->
 		<input {...save.fields.customFields.as('hidden', '')} />
-		<h2 class="card-title">属性</h2>
+		<h2 class="card-title">{m.issue_fields()}</h2>
 		<div class="prop-list">
 			{#if issueTypes.length > 0 || issue.typeId}
 				<!-- 他の属性と同じく「保存」で保存する。選んだ時点で、下のカスタム属性の欄が選んだ種別のものに替わる -->
 				<div class="prop-row">
-					<label for={`issue-type-${variant}`}><Shapes style="--c: var(--c-teal)" />種別</label>
+					<label for={`issue-type-${variant}`}>
+						<Shapes style="--c: var(--c-teal)" />{fieldLabel('type')}
+					</label>
 					<select
 						class="select"
 						id={`issue-type-${variant}`}
@@ -983,7 +986,7 @@
 						disabled={!perms.edit}
 						onchange={(e) => (pickedType = { issue: issueKey, id: e.currentTarget.value })}
 					>
-						{#if !issue.typeId}<option value="">未設定</option>{/if}
+						{#if !issue.typeId}<option value="">{m.issue_unset()}</option>{/if}
 						{#each issueTypes as t (t.id)}
 							<option value={t.id}>{t.name}</option>
 						{/each}
@@ -991,7 +994,9 @@
 				</div>
 			{/if}
 			<div class="prop-row">
-				<label for="issue-status"><CircleDot style="--c: var(--c-blue)" />ステータス</label>
+				<label for="issue-status">
+					<CircleDot style="--c: var(--c-blue)" />{fieldLabel('status')}
+				</label>
 				<select
 					class="select"
 					id="issue-status"
@@ -1004,21 +1009,25 @@
 				</select>
 			</div>
 			<div class="prop-row">
-				<label for="issue-resolution"><CircleCheck style="--c: var(--c-green)" />完了理由</label>
+				<label for="issue-resolution">
+					<CircleCheck style="--c: var(--c-green)" />{fieldLabel('resolution')}
+				</label>
 				<select
 					class="select"
 					id="issue-resolution"
 					{...save.fields.resolution.as('select', shown.resolution)}
 					disabled={!perms.edit}
 				>
-					<option value="">未設定</option>
+					<option value="">{m.issue_unset()}</option>
 					{#each RESOLUTIONS as r (r)}
-						<option value={r}>{RESOLUTION_LABEL[r]}</option>
+						<option value={r}>{resolutionLabel(r)}</option>
 					{/each}
 				</select>
 			</div>
 			<div class="prop-row">
-				<label for="issue-priority"><Flag style="--c: var(--c-orange)" />優先度</label>
+				<label for="issue-priority">
+					<Flag style="--c: var(--c-orange)" />{fieldLabel('priority')}
+				</label>
 				<select
 					class="select"
 					id="issue-priority"
@@ -1026,13 +1035,13 @@
 					disabled={!perms.edit}
 				>
 					{#each PRIORITIES as p (p)}
-						<option value={p}>{PRIORITY_LABEL[p]}</option>
+						<option value={p}>{priorityLabel(p)}</option>
 					{/each}
 				</select>
 			</div>
 			<div class="prop-row">
 				<span class="prop-label" id={`issue-assignee-${variant}-label`}>
-					<UsersRound style="--c: var(--c-pink)" />担当者
+					<UsersRound style="--c: var(--c-pink)" />{fieldLabel('assignee')}
 				</span>
 				<div class="min-w-0">
 					<!-- 全員外したときも送るための空の値（サービス側で除く） -->
@@ -1044,18 +1053,18 @@
 							.filter((u) => !u.disabled || issue.assigneeIds.includes(u.id))
 							.map((u) => ({
 								value: u.id,
-								label: u.disabled ? `${u.name}（無効）` : u.name,
+								label: u.disabled ? m.issue_user_disabled({ name: u.name }) : u.name,
 								avatar: u
 							}))}
 						selected={[...issue.assigneeIds]}
-						placeholder="未割当"
+						placeholder={m.issue_unassigned()}
 						disabled={!perms.assign}
 					/>
 				</div>
 			</div>
 			<div class="prop-row">
 				<label for={`issue-parent-${variant}`}>
-					<CornerLeftUp style="--c: var(--c-violet)" />親課題
+					<CornerLeftUp style="--c: var(--c-violet)" />{fieldLabel('parent')}
 				</label>
 				<div class="min-w-0">
 					<input
@@ -1063,7 +1072,9 @@
 						id={`issue-parent-${variant}`}
 						list={`issue-parent-${variant}-options`}
 						inputmode="numeric"
-						placeholder={detail.children.length > 0 ? '子課題があるため設定不可' : '課題番号'}
+						placeholder={detail.children.length > 0
+							? m.issue_parent_blocked()
+							: m.issue_number_placeholder()}
 						{...save.fields.parentNumber.as('text', shown.parentNumber)}
 						disabled={!perms.edit || detail.children.length > 0}
 						onfocus={() => (parentOptionsFor = issueKey)}
@@ -1084,7 +1095,7 @@
 			</div>
 			<div class="prop-row">
 				<span class="prop-label" id={`issue-category-${variant}-label`}>
-					<Tag style="--c: var(--c-amber)" />カテゴリー
+					<Tag style="--c: var(--c-amber)" />{fieldLabel('category')}
 				</span>
 				<div class="min-w-0">
 					<!-- 全部外したときも送るための空の値（サービス側で除く） -->
@@ -1094,27 +1105,35 @@
 						name={categoryName}
 						options={detail.categories.map((c) => ({ value: c.id, label: c.name }))}
 						selected={[...issue.categoryIds]}
-						placeholder="未設定"
+						placeholder={m.issue_unset()}
 						disabled={!perms.edit}
 					/>
 				</div>
 			</div>
 			<div class="prop-row">
-				<label for="issue-milestone"><Milestone style="--c: var(--c-teal)" />マイルストーン</label>
+				<label for="issue-milestone">
+					<Milestone style="--c: var(--c-teal)" />{fieldLabel('milestone')}
+				</label>
 				<select
 					class="select"
 					id="issue-milestone"
 					{...save.fields.milestoneId.as('select', shown.milestoneId)}
 					disabled={!perms.edit}
 				>
-					<option value="">未設定</option>
-					{#each detail.milestones as m (m.id)}
-						<option value={m.id}>{milestoneLabel(m)}{m.completedAt ? '（完了）' : ''}</option>
+					<option value="">{m.issue_unset()}</option>
+					{#each detail.milestones as ms (ms.id)}
+						<option value={ms.id}>
+							{ms.completedAt
+								? m.issue_milestone_done({ name: milestoneLabel(ms) })
+								: milestoneLabel(ms)}
+						</option>
 					{/each}
 				</select>
 			</div>
 			<div class="prop-row">
-				<label for="issue-start"><Calendar style="--c: var(--c-lime)" />開始日</label>
+				<label for="issue-start">
+					<Calendar style="--c: var(--c-lime)" />{fieldLabel('startDate')}
+				</label>
 				<input
 					class="input"
 					id="issue-start"
@@ -1123,7 +1142,9 @@
 				/>
 			</div>
 			<div class="prop-row">
-				<label for="issue-due"><CalendarClock style="--c: var(--c-red)" />期限日</label>
+				<label for="issue-due">
+					<CalendarClock style="--c: var(--c-red)" />{fieldLabel('dueDate')}
+				</label>
 				<input
 					class="input"
 					id="issue-due"
@@ -1134,7 +1155,7 @@
 			<!-- step="any": 矢印キーは 1 時間ずつ、小数（0.25 など）も入力できる。step="1" だと小数の値で属性フォーム全体を送れなくなる -->
 			<div class="prop-row">
 				<label for="issue-estimated-hours">
-					<Hourglass style="--c: var(--c-violet)" />予定時間
+					<Hourglass style="--c: var(--c-violet)" />{fieldLabel('estimatedHours')}
 				</label>
 				<div class="hours-field">
 					<input
@@ -1148,11 +1169,13 @@
 						step="any"
 						disabled={!perms.edit}
 					/>
-					<span>時間</span>
+					<span>{m.issue_hours_unit()}</span>
 				</div>
 			</div>
 			<div class="prop-row">
-				<label for="issue-actual-hours"><Timer style="--c: var(--c-blue)" />実績時間</label>
+				<label for="issue-actual-hours">
+					<Timer style="--c: var(--c-blue)" />{fieldLabel('actualHours')}
+				</label>
 				<div class="hours-field">
 					<input
 						class="input"
@@ -1165,7 +1188,7 @@
 						step="any"
 						disabled={!perms.edit}
 					/>
-					<span>時間</span>
+					<span>{m.issue_hours_unit()}</span>
 				</div>
 			</div>
 			<!-- 保存のたびに作り直す（チェックなどの入力の状態を、保存した値に合わせる） -->
@@ -1182,9 +1205,11 @@
 		</div>
 		{#if canSave}
 			<!-- タイトル・本文の編集中なら、それも一緒に保存する（入力欄は form 属性でこのフォームに紐づく） -->
-			<button type="submit" class="btn btn-primary" {...submitShortcut('保存')}>保存</button>
+			<button type="submit" class="btn btn-primary" {...submitShortcut(m.issue_save())}>
+				{m.issue_save()}
+			</button>
 		{:else}
-			<p class="hint">この課題の属性は変更できません</p>
+			<p class="hint">{m.issue_fields_readonly()}</p>
 		{/if}
 	</form>
 {/snippet}
@@ -1195,7 +1220,10 @@
 			<div role="status" class="alert">
 				<Trash2 />
 				<div>
-					この課題は {issue.deletedByName ?? '—'} が {formatDateTime(issue.deletedAt)} に削除しました（閲覧のみ）。
+					{m.issue_deleted_notice({
+						name: issue.deletedByName ?? '—',
+						date: formatDateTime(issue.deletedAt)
+					})}
 				</div>
 			</div>
 		{/if}
@@ -1214,7 +1242,9 @@
 				<PriorityPill priority={issue.priority} />
 				{#if newIssue}
 					<!-- 1 列の画面では属性の列が下へ回るので、ここに出す（2 列では属性の列の上） -->
-					<a href={newIssue} class="btn btn-primary new-issue-narrow ml-auto"><Plus />新規課題</a>
+					<a href={newIssue} class="btn btn-primary new-issue-narrow ml-auto">
+						<Plus />{m.issue_new()}
+					</a>
 				{/if}
 			</div>
 			<!-- 編集中は、見出しの位置にタイトル・本文の入力欄を出す（下の section） -->
@@ -1227,7 +1257,7 @@
 						bind:this={editButton}
 						onclick={startEdit}
 					>
-						<Pencil />編集
+						<Pencil />{m.issue_edit()}
 					</button>
 				{/if}
 				{#if !issue.deletedAt}
@@ -1235,26 +1265,24 @@
 						type="button"
 						class="btn btn-outline btn-sm mt-0.5 shrink-0"
 						aria-pressed={watching}
-						title={watching
-							? 'ウォッチをやめます'
-							: 'ウォッチすると、更新されたときに「ウォッチ中」に未読の印が付きます'}
+						title={watching ? m.issue_unwatch_hint() : m.issue_watch_hint()}
 						disabled={!perms.watch || watchBusy}
 						onclick={toggleWatch}
 					>
-						<Eye />{watching ? 'ウォッチ中' : 'ウォッチする'}
+						<Eye />{watching ? m.issue_watching() : m.issue_watch()}
 					</button>
 				{/if}
 				<button
 					type="button"
 					class="btn btn-outline btn-sm mt-0.5 shrink-0"
-					title="課題キーをクリップボードにコピーします。Shiftキーを押しながらクリックすると課題キーと件名をコピーします。"
+					title={m.issue_copy_key_hint()}
 					onclick={copyIssueKey}
 				>
-					<Copy />課題キーをコピー
+					<Copy />{m.issue_copy_key()}
 				</button>
 			</div>
 			<p class="m-0 text-[0.8125rem] text-muted-foreground">
-				{issue.reporterName} が {formatDateTime(issue.createdAt)} に起票
+				{m.issue_created_by({ name: issue.reporterName, date: formatDateTime(issue.createdAt) })}
 			</p>
 		</header>
 
@@ -1263,7 +1291,7 @@
 			     下の「保存」も属性の「保存」も同じフォームを送り、変えた項目をまとめて 1 回で保存する -->
 			<section
 				class="card"
-				aria-label="タイトル・本文の編集"
+				aria-label={m.issue_edit_region()}
 				bind:this={editRegion}
 				oninput={onEditInput}
 				{@attach submitOnShortcut(
@@ -1271,7 +1299,7 @@
 				)}
 			>
 				<div class="field">
-					<label class="label" for="issue-title">タイトル</label>
+					<label class="label" for="issue-title">{fieldLabel('title')}</label>
 					<input
 						class="input"
 						id="issue-title"
@@ -1282,26 +1310,28 @@
 					/>
 				</div>
 				<div class="field">
-					<label class="label" for="issue-description">本文</label>
+					<label class="label" for="issue-description">{fieldLabel('description')}</label>
 					<MarkdownEditor
 						id="issue-description"
 						{...save.fields.description.as('text', editStart.body)}
 						form={attrFormId}
 						rows={10}
-						label="本文"
+						label={fieldLabel('description')}
 						projectKey={ref.key}
 						{mentionCandidates}
 					/>
 				</div>
 				<div class="flex justify-end gap-2">
-					<button type="button" class="btn btn-outline" onclick={cancelEdit}>キャンセル</button>
+					<button type="button" class="btn btn-outline" onclick={cancelEdit}>
+						{m.issue_cancel()}
+					</button>
 					<button
 						type="submit"
 						class="btn btn-primary"
 						form={attrFormId}
-						{...submitShortcut('保存')}
+						{...submitShortcut(m.issue_save())}
 					>
-						保存
+						{m.issue_save()}
 					</button>
 				</div>
 				<ConfirmAction
@@ -1310,9 +1340,9 @@
 						discardEditBackup();
 						await closeEdit();
 					}}
-					title="タイトル・本文の変更を破棄しますか？"
-					confirmLabel="破棄する"
-					cancelLabel="編集を続ける"
+					title={m.issue_discard_title()}
+					confirmLabel={m.issue_discard_confirm()}
+					cancelLabel={m.issue_keep_editing()}
 				/>
 			</section>
 		{/if}
@@ -1342,22 +1372,25 @@
 					<!-- 変換の関数を読み込めなければ、Markdown のまま出す（読めなくはしない） -->
 					<p class="m-0 whitespace-pre-wrap">{issue.description}</p>
 				{:else if issue.description}
-					<p class="m-0 text-muted-foreground" role="status">読み込み中…</p>
+					<p class="m-0 text-muted-foreground" role="status">{m.issue_loading()}</p>
 				{:else}
-					<p class="m-0 text-muted-foreground">本文はありません</p>
+					<p class="m-0 text-muted-foreground">{m.issue_no_description()}</p>
 				{/if}
 			</div>
 		{/if}
 
 		{#if !issue.parent && (detail.children.length > 0 || perms.create)}
-			<section class="card children" aria-label="子課題">
+			<section class="card children" aria-label={m.issue_subtasks()}>
 				<div class="flex items-center gap-2">
 					<h2 class="card-title flex items-center gap-1.5">
-						<ListTree class="size-4" /> 子課題
+						<ListTree class="size-4" />
+						{m.issue_subtasks()}
 						{#if detail.children.length > 0}
 							<span class="text-[0.8125rem] font-normal text-muted-foreground">
-								{detail.children.filter((c) => c.status === DONE_STATUS).length} / {detail.children
-									.length} 完了
+								{m.issue_subtasks_done({
+									done: detail.children.filter((c) => c.status === DONE_STATUS).length,
+									total: detail.children.length
+								})}
 							</span>
 						{/if}
 					</h2>
@@ -1366,7 +1399,7 @@
 							href={`/projects/${projectKey}/issues/new?parent=${issue.number}`}
 							class="btn btn-outline btn-sm ml-auto"
 						>
-							<Plus />子課題を追加
+							<Plus />{m.issue_add_subtask()}
 						</a>
 					{/if}
 				</div>
@@ -1384,7 +1417,7 @@
 								<span class="ml-auto flex shrink-0 items-center gap-2">
 									{#if c.assignees.length > 0}
 										<span class="max-w-40 truncate text-xs text-muted-foreground">
-											{c.assignees.map((u) => u.name).join('、')}
+											{c.assignees.map((u) => u.name).join(m.issue_list_separator())}
 										</span>
 									{/if}
 									<StatusPill status={c.status} {statuses} />
@@ -1397,9 +1430,10 @@
 		{/if}
 
 		{#if attachments.length > 0}
-			<section class="card attachments" aria-label="添付ファイル">
+			<section class="card attachments" aria-label={m.issue_attachments()}>
 				<h2 class="card-title flex items-center gap-1.5">
-					<Paperclip class="size-4" /> 添付ファイル数: {attachments.length}
+					<Paperclip class="size-4" />
+					{m.issue_attachments_count({ count: attachments.length })}
 				</h2>
 				<ul>
 					{#each attachments as a (a.id)}
@@ -1419,11 +1453,11 @@
 							{#if a.canDelete}
 								<ConfirmAction
 									onconfirm={() => deleteAttachment(a.id)}
-									title="添付ファイルの削除"
-									description={`「${a.filename}」を削除してよろしいですか？\n本文やコメントからも表示できなくなります。`}
-									confirmLabel="添付ファイルを削除する"
+									title={m.issue_attachment_delete_title()}
+									description={m.issue_attachment_delete_desc({ name: a.filename })}
+									confirmLabel={m.issue_attachment_delete_confirm()}
 									triggerClass="icon-btn danger-hover ml-auto"
-									triggerLabel={`${a.filename} を削除`}
+									triggerLabel={m.issue_attachment_delete_label({ name: a.filename })}
 								>
 									{#snippet trigger()}<Trash2 />{/snippet}
 								</ConfirmAction>
@@ -1438,25 +1472,25 @@
 			<section class="activity" aria-labelledby={`activity-title-${variant}`}>
 				<div class="activity-head">
 					<h2 class="card-title" id={`activity-title-${variant}`}>
-						コメント
+						{m.comment_heading()}
 						<span class="activity-count">({commentTotal})</span>
 					</h2>
 					{#if changeTotal > 0}
-						<div class="view-toggle" role="group" aria-label="コメント欄の表示">
-							<span class="view-toggle-label" aria-hidden="true">表示:</span>
+						<div class="view-toggle" role="group" aria-label={m.comment_view()}>
+							<span class="view-toggle-label" aria-hidden="true">{m.comment_view_label()}</span>
 							<button
 								type="button"
 								aria-pressed={!commentsOnly}
 								onclick={() => setCommentsOnly(false)}
 							>
-								すべて表示
+								{m.comment_view_all()}
 							</button>
 							<button
 								type="button"
 								aria-pressed={commentsOnly}
 								onclick={() => setCommentsOnly(true)}
 							>
-								コメントのみ表示
+								{m.comment_view_comments_only()}
 							</button>
 						</div>
 					{/if}
@@ -1464,20 +1498,16 @@
 				<div class="card activity-card">
 					{#if !activityLoaded}
 						<p class="activity-empty" role="status">
-							{activityFailed
-								? 'コメントを読み込めませんでした。再読み込みしてください'
-								: '読み込み中…'}
+							{activityFailed ? m.comment_load_failed() : m.issue_loading()}
 						</p>
 					{/if}
 					{#if loadingAll}
 						<p class="activity-empty" role="status">
-							{allQuery?.error
-								? '以前のコメント・変更履歴を読み込めませんでした。再読み込みしてください'
-								: '以前のコメント・変更履歴を読み込み中…'}
+							{allQuery?.error ? m.comment_older_failed() : m.comment_older_loading()}
 						</p>
 					{:else if hiddenCount > 0}
 						<button type="button" class="show-older" onclick={() => (expandedFor = issueKey)}>
-							以前の {hiddenCount} 件を表示
+							{m.comment_show_older({ count: hiddenCount })}
 						</button>
 					{/if}
 					{#each visibleActivity as e (`${e.kind}-${e.id}`)}
@@ -1517,8 +1547,8 @@
 												<button
 													type="button"
 													class="icon-btn"
-													aria-label="引用"
-													title="引用"
+													aria-label={m.comment_quote()}
+													title={m.comment_quote()}
 													onclick={() => quote(c.body)}
 												>
 													<TextQuote />
@@ -1528,8 +1558,8 @@
 												<button
 													type="button"
 													class="icon-btn"
-													aria-label="コメントを編集"
-													title="コメントを編集"
+													aria-label={m.comment_edit()}
+													title={m.comment_edit()}
 													aria-expanded={editingComment === c.id}
 													onclick={() => (editingComment = editingComment === c.id ? null : c.id)}
 												>
@@ -1537,11 +1567,11 @@
 												</button>
 												<ConfirmAction
 													onconfirm={() => deleteComment(c.id)}
-													title="コメントの削除"
-													description="このコメントを削除してよろしいですか？&#10;この操作は元に戻せません。"
-													confirmLabel="コメントを削除する"
+													title={m.comment_delete_title()}
+													description={m.comment_delete_desc()}
+													confirmLabel={m.comment_delete_confirm()}
 													triggerClass="icon-btn danger-hover"
-													triggerLabel="コメントを削除"
+													triggerLabel={m.comment_delete()}
 												>
 													{#snippet trigger()}<Trash2 />{/snippet}
 												</ConfirmAction>
@@ -1572,8 +1602,8 @@
 												{...edit.fields.body.as('text', c.body)}
 												rows={4}
 												required
-												aria-label="コメントを編集"
-												label="コメントを編集"
+												aria-label={m.comment_edit()}
+												label={m.comment_edit()}
 												projectKey={ref.key}
 												{mentionCandidates}
 											/>
@@ -1583,14 +1613,14 @@
 													class="btn btn-outline btn-sm"
 													onclick={() => (editingComment = null)}
 												>
-													キャンセル
+													{m.issue_cancel()}
 												</button>
 												<button
 													type="submit"
 													class="btn btn-primary btn-sm"
-													{...submitShortcut('更新')}
+													{...submitShortcut(m.comment_update())}
 												>
-													更新
+													{m.comment_update()}
 												</button>
 											</div>
 										</form>
@@ -1620,7 +1650,7 @@
 								<div class="entry-head">
 									<div class="entry-meta">
 										<span class="entry-author">{me?.name}</span>
-										<span class="entry-time">送信中…</span>
+										<span class="entry-time">{m.comment_sending()}</span>
 									</div>
 								</div>
 								<p class="pending-body">{c.body}</p>
@@ -1629,7 +1659,7 @@
 					{/each}
 					{#if activityLoaded && shownActivity.length === 0 && pendingComments.length === 0}
 						<!-- コメントのない課題、「コメントのみ表示」で編集履歴だけの課題を見たとき -->
-						<p class="activity-empty">コメントはありません</p>
+						<p class="activity-empty">{m.comment_none()}</p>
 					{/if}
 				</div>
 			</section>
@@ -1643,7 +1673,7 @@
 				class:open={barOpen}
 				class:wide={barWide}
 				bind:clientWidth={barWidth}
-				aria-label="コメントと属性の変更"
+				aria-label={m.comment_bar()}
 				bind:this={commentFormEl}
 				oninput={onCommentInput}
 				onpointerup={onBarPointerUp}
@@ -1679,7 +1709,7 @@
 						onfocusin={() => !quietFocus && openBar()}
 						onpointerup={openBar}
 					>
-						<label class="sr-only" for="new-comment">コメントを追加</label>
+						<label class="sr-only" for="new-comment">{m.comment_add()}</label>
 						<!-- たたんでも同じエディタのまま（1 行の高さにするだけ）。入力・キャレット・下書きはそのまま -->
 						<MarkdownEditor
 							bind:this={commentEditor}
@@ -1688,8 +1718,8 @@
 							rows={4}
 							compact={!barOpen}
 							fill={barOpen && barWide}
-							placeholder="コメント（@を入力してメンバーに通知）"
-							label="コメントを追加"
+							placeholder={m.comment_placeholder()}
+							label={m.comment_add()}
 							projectKey={ref.key}
 							{mentionCandidates}
 						/>
@@ -1715,7 +1745,7 @@
 					{:else}
 						<!-- たたんだ欄では、エディタの右端に置く。押すとエディタを押したときと同じく広がる -->
 						<button type="button" class="bar-hint" onclick={openBarFromOutsideEditor}>
-							<SquarePen />属性の変更
+							<SquarePen />{m.comment_change_fields()}
 						</button>
 					{/if}
 				</div>
@@ -1729,15 +1759,15 @@
 								focusCollapsedEditor();
 							}}
 						>
-							閉じる
+							{m.comment_close()}
 						</button>
 						<button
 							type="submit"
 							class="btn btn-primary"
 							disabled={post.pending > 0}
-							{...submitShortcut('登録')}
+							{...submitShortcut(m.comment_submit())}
 						>
-							登録
+							{m.comment_submit()}
 						</button>
 					</div>
 				{/if}
@@ -1748,18 +1778,18 @@
 	{#if variant === 'page'}
 		<aside class="side">
 			{#if newIssue}
-				<a href={newIssue} class="btn btn-primary new-issue-wide"><Plus />新規課題</a>
+				<a href={newIssue} class="btn btn-primary new-issue-wide"><Plus />{m.issue_new()}</a>
 			{/if}
 			{@render attributes()}
 			{#if perms.delete}
 				<ConfirmAction
 					action="?/delete"
-					title="課題の削除"
-					description="この課題を削除してよろしいですか？&#10;課題は一覧から消え、一覧の「削除した課題」から閲覧だけできます。"
-					confirmLabel="課題を削除する"
+					title={m.issue_delete_title()}
+					description={m.issue_delete_desc()}
+					confirmLabel={m.issue_delete_confirm()}
 					triggerClass="btn btn-danger w-full"
 				>
-					{#snippet trigger()}<Trash2 />課題を削除{/snippet}
+					{#snippet trigger()}<Trash2 />{m.issue_delete()}{/snippet}
 				</ConfirmAction>
 			{/if}
 		</aside>

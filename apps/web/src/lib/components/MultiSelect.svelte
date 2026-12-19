@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
 	import UserAvatar from './UserAvatar.svelte';
 
 	interface Props {
@@ -20,7 +21,7 @@
 		name,
 		options,
 		selected = $bindable([]),
-		placeholder = '選択してください',
+		placeholder = m.select_placeholder(),
 		disabled = false,
 		'aria-describedby': describedBy,
 		placement = 'below'
@@ -28,7 +29,7 @@
 
 	let root: HTMLDetailsElement;
 	const chosen = $derived(options.filter((o) => selected.includes(o.value)));
-	const summary = $derived(chosen.map((o) => o.label).join('、'));
+	const summary = $derived(chosen.map((o) => o.label).join(m.list_name_separator()));
 	const withAvatars = $derived(chosen.some((o) => o.avatar));
 
 	function closeOnOutside(e: PointerEvent) {
@@ -59,7 +60,7 @@
 			<!-- 区切りの「、」も文字で書き、名前の並び（読み上げ・表示の確かめ）は文字だけのときと同じにする -->
 			<span id={`${id}-value`} class="chips">
 				{#each chosen as o, i (o.value)}
-					{#if i > 0}<span>、</span>{/if}<span class="chip">
+					{#if i > 0}<span>{m.list_name_separator()}</span>{/if}<span class="chip">
 						{#if o.avatar}<UserAvatar name={o.avatar.name} image={o.avatar.image} />{/if}<span
 							class="truncate"
 						>
@@ -87,7 +88,9 @@
 				<span class="truncate">{o.label}</span>
 			</label>
 		{:else}
-			<p class="m-0 px-2 py-1.5 text-[0.8125rem] text-muted-foreground">選択肢がありません</p>
+			<p class="m-0 px-2 py-1.5 text-[0.8125rem] text-muted-foreground">
+				{m.select_no_options()}
+			</p>
 		{/each}
 	</div>
 </details>

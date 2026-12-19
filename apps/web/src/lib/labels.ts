@@ -1,3 +1,10 @@
+import { m } from '#lib/paraglide/messages.js';
+
+/*
+ * 画面に出す名前は、表示言語に合わせる関数（statusLabel・priorityLabel など。messages/<言語>/common.json）を使う。
+ * 大文字の *_LABEL は日本語のデータの名前（Backlog の CSV の値・取り込みの照合・保存する既定の名前）で、言語では変えない
+ */
+
 /** プロジェクト作成時に用意する既定のステータス。todo（起票時の初期値）と done（完了）は削除できない */
 export const DEFAULT_STATUSES = ['todo', 'in_progress', 'in_review', 'done'] as const;
 /** ステータスはプロジェクトごとに追加できるので、キーは任意の文字列 */
@@ -7,6 +14,12 @@ export const STATUS_LABEL: Record<string, string> = {
 	in_progress: '進行中',
 	in_review: 'レビュー',
 	done: '完了'
+};
+const STATUS_MESSAGE: Record<string, () => string> = {
+	todo: m.status_todo,
+	in_progress: m.status_in_progress,
+	in_review: m.status_in_review,
+	done: m.status_done
 };
 export const INITIAL_STATUS = 'todo';
 export const DONE_STATUS = 'done';
@@ -35,6 +48,15 @@ export const RESOLUTIONS = [
 	'cannot_reproduce'
 ] as const;
 export type Resolution = (typeof RESOLUTIONS)[number];
+const RESOLUTION_MESSAGE: Record<Resolution, () => string> = {
+	fixed: m.resolution_fixed,
+	wont_fix: m.resolution_wont_fix,
+	invalid: m.resolution_invalid,
+	duplicate: m.resolution_duplicate,
+	cannot_reproduce: m.resolution_cannot_reproduce
+};
+/** 完了理由の画面に出す名前 */
+export const resolutionLabel = (r: Resolution): string => RESOLUTION_MESSAGE[r]();
 export const RESOLUTION_LABEL: Record<Resolution, string> = {
 	fixed: '対応済み',
 	wont_fix: '対応しない',
@@ -46,20 +68,31 @@ export const RESOLUTION_LABEL: Record<Resolution, string> = {
 /** ステータス・課題種別・プロジェクトに設定できる色（layout.css の --c-*） */
 export const COLORS = ['gray', 'blue', 'teal', 'green', 'amber', 'orange', 'pink'] as const;
 export type ColorName = (typeof COLORS)[number];
-export const COLOR_LABEL: Record<ColorName, string> = {
-	gray: 'グレー',
-	blue: '青',
-	teal: '水色',
-	green: '緑',
-	amber: '黄',
-	orange: 'オレンジ',
-	pink: 'ピンク'
+const COLOR_MESSAGE: Record<ColorName, () => string> = {
+	gray: m.color_gray,
+	blue: m.color_blue,
+	teal: m.color_teal,
+	green: m.color_green,
+	amber: m.color_amber,
+	orange: m.color_orange,
+	pink: m.color_pink
 };
+/** 色の画面に出す名前 */
+export const colorLabel = (c: ColorName): string => COLOR_MESSAGE[c]();
 export const colorVar = (c: string | null | undefined): string =>
 	COLORS.includes(c as ColorName) ? `var(--c-${c})` : 'var(--c-gray)';
 
 export const PRIORITIES = ['none', 'low', 'medium', 'high', 'urgent'] as const;
 export type Priority = (typeof PRIORITIES)[number];
+const PRIORITY_MESSAGE: Record<Priority, () => string> = {
+	none: m.priority_none,
+	low: m.priority_low,
+	medium: m.priority_medium,
+	high: m.priority_high,
+	urgent: m.priority_urgent
+};
+/** 優先度の画面に出す名前 */
+export const priorityLabel = (p: Priority): string => PRIORITY_MESSAGE[p]();
 export const PRIORITY_LABEL: Record<Priority, string> = {
 	none: 'なし',
 	low: '低',
@@ -77,6 +110,15 @@ export const ROLE_LABEL = {
 	guest: 'ゲスト',
 	viewer: '閲覧者'
 } as const;
+export type Role = keyof typeof ROLE_LABEL;
+const ROLE_MESSAGE: Record<Role, () => string> = {
+	admin: m.role_admin,
+	member: m.role_member,
+	guest: m.role_guest,
+	viewer: m.role_viewer
+};
+/** ロールの画面に出す名前 */
+export const roleLabel = (r: Role): string => ROLE_MESSAGE[r]();
 
 export const DEFAULT_STATUS_COLOR: Record<(typeof DEFAULT_STATUSES)[number], ColorName> = {
 	todo: 'gray',
@@ -85,9 +127,11 @@ export const DEFAULT_STATUS_COLOR: Record<(typeof DEFAULT_STATUSES)[number], Col
 	done: 'green'
 };
 
-/** キーからステータスの表示名を引く。定義にないものは既定の名前で補う */
+/** キーからステータスの表示名を引く。定義にないものは既定の名前（表示言語）で補う */
 export function statusName(statuses: readonly StatusDef[] | undefined, key: string): string {
-	return statuses?.find((s) => s.key === key)?.name ?? STATUS_LABEL[key] ?? '削除されたステータス';
+	return (
+		statuses?.find((s) => s.key === key)?.name ?? STATUS_MESSAGE[key]?.() ?? m.status_deleted()
+	);
 }
 
 export function statusColor(statuses: readonly StatusDef[] | undefined, key: string): string {
@@ -174,8 +218,10 @@ export function formatDue(due: string | null | undefined): string {
 }
 
 /** マイルストーンの表示名。リリース日があれば「v1.0（11/30 リリース）」 */
-export function milestoneLabel(m: { name: string; releaseDate: string | null }): string {
-	return m.releaseDate ? `${m.name}（${formatDue(m.releaseDate)} リリース）` : m.name;
+export function milestoneLabel(ms: { name: string; releaseDate: string | null }): string {
+	return ms.releaseDate
+		? m.milestone_with_release({ name: ms.name, date: formatDue(ms.releaseDate) })
+		: ms.name;
 }
 
 export function isDueAlert(due: string | null | undefined, status: Status): boolean {
@@ -218,20 +264,22 @@ export type IssueChangeItem = {
 	label?: string;
 };
 
-export const ISSUE_CHANGE_FIELD_LABEL: Record<IssueChangeField, string> = {
-	title: 'タイトル',
-	description: '本文',
-	type: '種別',
-	status: 'ステータス',
-	resolution: '完了理由',
-	priority: '優先度',
-	assignee: '担当者',
-	parent: '親課題',
-	category: 'カテゴリー',
-	milestone: 'マイルストーン',
-	startDate: '開始日',
-	dueDate: '期限日',
-	estimatedHours: '予定時間',
-	actualHours: '実績時間',
-	customField: 'カスタム属性'
+const CHANGE_FIELD_MESSAGE: Record<IssueChangeField, () => string> = {
+	title: m.field_title,
+	description: m.field_description,
+	type: m.field_type,
+	status: m.field_status,
+	resolution: m.field_resolution,
+	priority: m.field_priority,
+	assignee: m.field_assignee,
+	parent: m.field_parent,
+	category: m.field_category,
+	milestone: m.field_milestone,
+	startDate: m.field_start_date,
+	dueDate: m.field_due_date,
+	estimatedHours: m.field_estimated_hours,
+	actualHours: m.field_actual_hours,
+	customField: m.field_custom_field
 };
+/** 課題の項目の画面に出す名前（変更履歴・絞り込みなど） */
+export const fieldLabel = (f: IssueChangeField): string => CHANGE_FIELD_MESSAGE[f]();

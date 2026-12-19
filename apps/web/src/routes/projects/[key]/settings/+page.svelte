@@ -1,11 +1,7 @@
 <script lang="ts">
 	import type { SubmitFunction } from '$app/forms';
 	import { enhance } from '#lib/forms.ts';
-	import {
-		PROJECT_KEY_INPUT_PATTERN,
-		PROJECT_KEY_MAX,
-		PROJECT_KEY_RULE
-	} from '#lib/project-key.ts';
+	import { PROJECT_KEY_INPUT_PATTERN, PROJECT_KEY_MAX, projectKeyRule } from '#lib/project-key.ts';
 	import {
 		Archive,
 		ArchiveRestore,
@@ -20,7 +16,7 @@
 		Tag,
 		Trash2
 	} from '@lucide/svelte';
-	import { PROJECT_STATUS_MAX, STATUS_MAX_MESSAGE } from '#lib/board-limits.ts';
+	import { PROJECT_STATUS_MAX } from '#lib/board-limits.ts';
 	import AddUsersForm from '#lib/components/AddUsersForm.svelte';
 	import CheckListForm from '#lib/components/CheckListForm.svelte';
 	import ColorPicker from '#lib/components/ColorPicker.svelte';
@@ -29,7 +25,8 @@
 	import InviteLinkBox from '#lib/components/InviteLinkBox.svelte';
 	import ProjectIcon from '#lib/components/ProjectIcon.svelte';
 	import RolePill from '#lib/components/RolePill.svelte';
-	import { FIXED_STATUSES, ROLE_LABEL, colorFor, colorVar } from '#lib/labels.ts';
+	import { FIXED_STATUSES, colorFor, colorVar, roleLabel } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { leaversOfTeam, memberSources } from '#lib/teams.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
@@ -45,9 +42,9 @@
 
 	function sourceLabel(s: { direct: boolean; teamNames: string[] } | undefined) {
 		if (!s) return '';
-		if (s.teamNames.length === 0) return s.direct ? '個人' : '';
-		const teams = s.teamNames.join('、');
-		return s.direct ? `個人・チーム: ${teams}` : `チーム: ${teams}`;
+		if (s.teamNames.length === 0) return s.direct ? m.settings_source_direct() : '';
+		const teams = s.teamNames.join(m.admin_list_sep());
+		return s.direct ? m.settings_source_direct_teams({ teams }) : m.admin_via_teams({ teams });
 	}
 
 	// 招待はメールの送信を待ってから応答するので、送信中はボタンで作成中と知らせ、前の招待リンクは隠す
@@ -77,11 +74,19 @@
 	}
 
 	$effect(() => {
-		if (form?.saved) toast.success('保存しました');
+		if (form?.saved) toast.success(m.admin_saved());
 	});
 	$effect(() => {
-		if (form && 'purged' in form) toast.success(`課題を ${form.purged} 件完全に削除しました`);
+		if (form && 'purged' in form) toast.success(m.settings_purged({ count: form.purged ?? 0 }));
 	});
+
+	/** マイルストーンの行の補足（「完了 · 2026/01/31 リリース」「日付なし」） */
+	function milestoneMeta(ms: { completedAt: unknown; releaseDate: string | null }) {
+		const when = ms.releaseDate
+			? m.settings_milestone_release({ date: ms.releaseDate.replaceAll('-', '/') })
+			: m.settings_milestone_no_date();
+		return ms.completedAt ? m.settings_milestone_done({ when }) : when;
+	}
 
 	/** 編集フォームを保存できたら、開いていた details を閉じる */
 	const closeOnSuccess: SubmitFunction =
@@ -104,8 +109,8 @@
 				update({ reset: false })}
 	>
 		<div class="card-head">
-			<h2 class="card-title">基本情報</h2>
-			<p class="card-desc">プロジェクト名・キー・アイコン・色・説明を変更します</p>
+			<h2 class="card-title">{m.settings_general_title()}</h2>
+			<p class="card-desc">{m.settings_general_desc()}</p>
 		</div>
 		<div class="flex flex-wrap items-end gap-4">
 			<ProjectIcon
@@ -118,7 +123,7 @@
 				size={40}
 			/>
 			<div class="field">
-				<label class="label" for="project-icon">アイコン</label>
+				<label class="label" for="project-icon">{m.settings_icon()}</label>
 				<input
 					class="input"
 					style="width: 120px"
@@ -130,22 +135,20 @@
 					bind:value={icon}
 				/>
 			</div>
-			<p class="hint pb-2" id="project-icon-hint">
-				絵文字や2文字までの文字。空欄ならキーの頭文字。アイコン画像を設定しているときは画像を出します
-			</p>
+			<p class="hint pb-2" id="project-icon-hint">{m.settings_icon_hint()}</p>
 		</div>
 		<div class="field">
-			<span class="label">色</span>
+			<span class="label">{m.settings_color()}</span>
 			<ColorPicker
 				name="color"
 				value={data.project.color ?? ''}
 				allowAuto
-				label="色"
+				label={m.settings_color()}
 				onchange={(v) => (color = v)}
 			/>
 		</div>
 		<div class="field">
-			<label class="label" for="project-key">キー</label>
+			<label class="label" for="project-key">{m.settings_key()}</label>
 			<input
 				class="input mono"
 				style="width: 200px"
@@ -158,12 +161,14 @@
 				bind:value={key}
 			/>
 			<p class="hint" id="project-key-hint">
-				{PROJECT_KEY_RULE}。変更すると URL と課題キー（{key.toUpperCase() || data.project.key}-1
-				など）も変わります
+				{m.settings_key_hint({
+					rule: projectKeyRule(),
+					key: key.toUpperCase() || data.project.key
+				})}
 			</p>
 		</div>
 		<div class="field">
-			<label class="label" for="project-name">プロジェクト名</label>
+			<label class="label" for="project-name">{m.settings_project_name()}</label>
 			<input
 				class="input"
 				id="project-name"
@@ -174,7 +179,7 @@
 			/>
 		</div>
 		<div class="field">
-			<label class="label" for="project-description">説明</label>
+			<label class="label" for="project-description">{m.settings_description()}</label>
 			<textarea
 				class="textarea"
 				id="project-description"
@@ -182,16 +187,13 @@
 				rows="3"
 				value={data.project.description}></textarea>
 		</div>
-		<div><button type="submit" class="btn btn-primary">保存</button></div>
+		<div><button type="submit" class="btn btn-primary">{m.admin_save()}</button></div>
 	</form>
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">アイコン画像</h2>
-			<p class="card-desc">
-				PNG・JPEG・GIF・WebP（1MB
-				以下）。設定すると、文字のアイコンの代わりにサイドバーやプロジェクト一覧に出します。正方形の画像がきれいに表示されます
-			</p>
+			<h2 class="card-title">{m.settings_icon_image_title()}</h2>
+			<p class="card-desc">{m.settings_icon_image_desc()}</p>
 		</div>
 		<div class="flex flex-wrap items-end gap-4">
 			<ProjectIcon project={data.project} src={iconPreview} size={64} />
@@ -210,7 +212,7 @@
 					}}
 			>
 				<div class="field">
-					<label class="label" for="project-icon-image">画像</label>
+					<label class="label" for="project-icon-image">{m.settings_icon_image_file()}</label>
 					<input
 						class="input"
 						id="project-icon-image"
@@ -221,11 +223,11 @@
 						onchange={pickIcon}
 					/>
 				</div>
-				<button type="submit" class="btn btn-primary">設定</button>
+				<button type="submit" class="btn btn-primary">{m.settings_icon_image_set()}</button>
 			</form>
 			{#if data.project.iconImageId}
 				<form method="POST" action="?/removeIconImage" use:enhance>
-					<button type="submit" class="btn btn-outline">画像を外す</button>
+					<button type="submit" class="btn btn-outline">{m.settings_icon_image_remove()}</button>
 				</form>
 			{/if}
 		</div>
@@ -233,17 +235,13 @@
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">参加者</h2>
-			<p class="card-desc">
-				{data.members.length} 名が参加しています。管理者は全プロジェクトに参加しています。
-			</p>
+			<h2 class="card-title">{m.settings_members_title()}</h2>
+			<p class="card-desc">{m.settings_members_desc({ count: data.members.length })}</p>
 		</div>
 		<div class="grid gap-2">
-			<h3 class="section-title">チーム</h3>
+			<h3 class="section-title">{m.settings_teams_heading()}</h3>
 			{#if data.projectTeams.length === 0}
-				<p class="hint">
-					入っているチームはありません。チームを追加すると、そのメンバーがまとめて参加します
-				</p>
+				<p class="hint">{m.settings_teams_empty()}</p>
 			{:else}
 				<ul class="list">
 					{#each data.projectTeams as t (t.id)}
@@ -251,23 +249,25 @@
 						<li class="team">
 							<span class="min-w-0 flex-1 truncate font-medium">{t.name}</span>
 							<span class="text-[0.8125rem] text-muted-foreground tabular-nums">
-								{t.memberCount} 名
+								{m.admin_member_count({ count: t.memberCount })}
 							</span>
 							{#if leavers.length > 0}
 								<ConfirmAction
 									action="?/removeTeam"
 									fields={{ id: t.id }}
-									title="チームを外す"
-									description={`次の人がこのプロジェクトから外れます: ${leavers.join('、')}\n担当している課題は未割当になります。`}
-									confirmLabel="外す"
+									title={m.settings_remove_team_title()}
+									description={m.settings_remove_team_desc({
+										names: leavers.join(m.admin_list_sep())
+									})}
+									confirmLabel={m.admin_remove()}
 								>
-									{#snippet trigger()}外す{/snippet}
+									{#snippet trigger()}{m.admin_remove()}{/snippet}
 								</ConfirmAction>
 							{:else}
 								<!-- 外れる人がいない（個人でも追加されている・別のチームでも入っている）ので確認しない -->
 								<form method="POST" action="?/removeTeam" use:enhance style="display: contents">
 									<input type="hidden" name="id" value={t.id} />
-									<button type="submit" class="btn btn-outline btn-sm">外す</button>
+									<button type="submit" class="btn btn-outline btn-sm">{m.admin_remove()}</button>
 								</form>
 							{/if}
 						</li>
@@ -277,11 +277,11 @@
 			{#if data.teamCandidates.length > 0}
 				<CheckListForm
 					action="?/addTeams"
-					legend="追加するチーム"
-					unit="チーム"
+					legend={m.settings_add_teams_legend()}
+					countLabel={(count) => m.admin_count_teams({ count })}
 					items={data.teamCandidates}
 					searchTexts={(t) => [t.name]}
-					searchPlaceholder="チーム名で絞り込む"
+					searchPlaceholder={m.settings_add_teams_search()}
 				>
 					{#snippet row(t)}
 						<span class="min-w-0 flex-1 truncate font-medium">{t.name}</span>
@@ -289,53 +289,55 @@
 				</CheckListForm>
 			{:else if !data.hasTeams}
 				<p class="hint">
-					チームは<a href="/admin/teams" class="underline">管理の「チーム」</a>で作成します
+					{m.settings_teams_create_before()}<a href="/admin/teams" class="underline">
+						{m.settings_teams_create_link()}
+					</a>{m.settings_teams_create_after()}
 				</p>
 			{/if}
 		</div>
 
 		<div class="grid gap-2">
-			<h3 class="section-title">ユーザー</h3>
+			<h3 class="section-title">{m.settings_users_heading()}</h3>
 			<ul class="list">
-				{#each data.members as m (m.id)}
-					{@const source = sources.get(m.id)}
-					{@const teamNames = source?.teamNames.join('、') ?? ''}
+				{#each data.members as member (member.id)}
+					{@const source = sources.get(member.id)}
+					{@const teamNames = source?.teamNames.join(m.admin_list_sep()) ?? ''}
 					<li class="member">
-						<span class="avatar" style:--c={colorFor(m.name)}>{m.name[0]}</span>
+						<span class="avatar" style:--c={colorFor(member.name)}>{member.name[0]}</span>
 						<div class="grid min-w-0" style="line-height: 1.3">
-							<span class="font-medium">{m.name}</span>
-							<span class="truncate text-[0.8125rem] text-muted-foreground">{m.email}</span>
+							<span class="font-medium">{member.name}</span>
+							<span class="truncate text-[0.8125rem] text-muted-foreground">{member.email}</span>
 						</div>
 						<span class="source text-[0.8125rem] text-muted-foreground">{sourceLabel(source)}</span>
-						<RolePill role={m.role} />
+						<RolePill role={member.role} />
 						{#if source && !source.direct && source.teamNames.length > 0}
 							<button
 								type="button"
 								class="btn btn-outline btn-sm"
 								disabled
-								title={`${teamNames} から参加しています。チームから外すか、このプロジェクトからチームを外してください`}
+								title={m.settings_remove_via_team_title({ teams: teamNames })}
 							>
-								外す
+								{m.admin_remove()}
 							</button>
 						{:else if source && source.teamNames.length > 0}
 							<ConfirmAction
 								action="?/removeMember"
-								fields={{ id: m.id }}
-								title="個人としての追加を外す"
-								description={`${m.name} さんの個人としての追加を外します。${teamNames} 経由で参加を続けます。`}
-								confirmLabel="外す"
+								fields={{ id: member.id }}
+								title={m.settings_remove_direct_title()}
+								description={m.settings_remove_direct_desc({ name: member.name, teams: teamNames })}
+								confirmLabel={m.admin_remove()}
 							>
-								{#snippet trigger()}外す{/snippet}
+								{#snippet trigger()}{m.admin_remove()}{/snippet}
 							</ConfirmAction>
 						{:else}
 							<ConfirmAction
 								action="?/removeMember"
-								fields={{ id: m.id }}
-								title="参加者の削除"
-								description={`${m.name} さんをこのプロジェクトから外してよろしいですか？\n担当している課題は未割当になります。`}
-								confirmLabel="外す"
+								fields={{ id: member.id }}
+								title={m.settings_remove_member_title()}
+								description={m.settings_remove_member_desc({ name: member.name })}
+								confirmLabel={m.admin_remove()}
 							>
-								{#snippet trigger()}外す{/snippet}
+								{#snippet trigger()}{m.admin_remove()}{/snippet}
 							</ConfirmAction>
 						{/if}
 					</li>
@@ -349,10 +351,8 @@
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">ゲスト・閲覧者</h2>
-			<p class="card-desc">
-				ゲストはこのプロジェクトの課題の閲覧・作成・編集とコメントができます（課題の削除はできません）。閲覧者は閲覧だけで、起票・編集・コメント・添付はできません
-			</p>
+			<h2 class="card-title">{m.settings_guests_title()}</h2>
+			<p class="card-desc">{m.settings_guests_desc()}</p>
 		</div>
 		<form
 			method="POST"
@@ -362,21 +362,21 @@
 			style="grid-template-columns: minmax(0, 1fr) auto auto"
 		>
 			<div class="field">
-				<label class="label" for="guest-email">メールアドレス</label>
+				<label class="label" for="guest-email">{m.admin_email()}</label>
 				<input class="input" id="guest-email" name="email" type="email" required />
 			</div>
 			<div class="field">
-				<label class="label" for="guest-role">ロール</label>
+				<label class="label" for="guest-role">{m.admin_role()}</label>
 				<select class="select" id="guest-role" name="role">
-					<option value="viewer">{ROLE_LABEL.viewer}</option>
-					<option value="guest" selected>{ROLE_LABEL.guest}</option>
+					<option value="viewer">{roleLabel('viewer')}</option>
+					<option value="guest" selected>{roleLabel('guest')}</option>
 				</select>
 			</div>
 			<button type="submit" class="btn btn-outline" disabled={inviting} aria-busy={inviting}>
 				{#if inviting}
-					<LoaderCircle size={16} class="motion-safe:animate-spin" />招待リンクを作成中…
+					<LoaderCircle size={16} class="motion-safe:animate-spin" />{m.admin_inviting()}
 				{:else}
-					招待する
+					{m.admin_invite()}
 				{/if}
 			</button>
 		</form>
@@ -385,7 +385,9 @@
 		{/if}
 		{#if data.invitations.length > 0}
 			<div class="grid">
-				<div class="pb-1 text-[0.8125rem] font-medium text-muted-foreground">招待中</div>
+				<div class="pb-1 text-[0.8125rem] font-medium text-muted-foreground">
+					{m.admin_pending_invitations()}
+				</div>
 				{#each data.invitations as inv (inv.id)}
 					{@const teamNames = inv.teams
 						.filter((t) => data.projectTeams.some((pt) => pt.id === t.id))
@@ -394,32 +396,28 @@
 						<Mail size={16} class="shrink-0 text-muted-foreground" />
 						<span class="min-w-40 flex-1 truncate">{inv.email}</span>
 						{#if teamNames.length > 0}<span class="text-[0.8125rem] text-muted-foreground">
-								チーム: {teamNames.join('、')}
+								{m.admin_via_teams({ teams: teamNames.join(m.admin_list_sep()) })}
 							</span>{/if}
-						{#if inv.expired}<span class="pill pill-urgent">期限切れ</span>{/if}
+						{#if inv.expired}<span class="pill pill-urgent">{m.admin_expired()}</span>{/if}
 						<form method="POST" action="?/reissue" use:enhance>
 							<input type="hidden" name="id" value={inv.id} />
-							<button
-								type="submit"
-								class="btn btn-ghost btn-xs"
-								title="コピーすると招待を再発行し、以前のリンクは無効になります"
-							>
-								リンクを再発行
+							<button type="submit" class="btn btn-ghost btn-xs" title={m.settings_reissue_title()}>
+								{m.admin_reissue()}
 							</button>
 						</form>
 						<ConfirmAction
 							action="?/revoke"
 							fields={{ id: inv.id }}
-							title="招待の取り消し"
-							description={`${inv.email} 宛ての招待を取り消してよろしいですか？\n招待リンクは無効になります。`}
-							confirmLabel="取り消す"
+							title={m.admin_revoke_title()}
+							description={m.admin_revoke_desc({ email: inv.email })}
+							confirmLabel={m.admin_revoke_confirm()}
 							triggerClass="btn btn-ghost btn-xs"
 						>
-							{#snippet trigger()}取り消し{/snippet}
+							{#snippet trigger()}{m.admin_revoke()}{/snippet}
 						</ConfirmAction>
 					</div>
 				{/each}
-				<p class="hint pt-2">再発行すると以前のリンクは無効になります</p>
+				<p class="hint pt-2">{m.admin_reissue_hint()}</p>
 			</div>
 		{/if}
 	</div>
@@ -433,8 +431,8 @@
 				value="up"
 				class="icon-btn"
 				disabled={i === 0}
-				aria-label={`${name} を上へ`}
-				title="上へ"
+				aria-label={m.admin_move_up_label({ name })}
+				title={m.admin_move_up()}
 			>
 				<ChevronUp />
 			</button>
@@ -444,8 +442,8 @@
 				value="down"
 				class="icon-btn"
 				disabled={i === total - 1}
-				aria-label={`${name} を下へ`}
-				title="下へ"
+				aria-label={m.admin_move_down_label({ name })}
+				title={m.admin_move_down()}
 			>
 				<ChevronDown />
 			</button>
@@ -454,10 +452,8 @@
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">課題種別</h2>
-			<p class="card-desc">
-				課題の種類です。課題の作成・詳細画面でタイトルの上から選べます。種別ごとに起票時の本文テンプレートを設定できます。削除すると、設定されていた課題は未設定になります
-			</p>
+			<h2 class="card-title">{m.settings_issue_types_title()}</h2>
+			<p class="card-desc">{m.settings_issue_types_desc()}</p>
 		</div>
 		{#if data.issueTypes.length > 0}
 			<ul class="list">
@@ -469,7 +465,7 @@
 								<summary>
 									<span class="truncate">{t.name}</span>
 									<Pencil size={14} class="shrink-0 text-muted-foreground" />
-									<span class="sr-only">を編集</span>
+									<span class="sr-only">{m.admin_edit_suffix()}</span>
 								</summary>
 								<form
 									method="POST"
@@ -482,17 +478,21 @@
 										<input
 											class="input"
 											name="name"
-											aria-label={`${t.name} の名称`}
+											aria-label={m.settings_name_label({ name: t.name })}
 											required
 											maxlength={50}
 											value={t.name}
 										/>
-										<button type="submit" class="btn btn-outline">保存</button>
+										<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 									</div>
-									<ColorPicker name="color" value={t.color} label={`${t.name} の色`} />
+									<ColorPicker
+										name="color"
+										value={t.color}
+										label={m.settings_color_label({ name: t.name })}
+									/>
 									<div class="field">
 										<label class="label" for={`issue-type-template-${t.id}`}>
-											本文テンプレート
+											{m.settings_template()}
 										</label>
 										<textarea
 											class="textarea"
@@ -500,9 +500,9 @@
 											name="template"
 											rows="6"
 											maxlength={50000}
-											placeholder="## 背景&#10;&#10;## やること"
+											placeholder={m.settings_template_placeholder()}
 											value={t.template}></textarea>
-										<p class="hint">この種別で起票するとき、本文に入ります（Markdown）</p>
+										<p class="hint">{m.settings_template_hint()}</p>
 									</div>
 								</form>
 							</details>
@@ -510,12 +510,12 @@
 							<ConfirmAction
 								action="?/deleteIssueType"
 								fields={{ id: t.id }}
-								title="課題種別の削除"
-								description={`課題種別「${t.name}」を削除してよろしいですか？\n設定されている課題は未設定になります。`}
-								confirmLabel="削除する"
+								title={m.settings_delete_issue_type_title()}
+								description={m.settings_delete_issue_type_desc({ name: t.name })}
+								confirmLabel={m.admin_delete_confirm()}
 								triggerClass="btn btn-ghost btn-xs"
 							>
-								{#snippet trigger()}削除{/snippet}
+								{#snippet trigger()}{m.admin_delete()}{/snippet}
 							</ConfirmAction>
 						{:else}
 							<span class="min-w-0 flex-1 truncate">{t.name}</span>
@@ -528,29 +528,27 @@
 			<form method="POST" action="?/addIssueType" use:enhance class="grid gap-3">
 				<div class="grid items-end gap-3" style="grid-template-columns: minmax(0, 1fr) auto">
 					<div class="field">
-						<label class="label" for="issue-type-name">課題種別名</label>
+						<label class="label" for="issue-type-name">{m.settings_issue_type_name()}</label>
 						<input
 							class="input"
 							id="issue-type-name"
 							name="name"
 							required
 							maxlength={50}
-							placeholder="例: 調査"
+							placeholder={m.settings_issue_type_placeholder()}
 						/>
 					</div>
-					<button type="submit" class="btn btn-outline">追加</button>
+					<button type="submit" class="btn btn-outline">{m.admin_add()}</button>
 				</div>
-				<ColorPicker name="color" label="追加する課題種別の色" />
+				<ColorPicker name="color" label={m.settings_new_issue_type_color()} />
 			</form>
 		{/if}
 	</div>
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">ステータス</h2>
-			<p class="card-desc">
-				課題の進み具合です。並び順はボードの列の順になります。「未着手」と「完了」は削除できません。削除すると、そのステータスの課題は「未着手」になります
-			</p>
+			<h2 class="card-title">{m.settings_statuses_title()}</h2>
+			<p class="card-desc">{m.settings_statuses_desc()}</p>
 		</div>
 		<ul class="list">
 			{#each data.statuses as st, i (st.key)}
@@ -561,7 +559,7 @@
 							<summary>
 								<span class="truncate">{st.name}</span>
 								<Pencil size={14} class="shrink-0 text-muted-foreground" />
-								<span class="sr-only">を編集</span>
+								<span class="sr-only">{m.admin_edit_suffix()}</span>
 							</summary>
 							<form
 								method="POST"
@@ -574,29 +572,35 @@
 									<input
 										class="input"
 										name="name"
-										aria-label={`${st.name} の名称`}
+										aria-label={m.settings_name_label({ name: st.name })}
 										required
 										maxlength={50}
 										value={st.name}
 									/>
-									<button type="submit" class="btn btn-outline">保存</button>
+									<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 								</div>
-								<ColorPicker name="color" value={st.color} label={`${st.name} の色`} />
+								<ColorPicker
+									name="color"
+									value={st.color}
+									label={m.settings_color_label({ name: st.name })}
+								/>
 							</form>
 						</details>
 						{@render moveButtons('?/moveStatus', st.key, i, data.statuses.length, st.name)}
 						{#if FIXED_STATUSES.includes(st.key)}
-							<span class="row-meta w-[52px] text-center text-xs text-muted-foreground">既定</span>
+							<span class="row-meta w-[52px] text-center text-xs text-muted-foreground">
+								{m.settings_default()}
+							</span>
 						{:else}
 							<ConfirmAction
 								action="?/deleteStatus"
 								fields={{ id: st.key }}
-								title="ステータスの削除"
-								description={`ステータス「${st.name}」を削除してよろしいですか？\nこのステータスの課題は「未着手」になります。`}
-								confirmLabel="削除する"
+								title={m.settings_delete_status_title()}
+								description={m.settings_delete_status_desc({ name: st.name })}
+								confirmLabel={m.admin_delete_confirm()}
 								triggerClass="btn btn-ghost btn-xs"
 							>
-								{#snippet trigger()}削除{/snippet}
+								{#snippet trigger()}{m.admin_delete()}{/snippet}
 							</ConfirmAction>
 						{/if}
 					{:else}
@@ -606,34 +610,32 @@
 			{/each}
 		</ul>
 		{#if writable && data.statuses.length >= PROJECT_STATUS_MAX}
-			<p class="hint">{STATUS_MAX_MESSAGE}</p>
+			<p class="hint">{m.settings_status_max({ max: PROJECT_STATUS_MAX })}</p>
 		{:else if writable}
 			<form method="POST" action="?/addStatus" use:enhance class="grid gap-3">
 				<div class="grid items-end gap-3" style="grid-template-columns: minmax(0, 1fr) auto">
 					<div class="field">
-						<label class="label" for="status-name">ステータス名</label>
+						<label class="label" for="status-name">{m.settings_status_name()}</label>
 						<input
 							class="input"
 							id="status-name"
 							name="name"
 							required
 							maxlength={50}
-							placeholder="例: 保留"
+							placeholder={m.settings_status_placeholder()}
 						/>
 					</div>
-					<button type="submit" class="btn btn-outline">追加</button>
+					<button type="submit" class="btn btn-outline">{m.admin_add()}</button>
 				</div>
-				<ColorPicker name="color" label="追加するステータスの色" />
+				<ColorPicker name="color" label={m.settings_new_status_color()} />
 			</form>
 		{/if}
 	</div>
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">カテゴリー</h2>
-			<p class="card-desc">
-				課題を分類する項目です。削除すると、設定されていた課題は未設定になります
-			</p>
+			<h2 class="card-title">{m.settings_categories_title()}</h2>
+			<p class="card-desc">{m.settings_categories_desc()}</p>
 		</div>
 		{#if data.categories.length > 0}
 			<ul class="list">
@@ -645,7 +647,7 @@
 								<summary>
 									<span class="truncate">{c.name}</span>
 									<Pencil size={14} class="shrink-0 text-muted-foreground" />
-									<span class="sr-only">を編集</span>
+									<span class="sr-only">{m.admin_edit_suffix()}</span>
 								</summary>
 								<form
 									method="POST"
@@ -658,12 +660,12 @@
 									<input
 										class="input"
 										name="name"
-										aria-label={`${c.name} の名称`}
+										aria-label={m.settings_name_label({ name: c.name })}
 										required
 										maxlength={50}
 										value={c.name}
 									/>
-									<button type="submit" class="btn btn-outline">保存</button>
+									<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 								</form>
 							</details>
 						{:else}
@@ -673,12 +675,12 @@
 							<ConfirmAction
 								action="?/deleteCategory"
 								fields={{ id: c.id }}
-								title="カテゴリーの削除"
-								description={`カテゴリー「${c.name}」を削除してよろしいですか？\n設定されている課題は未設定になります。`}
-								confirmLabel="削除する"
+								title={m.settings_delete_category_title()}
+								description={m.settings_delete_category_desc({ name: c.name })}
+								confirmLabel={m.admin_delete_confirm()}
 								triggerClass="btn btn-ghost btn-xs"
 							>
-								{#snippet trigger()}削除{/snippet}
+								{#snippet trigger()}{m.admin_delete()}{/snippet}
 							</ConfirmAction>
 						{/if}
 					</li>
@@ -694,33 +696,31 @@
 				style="grid-template-columns: minmax(0, 1fr) auto"
 			>
 				<div class="field">
-					<label class="label" for="category-name">カテゴリー名</label>
+					<label class="label" for="category-name">{m.settings_category_name()}</label>
 					<input
 						class="input"
 						id="category-name"
 						name="name"
 						required
 						maxlength={50}
-						placeholder="例: フロントエンド"
+						placeholder={m.settings_category_placeholder()}
 					/>
 				</div>
-				<button type="submit" class="btn btn-outline">追加</button>
+				<button type="submit" class="btn btn-outline">{m.admin_add()}</button>
 			</form>
 		{/if}
 	</div>
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">マイルストーン</h2>
-			<p class="card-desc">
-				リリースなどの節目です。完了にすると課題の選択肢から外れます。削除すると、設定されていた課題は未設定になります
-			</p>
+			<h2 class="card-title">{m.settings_milestones_title()}</h2>
+			<p class="card-desc">{m.settings_milestones_desc()}</p>
 		</div>
 		{#if data.milestones.length > 0}
 			<ul class="list">
-				{#each data.milestones as m (m.id)}
+				{#each data.milestones as ms (ms.id)}
 					<li class="option-row">
-						{#if m.completedAt}
+						{#if ms.completedAt}
 							<CircleCheck size={16} class="row-icon shrink-0" style="color: var(--c-green)" />
 						{:else}
 							<Flag size={16} class="row-icon shrink-0 text-muted-foreground" />
@@ -728,9 +728,11 @@
 						{#if writable}
 							<details class="edit">
 								<summary>
-									<span class="truncate" class:text-muted-foreground={m.completedAt}>{m.name}</span>
+									<span class="truncate" class:text-muted-foreground={ms.completedAt}>
+										{ms.name}
+									</span>
 									<Pencil size={14} class="shrink-0 text-muted-foreground" />
-									<span class="sr-only">を編集</span>
+									<span class="sr-only">{m.admin_edit_suffix()}</span>
 								</summary>
 								<form
 									method="POST"
@@ -739,52 +741,52 @@
 									class="edit-form"
 									style="grid-template-columns: minmax(0, 1fr) 160px auto"
 								>
-									<input type="hidden" name="id" value={m.id} />
+									<input type="hidden" name="id" value={ms.id} />
 									<input
 										class="input"
 										name="name"
-										aria-label={`${m.name} の名称`}
+										aria-label={m.settings_name_label({ name: ms.name })}
 										required
 										maxlength={50}
-										value={m.name}
+										value={ms.name}
 									/>
 									<input
 										class="input"
 										name="releaseDate"
 										type="date"
-										aria-label={`${m.name} の予定日`}
-										value={m.releaseDate ?? ''}
+										aria-label={m.settings_release_date_label({ name: ms.name })}
+										value={ms.releaseDate ?? ''}
 									/>
-									<button type="submit" class="btn btn-outline">保存</button>
+									<button type="submit" class="btn btn-outline">{m.admin_save()}</button>
 								</form>
 							</details>
 						{:else}
-							<span class="min-w-0 flex-1 truncate" class:text-muted-foreground={m.completedAt}>
-								{m.name}
+							<span class="min-w-0 flex-1 truncate" class:text-muted-foreground={ms.completedAt}>
+								{ms.name}
 							</span>
 						{/if}
 						<span class="row-meta text-[0.8125rem] text-muted-foreground tabular-nums">
-							{m.completedAt ? '完了 · ' : ''}{m.releaseDate
-								? `${m.releaseDate.replaceAll('-', '/')} リリース`
-								: '日付なし'}
+							{milestoneMeta(ms)}
 						</span>
 						{#if writable}
 							<form method="POST" action="?/completeMilestone" use:enhance class="row-meta">
-								<input type="hidden" name="id" value={m.id} />
-								<input type="hidden" name="completed" value={String(!m.completedAt)} />
+								<input type="hidden" name="id" value={ms.id} />
+								<input type="hidden" name="completed" value={String(!ms.completedAt)} />
 								<button type="submit" class="btn btn-ghost btn-xs">
-									{#if m.completedAt}<RotateCcw />未完了に戻す{:else}<CircleCheck />完了にする{/if}
+									{#if ms.completedAt}<RotateCcw
+										/>{m.settings_milestone_reopen()}{:else}<CircleCheck
+										/>{m.settings_milestone_complete()}{/if}
 								</button>
 							</form>
 							<ConfirmAction
 								action="?/deleteMilestone"
-								fields={{ id: m.id }}
-								title="マイルストーンの削除"
-								description={`マイルストーン「${m.name}」を削除してよろしいですか？\n設定されている課題は未設定になります。`}
-								confirmLabel="削除する"
+								fields={{ id: ms.id }}
+								title={m.settings_delete_milestone_title()}
+								description={m.settings_delete_milestone_desc({ name: ms.name })}
+								confirmLabel={m.admin_delete_confirm()}
 								triggerClass="btn btn-ghost btn-xs"
 							>
-								{#snippet trigger()}削除{/snippet}
+								{#snippet trigger()}{m.admin_delete()}{/snippet}
 							</ConfirmAction>
 						{/if}
 					</li>
@@ -800,21 +802,21 @@
 				style="grid-template-columns: minmax(0, 1fr) 160px auto"
 			>
 				<div class="field">
-					<label class="label" for="milestone-name">マイルストーン名</label>
+					<label class="label" for="milestone-name">{m.settings_milestone_name()}</label>
 					<input
 						class="input"
 						id="milestone-name"
 						name="name"
 						required
 						maxlength={50}
-						placeholder="例: v1.0"
+						placeholder={m.settings_milestone_placeholder()}
 					/>
 				</div>
 				<div class="field">
-					<label class="label" for="milestone-date">リリース日</label>
+					<label class="label" for="milestone-date">{m.settings_release_date()}</label>
 					<input class="input" id="milestone-date" name="releaseDate" type="date" />
 				</div>
-				<button type="submit" class="btn btn-outline">追加</button>
+				<button type="submit" class="btn btn-outline">{m.admin_add()}</button>
 			</form>
 		{/if}
 	</div>
@@ -837,75 +839,73 @@
 		style="padding: 20px 24px"
 	>
 		<div class="grid gap-1">
-			<h2 class="card-title">アーカイブ</h2>
+			<h2 class="card-title">{m.settings_archive_title()}</h2>
 			<p class="card-desc">
-				{data.project.archivedAt
-					? 'アーカイブを解除すると課題の追加・編集ができるようになります'
-					: '一覧の「アーカイブ済み」に移動し、課題は閲覧のみになります'}
+				{data.project.archivedAt ? m.settings_archive_desc_archived() : m.settings_archive_desc()}
 			</p>
 		</div>
 		{#if data.project.archivedAt}
 			<form method="POST" action="?/archive" use:enhance>
 				<input type="hidden" name="archived" value="false" />
-				<button type="submit" class="btn btn-outline"><ArchiveRestore />アーカイブを解除</button>
+				<button type="submit" class="btn btn-outline">
+					<ArchiveRestore />{m.settings_unarchive()}
+				</button>
 			</form>
 		{:else}
 			<ConfirmAction
 				action="?/archive"
 				fields={{ archived: 'true' }}
-				title="プロジェクトのアーカイブ"
-				description={`「${data.project.name}」をアーカイブしてよろしいですか？\n課題の追加・編集ができなくなります。`}
-				confirmLabel="アーカイブする"
+				title={m.settings_archive_confirm_title()}
+				description={m.settings_archive_confirm_desc({ name: data.project.name })}
+				confirmLabel={m.settings_archive()}
 				triggerClass="btn btn-outline"
 			>
-				{#snippet trigger()}<Archive />アーカイブする{/snippet}
+				{#snippet trigger()}<Archive />{m.settings_archive()}{/snippet}
 			</ConfirmAction>
 		{/if}
 	</div>
 
 	<div class="card grid gap-4" style="padding: 20px 24px">
-		<h2 class="card-title">完全に削除</h2>
+		<h2 class="card-title">{m.settings_purge_title()}</h2>
 		<div class="purge-row">
 			<div class="grid gap-1">
-				<h3 class="section-title">課題をすべて完全に削除</h3>
-				<p class="card-desc">
-					課題（削除した課題を含む）と、そのコメント・変更履歴・添付ファイルを消します。プロジェクトの設定と参加者は残り、次の課題は
-					1 番からになります。元に戻せません。
-				</p>
+				<h3 class="section-title">{m.settings_purge_issues()}</h3>
+				<p class="card-desc">{m.settings_purge_issues_desc()}</p>
 			</div>
 			{#if data.issueCount > 0}
 				<ConfirmAction
 					action="?/purgeIssues"
-					title="課題をすべて完全に削除"
-					description={`課題 ${data.issueCount} 件（削除した課題を含む）を完全に削除します。\n元に戻せません。`}
-					confirmLabel="完全に削除する"
+					title={m.settings_purge_issues()}
+					description={m.settings_purge_issues_confirm_desc({ count: data.issueCount })}
+					confirmLabel={m.settings_purge_confirm()}
 					confirmText={data.project.key}
 					triggerClass="btn btn-danger"
 				>
-					{#snippet trigger()}<Trash2 />課題をすべて完全に削除{/snippet}
+					{#snippet trigger()}<Trash2 />{m.settings_purge_issues()}{/snippet}
 				</ConfirmAction>
 			{:else}
 				<button type="button" class="btn btn-danger" disabled>
-					<Trash2 />課題をすべて完全に削除
+					<Trash2 />{m.settings_purge_issues()}
 				</button>
 			{/if}
 		</div>
 		<div class="purge-row">
 			<div class="grid gap-1">
-				<h3 class="section-title">プロジェクトを完全に削除</h3>
-				<p class="card-desc">
-					プロジェクトと、その課題・設定・参加者の登録をすべて消します。キーは空き、同じキーで作り直せます。元に戻せません。
-				</p>
+				<h3 class="section-title">{m.settings_purge_project()}</h3>
+				<p class="card-desc">{m.settings_purge_project_desc()}</p>
 			</div>
 			<ConfirmAction
 				action="?/purgeProject"
-				title="プロジェクトを完全に削除"
-				description={`「${data.project.name}」と課題 ${data.issueCount} 件（削除した課題を含む）を完全に削除します。\n元に戻せません。`}
-				confirmLabel="完全に削除する"
+				title={m.settings_purge_project()}
+				description={m.settings_purge_project_confirm_desc({
+					name: data.project.name,
+					count: data.issueCount
+				})}
+				confirmLabel={m.settings_purge_confirm()}
 				confirmText={data.project.key}
 				triggerClass="btn btn-danger"
 			>
-				{#snippet trigger()}<Trash2 />プロジェクトを完全に削除{/snippet}
+				{#snippet trigger()}<Trash2 />{m.settings_purge_project()}{/snippet}
 			</ConfirmAction>
 		</div>
 	</div>

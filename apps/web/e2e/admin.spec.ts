@@ -1,3 +1,4 @@
+import { readFileSync as readFileSyncNode } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -1580,5 +1581,45 @@ test('アカウントの「言語」で英語にすると、サイドバーと�
 	await expect(
 		page.getByRole('navigation', { name: 'パンくずリスト' }).getByText('アカウント')
 	).toBeVisible();
+	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+});
+
+test('英語にすると、課題の一覧・起票・詳細・ボード・タイムライン・設定・管理の画面が英語で出る', async ({
+	page
+}) => {
+	// 文言は messages/en/*.json から引く（訳を直してもテストを直さなくてよいように）
+	const en: Record<string, string> = Object.assign(
+		{},
+		...['common', 'issue', 'project', 'admin'].map((f) =>
+			JSON.parse(readFileSyncNode(new URL(`../messages/en/${f}.json`, import.meta.url), 'utf8'))
+		)
+	);
+	await login(page, ADMIN);
+	await createProject(page, 'ENGL', '英語の確認');
+	await createIssue(page, 'ENGL', '英語で開く課題');
+	await page.goto('/account');
+	await page.getByRole('radiogroup', { name: '言語' }).getByText('English').click();
+	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+	const visible = (text: string) =>
+		expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+	await page.goto('/projects/ENGL');
+	for (const k of ['list_tab_list', 'list_tab_board', 'list_tab_timeline', 'list_tab_settings'])
+		await visible(en[k]);
+	await page.goto('/projects/ENGL/issues/new');
+	await visible(en.issue_create);
+	await page.goto('/projects/ENGL/issues/1');
+	await visible(en.issue_add_subtask);
+	await page.goto('/projects/ENGL/timeline');
+	await visible(en.timeline_group);
+	await page.goto('/projects/ENGL/settings');
+	await visible(en.settings_general_title);
+	await visible(en.settings_members_title);
+	await page.goto('/admin/users');
+	await visible(en.admin_invite);
+	await visible(en.admin_actions);
+
+	await page.goto('/account');
+	await page.getByRole('radiogroup', { name: 'Language' }).getByText('日本語').click();
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
 });

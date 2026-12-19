@@ -5,16 +5,20 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import RolePill from '#lib/components/RolePill.svelte';
 	import { colorFor } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	const deleteDescription = $derived(
 		data.deleteLeaves.length > 0
-			? `「${data.team.name}」を削除してよろしいですか？\n次の人がプロジェクトから外れます\n` +
-					data.deleteLeaves.map((l) => `${l.userName}: ${l.projects.join('、')}`).join('\n') +
-					'\n担当している課題は未割当になります。'
-			: `「${data.team.name}」を削除してよろしいですか？\nプロジェクトから外れる人はいません`
+			? m.team_delete_desc_leaves({
+					name: data.team.name,
+					leaves: data.deleteLeaves
+						.map((l) => `${l.userName}: ${l.projects.join(m.admin_list_sep())}`)
+						.join('\n')
+				})
+			: m.team_delete_desc({ name: data.team.name })
 	);
 </script>
 
@@ -22,16 +26,16 @@
 	<div class="head">
 		<div class="grid gap-1">
 			<h1 class="page-title">{data.team.name}</h1>
-			<p class="page-desc">チームのメンバーと、チームが入っているプロジェクト</p>
+			<p class="page-desc">{m.team_detail_desc()}</p>
 		</div>
 		<ConfirmAction
 			action="?/delete"
-			title="チームの削除"
+			title={m.team_delete_title()}
 			description={deleteDescription}
-			confirmLabel="削除する"
+			confirmLabel={m.admin_delete_confirm()}
 			triggerClass="btn btn-outline"
 		>
-			{#snippet trigger()}削除{/snippet}
+			{#snippet trigger()}{m.admin_delete()}{/snippet}
 		</ConfirmAction>
 	</div>
 
@@ -39,7 +43,7 @@
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">名前を変更</h2>
+			<h2 class="card-title">{m.team_rename()}</h2>
 		</div>
 		<form
 			method="POST"
@@ -49,7 +53,7 @@
 			style="grid-template-columns: minmax(0, 1fr) auto"
 		>
 			<div class="field">
-				<label class="label" for="team-name">チーム名</label>
+				<label class="label" for="team-name">{m.team_name()}</label>
 				<input
 					class="input"
 					id="team-name"
@@ -59,38 +63,41 @@
 					required
 				/>
 			</div>
-			<button type="submit" class="btn btn-outline">名前を変更</button>
+			<button type="submit" class="btn btn-outline">{m.team_rename()}</button>
 		</form>
 	</div>
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">メンバー（{data.members.length} 名）</h2>
+			<h2 class="card-title">{m.team_members_title({ count: data.members.length })}</h2>
 		</div>
 		<ul class="list">
-			{#each data.members as m (m.id)}
-				<li class="member" class:opacity-65={m.disabled}>
-					<span class="avatar" style:--c={colorFor(m.name)}>{m.name[0]}</span>
+			{#each data.members as member (member.id)}
+				<li class="member" class:opacity-65={member.disabled}>
+					<span class="avatar" style:--c={colorFor(member.name)}>{member.name[0]}</span>
 					<div class="grid min-w-0" style="line-height: 1.3">
-						<span class="font-medium">{m.name}</span>
-						<span class="truncate text-[0.8125rem] text-muted-foreground">{m.email}</span>
+						<span class="font-medium">{member.name}</span>
+						<span class="truncate text-[0.8125rem] text-muted-foreground">{member.email}</span>
 					</div>
-					<RolePill role={m.role} />
-					{#if m.disabled}<span class="pill pill-muted">無効</span>{/if}
-					{#if m.leaves.length > 0}
+					<RolePill role={member.role} />
+					{#if member.disabled}<span class="pill pill-muted">{m.admin_disabled()}</span>{/if}
+					{#if member.leaves.length > 0}
 						<ConfirmAction
 							action="?/removeMember"
-							fields={{ id: m.id }}
-							title="チームから外す"
-							description={`${m.name} さんは次のプロジェクトから外れます: ${m.leaves.map((p) => p.name).join('、')}\n担当している課題は未割当になります。`}
-							confirmLabel="外す"
+							fields={{ id: member.id }}
+							title={m.team_remove_member_title()}
+							description={m.team_remove_member_desc({
+								name: member.name,
+								projects: member.leaves.map((p) => p.name).join(m.admin_list_sep())
+							})}
+							confirmLabel={m.admin_remove()}
 						>
-							{#snippet trigger()}外す{/snippet}
+							{#snippet trigger()}{m.admin_remove()}{/snippet}
 						</ConfirmAction>
 					{:else}
 						<form method="POST" action="?/removeMember" use:enhance style="display: contents">
-							<input type="hidden" name="id" value={m.id} />
-							<button type="submit" class="btn btn-outline btn-sm">外す</button>
+							<input type="hidden" name="id" value={member.id} />
+							<button type="submit" class="btn btn-outline btn-sm">{m.admin_remove()}</button>
 						</form>
 					{/if}
 				</li>
@@ -103,11 +110,11 @@
 
 	<div class="card">
 		<div class="card-head">
-			<h2 class="card-title">参加しているプロジェクト</h2>
-			<p class="card-desc">プロジェクトの出し入れは各プロジェクトの設定で行います</p>
+			<h2 class="card-title">{m.team_projects_title()}</h2>
+			<p class="card-desc">{m.team_projects_desc()}</p>
 		</div>
 		{#if data.projects.length === 0}
-			<p class="card-desc">参加しているプロジェクトはありません</p>
+			<p class="card-desc">{m.team_projects_empty()}</p>
 		{:else}
 			<ul class="list">
 				{#each data.projects as p (p.key)}
@@ -117,7 +124,7 @@
 						</a>
 						<span class="min-w-0 truncate">{p.name}</span>
 						{#if p.archived}<span class="text-[0.8125rem] text-muted-foreground">
-								アーカイブ済み
+								{m.admin_archived()}
 							</span>{/if}
 					</li>
 				{/each}

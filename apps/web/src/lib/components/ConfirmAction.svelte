@@ -3,6 +3,7 @@
 	import { X } from '@lucide/svelte';
 	import type { ActionResult } from '$app/forms';
 	import { enhance } from '#lib/forms.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		action,
@@ -11,7 +12,7 @@
 		title,
 		description,
 		confirmLabel,
-		cancelLabel = 'キャンセル',
+		cancelLabel,
 		triggerClass = 'btn btn-outline btn-sm',
 		triggerLabel,
 		trigger,
@@ -85,14 +86,19 @@
 	>
 		<header>
 			<h2 id={titleId}>{title}</h2>
-			<button type="button" class="close" aria-label="閉じる" onclick={() => dialog?.close()}>
+			<button
+				type="button"
+				class="close"
+				aria-label={m.confirm_close()}
+				onclick={() => dialog?.close()}
+			>
 				<X />
 			</button>
 		</header>
 		{#if description}<p>{description}</p>{/if}
 		{#if confirmText !== undefined}
 			<label class="confirm-text">
-				<span class="label">確認のため「{confirmText}」と入力してください</span>
+				<span class="label">{m.confirm_type_to_confirm({ text: confirmText })}</span>
 				<input
 					class="input mono"
 					name="confirm"
@@ -104,7 +110,7 @@
 		{/if}
 		<div class="actions">
 			<button type="button" class="btn btn-outline" onclick={() => dialog?.close()}>
-				{cancelLabel}
+				{cancelLabel ?? m.confirm_cancel()}
 			</button>
 			<button type="submit" class="btn btn-primary" disabled={pending || blocked}>
 				{confirmLabel}

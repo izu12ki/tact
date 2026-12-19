@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import AvatarStack from '#lib/components/AvatarStack.svelte';
 	import { DONE_STATUS, statusColor, statusName } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import {
 		applyDrag,
 		barSpan,
@@ -78,7 +79,8 @@
 	}
 	/** 伸縮の取っ手をバーの内側にも 4px ずつ入れて、なお掴める中央が残る最小のバー幅。これより短いバーでは取っ手を外側だけに置く */
 	const MIN_GRIP_W = 24;
-	const WEEKDAYS = '日月火水木金土';
+	// 曜日の 1 文字（日曜から）。言語を変えると読み込み直すので、描くたびに引かなくてよい
+	const WEEKDAYS = m.timeline_weekday_letters();
 	const cells = $derived(dayCells(range));
 	const wide = $derived(range.dayWidth >= 24);
 	const months = $derived(
@@ -112,7 +114,7 @@
 		[
 			`${projectKey}-${item.number} ${item.title}`,
 			period(item),
-			`${statusName(page.data.statuses, item.status)} / ${item.assignees.map((u) => u.name).join('、') || '未割当'}`
+			`${statusName(page.data.statuses, item.status)} / ${item.assignees.map((u) => u.name).join(m.list_name_separator()) || m.list_unassigned()}`
 		].join('\n');
 	const href = (item: T) => `/projects/${projectKey}/issues/${item.number}`;
 
@@ -218,9 +220,9 @@
 				<div class="row months">
 					<div class="name"></div>
 					<div class="track">
-						{#each months as m (m.date)}
-							<div class="month" style:left={colW(m.col)} style:width={colW(m.span)}>
-								<span>{monthLabel(m.date, m.span * range.dayWidth, wide)}</span>
+						{#each months as mo (mo.date)}
+							<div class="month" style:left={colW(mo.col)} style:width={colW(mo.span)}>
+								<span>{monthLabel(mo.date, mo.span * range.dayWidth, wide)}</span>
 							</div>
 						{/each}
 					</div>
@@ -232,12 +234,12 @@
 							class="resizer"
 							role="separator"
 							aria-orientation="vertical"
-							aria-label="課題名の列幅"
+							aria-label={m.timeline_label_width()}
 							aria-valuemin={LABEL_W_MIN}
 							aria-valuemax={LABEL_W_MAX}
 							aria-valuenow={labelW}
 							tabindex="0"
-							title="ドラッグで列幅を変更（ダブルクリックで元に戻す）"
+							title={m.timeline_label_width_title()}
 							data-testid="label-resizer"
 							onpointerdown={beginResize}
 							ondblclick={() => {
@@ -287,7 +289,9 @@
 							<div class="row group-head">
 								<div class="name">
 									<span class="truncate">{g.label}</span>
-									<span class="count" title="完了 / 全体">{g.done}/{g.total}</span>
+									<span class="count" title={m.timeline_group_count_title()}>
+										{g.done}/{g.total}
+									</span>
 								</div>
 								<div class="track"></div>
 							</div>
@@ -311,7 +315,10 @@
 										<span class="truncate">{item.title}</span>
 									</a>
 									{#if item.assignees.length > 0}
-										<span class="who" title={item.assignees.map((u) => u.name).join('、')}>
+										<span
+											class="who"
+											title={item.assignees.map((u) => u.name).join(m.list_name_separator())}
+										>
 											<AvatarStack users={item.assignees} max={2} size={18} />
 										</span>
 									{/if}
@@ -380,7 +387,7 @@
 							<div
 								class="release"
 								style:left="calc(var(--label-w) + {colW(colOf(g.releaseDate) + 0.5)})"
-								title={`${g.label} リリース ${shortDate(g.releaseDate)}`}
+								title={m.timeline_release({ name: g.label ?? '', date: shortDate(g.releaseDate) })}
 							>
 								<span>{g.label}</span>
 							</div>

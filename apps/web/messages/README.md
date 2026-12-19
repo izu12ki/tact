@@ -1,6 +1,6 @@
 # 画面の文言（翻訳）
 
-`ja.json`（日本語。基準）と `en.json`（英語）に、同じキーで画面の文言を書きます。[Paraglide](https://inlang.com/m/gerre34r/library-inlang-paraglideJs) が `src/lib/paraglide/` の関数に変換し、画面では `m.<キー>()` で使います。
+`messages/<言語>/<まとまり>.json` に、画面の文言を同じキーで書きます（`ja` が基準、`en` が英語）。[Paraglide](https://github.com/generaltranslation/paraglide-js) が `src/lib/paraglide/` の関数に変換し、画面では `m.<キー>()` で使います。
 
 ```svelte
 <script lang="ts">
@@ -10,37 +10,102 @@
 <span>{m.nav_unread({ count })}</span>
 ```
 
-- キーは `<画面や部品>_<内容>` の snake_case にします（`nav_my_issues`・`account_language_title` など）。
-- 差し込みは `{count}` のように書きます。どの言語でも同じ差し込みを使います（`src/lib/messages.test.ts` が確かめます）。
-- 文言はモジュールの最上位で呼ばず、描くときに呼びます（サーバーではリクエストごとに言語が変わるため）。
-- 表示言語は Cookie の `locale` で決まります（`paraglide.config.ts`・`src/lib/locale.ts`）。D1 には保存しません。
+| ファイル       | 画面                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| `common.json`  | サイドバー・パンくずなどの枠、共通の部品、ステータス・優先度・ロールなどの名前（`src/lib/labels.ts`）  |
+| `issue.json`   | 課題の詳細・起票・コメント・エディタ・添付                                                             |
+| `project.json` | 課題一覧・絞り込み・まとめて操作・CSV 出力・ボード・タイムライン・自分の課題・ウォッチ中・通知・ホーム |
+| `admin.json`   | プロジェクトの設定・管理（ユーザー・チーム・設定・プロジェクト作成）・Backlog からの取り込み           |
+| `account.json` | ログイン・初期セットアップ・パスワード再設定・招待・アカウント・カスタム絵文字                         |
+
+ファイルを足すときは `project.inlang/settings.json` の `pathPattern` にも足します。
+
+## 書き方
+
+- キーは `<画面や部品>_<内容>` の snake_case にします（`nav_my_issues`・`issue_comment_post` など）。キーはファイルをまたいで重ねません。
+- 差し込みは `{count}` のように書き、どの言語でも同じ差し込みを使います。
+- 日本語の文言は、元のコードの文字列とまったく同じにします（E2E は日本語の画面で動きます）。
+- 文言はモジュールの最上位で呼ばず、描くときに呼びます（サーバーではリクエストごとに言語が変わるため）。定数の表は `() => string` の関数を持たせます（`labels.ts` の `STATUS_MESSAGE` など）。
+- 文の途中にリンクや `<strong>` があるときは、要素の前後で文言を分けるか、要素の中身を差し込みにします。`{@html}` は使いません。
+- ステータス・優先度・完了理由・ロール・色・課題の項目の名前は `labels.ts` の `statusName`・`priorityLabel`・`resolutionLabel`・`roleLabel`・`colorLabel`・`fieldLabel` を使います。大文字の `*_LABEL` は日本語のデータの名前（Backlog の CSV の値・取り込みの照合・保存する既定の名前）で、画面には使いません。
+- 訳さないもの: コメント、Backlog の CSV の列名と値（`backlog-*.ts`）、日本の祝日の名前、ユーザーが入れた名前（プロジェクト・ステータス・種別など）。
+
+### 数で形を変える
+
+英語で単数と複数の形が変わるものは、その言語のファイルだけ次の形で書きます（日本語は `"{count} 件"` のままでよい）。
+
+```json
+"issue_count": [
+	{
+		"declarations": ["input count", "local countPlural = count: plural"],
+		"selectors": ["countPlural"],
+		"match": {
+			"countPlural=one": "{count} issue",
+			"countPlural=other": "{count} issues"
+		}
+	}
+]
+```
+
+## 英語の書き方
+
+- 米国の英語で、短く書きます。ボタン・見出し・ラベルは文頭だけ大文字（`New issue`・`Save changes`）にし、末尾に `.` を付けません。説明の文は `.` で終えます。
+- エラーは何ができなかったかを書きます（`Couldn't save the issue.`）。トーストも文なので `.` で終えます。
+
+## 表示言語
+
+表示言語は Cookie の `locale` で決まります（`paraglide.config.ts`・`src/lib/locale.ts`）。D1 には保存しません。
 
 ## 用語
 
 英語の訳は次の対応に揃えます。
 
-| 日本語                           | English                       |
-| -------------------------------- | ----------------------------- |
-| 課題                             | issue                         |
-| 起票する                         | create an issue               |
-| 子課題・親課題                   | subtask・parent issue         |
-| 担当者                           | assignee                      |
-| 登録者                           | reporter                      |
-| ステータス                       | status                        |
-| 種別                             | issue type                    |
-| 優先度                           | priority                      |
-| カテゴリー                       | category                      |
-| マイルストーン                   | milestone                     |
-| 完了理由                         | resolution                    |
-| 期限日・開始日                   | due date・start date          |
-| 予定時間・実績時間               | estimated hours・actual hours |
-| カスタム属性                     | custom field                  |
-| ウォッチ                         | watch                         |
-| メンション                       | mention                       |
-| リアクション                     | reaction                      |
-| カンバン（ボード）               | board                         |
-| タイムライン                     | timeline                      |
-| 管理者・メンバー・ゲスト・閲覧者 | admin・member・guest・viewer  |
-| チーム                           | team                          |
-| 参加プロジェクト                 | your projects                 |
-| 招待                             | invitation                    |
+| 日本語                           | English                                   |
+| -------------------------------- | ----------------------------------------- |
+| 課題                             | issue                                     |
+| 起票する                         | create an issue                           |
+| 子課題・親課題                   | subtask・parent issue                     |
+| 担当者                           | assignee                                  |
+| 登録者                           | reporter                                  |
+| ステータス                       | status                                    |
+| 種別                             | issue type                                |
+| 優先度                           | priority                                  |
+| カテゴリー                       | category                                  |
+| マイルストーン                   | milestone                                 |
+| 完了理由                         | resolution                                |
+| 期限日・開始日                   | due date・start date                      |
+| 予定時間・実績時間               | estimated hours・actual hours             |
+| カスタム属性                     | custom field                              |
+| ウォッチ                         | watch                                     |
+| メンション                       | mention                                   |
+| リアクション                     | reaction                                  |
+| カンバン（ボード）               | board                                     |
+| タイムライン                     | timeline                                  |
+| 管理者・メンバー・ゲスト・閲覧者 | admin・member・guest・viewer              |
+| チーム                           | team                                      |
+| 参加プロジェクト                 | your projects                             |
+| 招待                             | invitation                                |
+| 属性（課題の詳細の項目）         | field（属性の変更 → Change fields）       |
+| 未設定・未割当                   | Not set・Unassigned                       |
+| 完了以外                         | Not done（絞り込み）・open issues（文中） |
+| まとめて操作                     | Bulk edit                                 |
+| CSV 出力                         | Export CSV                                |
+| 完全に削除                       | Delete permanently                        |
+| 削除した課題                     | Deleted issues                            |
+| 絞り込む・詳細な条件             | Filter・More filters                      |
+| 登録日・更新日                   | Created・Updated                          |
+| 子課題を追加                     | Add subtask                               |
+| 私が担当                         | Assign to me                              |
+| 引用                             | Quote                                     |
+| 復元する・破棄する               | Restore・Discard                          |
+| ウォッチをやめる                 | Unwatch                                   |
+| ログイン・ログアウト             | log in・log out                           |
+| 初期セットアップ                 | initial setup                             |
+| パスワードの再設定               | reset password                            |
+| 表示名                           | display name                              |
+| ふりがな（アルファベット）       | name in Latin letters                     |
+| アイコン写真                     | profile photo                             |
+| 文字の大きさ（標準・大・特大）   | text size (Default・Large・Extra large)   |
+| 閲覧専用                         | view-only                                 |
+| 無効化（API キー）               | revoke                                    |
+| 名前の区切り「、」               | ", "                                      |
