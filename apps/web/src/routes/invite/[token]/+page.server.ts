@@ -1,6 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
-import { ROLE_LABEL } from '#lib/labels.ts';
 import { AppError, handleAction } from '#lib/server/errors.ts';
 import { clientBucket, consumeRateLimit, SIGNUP_LIMIT } from '#lib/server/ratelimit.ts';
 import { acceptInvitation, getInvitationByToken } from '#lib/server/services/invitations.ts';
@@ -9,7 +8,7 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params }) => {
 	const inv = await getInvitationByToken(locals.base.db, params.token);
-	return { invitation: inv && { ...inv, roleLabel: ROLE_LABEL[inv.role] } };
+	return { invitation: inv };
 };
 
 export const actions: Actions = {

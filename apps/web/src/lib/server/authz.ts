@@ -1,4 +1,5 @@
 import type { HeavyOp, HeavyOpsPolicy } from '#lib/heavy-ops.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { AppError } from './errors';
 
 export type Role = 'admin' | 'member' | 'guest' | 'viewer';
@@ -58,7 +59,7 @@ export function canHeavy(actor: Actor, op: HeavyOp, policy: HeavyOpsPolicy): boo
  * 使えない人の呼び出しで D1 を読まない
  */
 export function authorizeHeavyRole(actor: Actor, op: HeavyOp): void {
-	if (excludedRole(actor, op)) throw new AppError('forbidden', 'この操作は使えません');
+	if (excludedRole(actor, op)) throw new AppError('forbidden', m.error_unavailable());
 }
 
 /**
@@ -67,7 +68,7 @@ export function authorizeHeavyRole(actor: Actor, op: HeavyOp): void {
 export function authorizeHeavy(actor: Actor, op: HeavyOp, policy: HeavyOpsPolicy): void {
 	authorizeHeavyRole(actor, op);
 	if (!canHeavy(actor, op, policy)) {
-		throw new AppError('restricted', '管理者がこの操作を使えるロールを限っています');
+		throw new AppError('restricted', m.error_restricted());
 	}
 }
 
@@ -133,5 +134,5 @@ export function isAllowedAuthRequest(method: string, pathname: string): boolean 
 }
 
 export function authorize(actor: Actor, action: Action, res?: Resource): void {
-	if (!can(actor, action, res)) throw new AppError('forbidden', 'この操作を行う権限がありません');
+	if (!can(actor, action, res)) throw new AppError('forbidden', m.error_forbidden());
 }

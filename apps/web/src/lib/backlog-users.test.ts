@@ -13,7 +13,7 @@ import {
 	type BacklogUserRow
 } from '#lib/backlog-users.ts';
 import { decodeCsv } from '#lib/csv.ts';
-import { MAIL_PLAN_RESTRICTED } from '#lib/mail.ts';
+import { mailPlanRestricted } from '#lib/mail.ts';
 
 const fixture = readFileSync(new URL('./testdata/backlog/users.csv', import.meta.url));
 const KEY_HEADER = '参加中のプロジェクトキー（アーカイブ済みを除く）';
@@ -169,7 +169,7 @@ describe('formatImportResult', () => {
 				mailRestricted: true
 			})
 		).toBe(
-			`招待 1 人、参加の追加 0 人、取り込まなかった人 0 人。招待メールを送れなかった人 1 人: c@example.com。${MAIL_PLAN_RESTRICTED}。招待中の一覧の「リンクを再発行」でリンクを渡してください`
+			`招待 1 人、参加の追加 0 人、取り込まなかった人 0 人。招待メールを送れなかった人 1 人: c@example.com。${mailPlanRestricted()}。招待中の一覧の「リンクを再発行」でリンクを渡してください`
 		);
 	});
 

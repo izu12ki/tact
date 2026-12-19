@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { MAIL_PLAN_RESTRICTED } from '#lib/mail.ts';
+import { mailPlanRestricted } from '#lib/mail.ts';
 import { createMailer, isReservedAddress, mailFailureReason, parseFrom } from './index';
 
 const msg = { to: 'to@x.com', subject: 'S', text: 'T' };
@@ -165,7 +165,7 @@ describe('parseFrom', () => {
 describe('mailFailureReason', () => {
 	it('Cloudflare の無料プランで確認していない宛先に送ったときだけ理由を返す', () => {
 		const restricted = Object.assign(new Error('x'), { code: 'E_RECIPIENT_PLAN_RESTRICTED' });
-		expect(mailFailureReason(restricted)).toBe(MAIL_PLAN_RESTRICTED);
+		expect(mailFailureReason(restricted)).toBe(mailPlanRestricted());
 		expect(mailFailureReason(Object.assign(new Error('x'), { code: 'E_DELIVERY_FAILED' }))).toBe(
 			null
 		);

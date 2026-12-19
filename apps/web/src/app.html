@@ -76,6 +76,11 @@
 				role="progressbar"
 				aria-label="読み込み中"
 			></div>
+			<script>
+				// 表示言語が英語なら読み上げの名前も英語に（言語は head のスクリプトが lang に入れている）
+				if (document.documentElement.lang === 'en')
+					document.getElementById('boot-progress').setAttribute('aria-label', 'Loading');
+			</script>
 			%sveltekit.body%
 		</div>
 	</body>

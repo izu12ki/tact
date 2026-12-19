@@ -120,5 +120,13 @@
 	"emoji_delete": "削除",
 	"emoji_no_match": "該当する絵文字はありません",
 	"account_api_restricted_note": "管理者が API キーを使えるロールを限っているため、新しいキーは作れません。",
-	"account_api_restricted_existing": "今あるキーも使えません（無効化はできます）。"
+	"account_api_restricted_existing": "今あるキーも使えません（無効化はできます）。",
+	"auth_login_invalid": "メールアドレスまたはパスワードが違います",
+	"error_too_many_attempts": "試行回数が多すぎます。しばらくしてから再度お試しください",
+	"error_account_not_found": "アカウントが見つかりません",
+	"error_avatar_required": "画像を選択してください",
+	"error_avatar_type": "PNG・JPEG・GIF・WebP の画像を選択してください",
+	"error_avatar_too_large": "画像は1MB以下にしてください",
+	"error_avatar_not_found": "画像が見つかりません",
+	"account_language_save_failed": "言語を保存できませんでした"
 }

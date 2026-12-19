@@ -18,12 +18,5 @@ export const DEFAULT_HEAVY_OPS_POLICY: HeavyOpsPolicy = {
 	bulkEdit: 'guest'
 };
 
-/** API が絞られた人の、発行済みのキーでの呼び出しへの応答（403） */
+/** API が絞られた人の、発行済みのキーでの呼び出しへの応答（403）。外部 API の応答なので言語で変えない */
 export const API_KEY_REFUSED_MESSAGE = '管理者が API キーの利用を限っています';
-
-/** API が絞られた人のアカウント設定に出す説明（キーの作成を断ったときも同じ文言） */
-export const API_KEY_RESTRICTED_NOTE =
-	'管理者が API キーを使えるロールを限っているため、新しいキーは作れません';
-
-/** API が絞られた人に、発行済みのキーがあるときだけ続けて出す説明 */
-export const API_KEY_RESTRICTED_EXISTING_NOTE = '今あるキーも使えません（無効化はできます）';

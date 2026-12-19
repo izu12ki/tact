@@ -59,7 +59,7 @@ import {
 	rawInvolvedIds
 } from './issue-input';
 import { createCustomField, listCustomFields, updateCustomField } from './custom-fields';
-import { HOURS_MESSAGE } from '#lib/hours.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { mentionToken } from '#lib/mentions.ts';
 import { listNotifications } from './notifications';
 import { ofProject } from './project-access';
@@ -992,13 +992,13 @@ describe('issues', () => {
 				updateIssue(as(member), 'ACME', 1, { estimatedHours: '1.234' })
 			).rejects.toMatchObject({
 				code: 'validation',
-				fields: { estimatedHours: [HOURS_MESSAGE] }
+				fields: { estimatedHours: [m.error_hours()] }
 			});
 			await expect(
 				createIssue(as(member), 'ACME', { title: 'B', actualHours: 10000 })
 			).rejects.toMatchObject({
 				code: 'validation',
-				fields: { actualHours: [HOURS_MESSAGE] }
+				fields: { actualHours: [m.error_hours()] }
 			});
 		});
 

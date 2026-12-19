@@ -1,7 +1,7 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { APIError } from 'better-auth/api';
 import * as v from 'valibot';
-import { NO_PASSWORD_KEY } from '#lib/password-key.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { resetPasswordEmail } from '#lib/server/auth.ts';
 import { PasswordKeySchema } from '#lib/server/validation.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -19,7 +19,7 @@ export const actions: Actions = {
 		const fd = await request.formData();
 		const token = String(fd.get('token') ?? '');
 		const newPassword = fd.get('passwordKey');
-		if (!v.is(PasswordKeySchema, newPassword)) return fail(400, { message: NO_PASSWORD_KEY });
+		if (!v.is(PasswordKeySchema, newPassword)) return fail(400, { message: m.error_no_password_key() });
 		try {
 			await locals.auth.api.resetPassword({ body: { token, newPassword } });
 		} catch (e) {

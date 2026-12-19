@@ -12,7 +12,7 @@ import {
 } from '#lib/server/ratelimit.ts';
 import { createApiKey, listApiKeys, revokeApiKey } from '#lib/server/services/api-keys.ts';
 import { getHeavyOpsPolicy } from '#lib/server/services/instance-settings.ts';
-import { API_KEY_RESTRICTED_NOTE } from '#lib/heavy-ops.ts';
+import { m } from '#lib/paraglide/messages.js';
 import {
 	disableSlack,
 	enableSlack,
@@ -180,7 +180,7 @@ export const actions: Actions = {
 			} catch (e) {
 				// 管理者が API を絞った後に、開いたままの画面から送られたとき。操作の共通の文言ではなく、API キーの文言を出す
 				if (e instanceof AppError && e.code === 'restricted') {
-					return fail(403, { message: API_KEY_RESTRICTED_NOTE, fields: {} });
+					return fail(403, { message: m.account_api_restricted_note(), fields: {} });
 				}
 				throw e;
 			}

@@ -4,10 +4,6 @@
 
 export const PASSWORD_KEY_ITERATIONS = 600_000;
 
-/** 鍵（passwordKey など）が届かなかったときの文言。サーバーの検証でも使う */
-export const NO_PASSWORD_KEY =
-	'パスワードを受け取れませんでした。JavaScript を有効にし、ページを再読み込みしてもう一度お試しください';
-
 /**
  * パスワードから鍵（PBKDF2-SHA256、32 バイトを小文字の 16 進 64 文字）を作る。
  * ソルトはアプリ固有の文字列とメールアドレス（サーバーの EmailSchema と同じく trim して小文字）。

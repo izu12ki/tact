@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { MAIL_PLAN_RESTRICTED } from '#lib/mail.ts';
+import { mailPlanRestricted } from '#lib/mail.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
 import { invitation, invitationProject, projectMember, teamMember, user } from '../db/schema';
@@ -51,7 +51,7 @@ describe('invitations', () => {
 			code: 'E_RECIPIENT_PLAN_RESTRICTED'
 		});
 		const a = await createInvitation(ctxOf(failing(restricted), admin), input('a@example.com'));
-		expect(a.mailError).toBe(`招待メールを送れませんでした。${MAIL_PLAN_RESTRICTED}。`);
+		expect(a.mailError).toBe(`招待メールを送れませんでした。${mailPlanRestricted()}。`);
 
 		// それ以外の失敗は理由を出さない（ログで見る）
 		const b = await createInvitation(

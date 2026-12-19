@@ -120,5 +120,13 @@
 	"emoji_delete": "Delete",
 	"emoji_no_match": "No matching emoji.",
 	"account_api_restricted_note": "An admin has limited which roles can use API keys, so you can't create new keys.",
-	"account_api_restricted_existing": " Your existing keys can't be used either (you can still revoke them)."
+	"account_api_restricted_existing": " Your existing keys can't be used either (you can still revoke them).",
+	"auth_login_invalid": "Incorrect email address or password.",
+	"error_too_many_attempts": "Too many attempts. Please wait a while and try again.",
+	"error_account_not_found": "Couldn't find your account.",
+	"error_avatar_required": "Choose an image.",
+	"error_avatar_type": "Choose a PNG, JPEG, GIF or WebP image.",
+	"error_avatar_too_large": "Choose an image of 1 MB or less.",
+	"error_avatar_not_found": "Couldn't find the image.",
+	"account_language_save_failed": "Couldn't save the language."
 }

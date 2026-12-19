@@ -6,7 +6,9 @@ import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { isSafeImage } from '#lib/attachment-rules.ts';
 import { avatarContentType, avatarIdFor, MAX_AVATAR_BYTES } from '#lib/avatar.ts';
-import { authorize } from '../authz';
+import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '#lib/paraglide/runtime.js';
+import { authorize, can } from '../authz';
 import type { AppContext } from '../context';
 import { user } from '../db/schema';
 import { AppError } from '../errors';
@@ -31,7 +33,7 @@ export async function saveProfile(
 		.select({ name: user.name, romaji: user.nameRomaji })
 		.from(user)
 		.where(eq(user.id, ctx.actor.id));
-	if (!cur) throw new AppError('not_found', 'アカウントが見つかりません');
+	if (!cur) throw new AppError('not_found', m.error_account_not_found());
 	if (cur.name !== input.name) await writeName(input.name);
 	if (cur.romaji !== input.romaji) {
 		await ctx.db.update(user).set({ nameRomaji: input.romaji }).where(eq(user.id, ctx.actor.id));
@@ -51,11 +53,11 @@ async function currentImage(ctx: AppContext): Promise<string | null> {
 export async function setAvatar(ctx: AppContext, file: unknown, write: ImageWriter): Promise<void> {
 	authorize(ctx.actor, 'account:modify');
 	if (!(file instanceof File) || file.size === 0)
-		throw new AppError('validation', '画像を選択してください');
+		throw new AppError('validation', m.error_avatar_required());
 	const contentType = normalizeContentType(file.type);
 	const id = isSafeImage(contentType) ? avatarIdFor(uuidv7(), contentType) : null;
-	if (!id) throw new AppError('validation', 'PNG・JPEG・GIF・WebP の画像を選択してください');
-	if (file.size > MAX_AVATAR_BYTES) throw new AppError('validation', '画像は1MB以下にしてください');
+	if (!id) throw new AppError('validation', m.error_avatar_type());
+	if (file.size > MAX_AVATAR_BYTES) throw new AppError('validation', m.error_avatar_too_large());
 
 	const old = await currentImage(ctx);
 	await ctx.bucket.put(r2KeyOf(id), file, { httpMetadata: { contentType } });
@@ -84,7 +86,7 @@ export async function removeAvatar(ctx: AppContext, write: ImageWriter): Promise
 export async function openAvatar(ctx: AppContext, id: string) {
 	const contentType = avatarContentType(id);
 	const obj = contentType && (await ctx.bucket.get(r2KeyOf(id)));
-	if (!contentType || !obj) throw new AppError('not_found', '画像が見つかりません');
+	if (!contentType || !obj) throw new AppError('not_found', m.error_avatar_not_found());
 	return { contentType, body: obj.body };
 }
 
@@ -94,4 +96,13 @@ function deleteLater(ctx: AppContext, id: string | null) {
 	ctx.waitUntil(
 		ctx.bucket.delete(r2KeyOf(id)).catch((e) => console.error('avatar delete failed', e))
 	);
+}
+
+/**
+ * 表示言語を保存する（通知のメール・Slack の DM の言語と、ログインしたときに Cookie へ戻す値）。画面の言語は Cookie で決まるので、
+ * アカウントを変えられない閲覧者（公開デモの共用アカウントなど）は保存せずに済ませる（Cookie だけで変わる）
+ */
+export async function saveLocale(ctx: AppContext, locale: Locale): Promise<void> {
+	if (!can(ctx.actor, 'account:modify')) return;
+	await ctx.db.update(user).set({ locale }).where(eq(user.id, ctx.actor.id));
 }

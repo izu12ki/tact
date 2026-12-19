@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { HOURS_MESSAGE } from '#lib/hours.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { mentionToken } from '#lib/mentions.ts';
 import type { Actor } from '../authz';
 import type { DB } from '../db';
@@ -116,7 +116,7 @@ describe('issue-bulk', () => {
 		});
 		await expect(update([{ number: 1, actualHours: -1 }])).rejects.toMatchObject({
 			code: 'validation',
-			fields: { 'items.0.actualHours': [HOURS_MESSAGE] }
+			fields: { 'items.0.actualHours': [m.error_hours()] }
 		});
 	});
 
