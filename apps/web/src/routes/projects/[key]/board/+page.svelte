@@ -15,13 +15,15 @@
 	import {
 		DONE_STATUS,
 		colorVar,
+		fieldLabel,
 		formatDue,
 		isDueAlert,
 		milestoneLabel,
 		PRIORITY_CLASS,
-		PRIORITY_LABEL,
+		priorityLabel,
 		type Status
 	} from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import IssueSheet from '../IssueSheet.svelte';
 	import { getIssueCore } from '../issues/[number=int]/issue.remote';
 	import { boardArg } from './board-arg';
@@ -141,7 +143,7 @@
 			const { status, body } = (err ?? {}) as { status?: number; body?: { message?: string } };
 			return (status === 400 || status === 409) && body?.message
 				? body.message
-				: 'この課題は移動できません';
+				: m.board_move_failed();
 		};
 		// 隣の課題は position の順で送る。完了の列は position の大きい順に出しているので、画面の上が後ろになる
 		const above = items[idx - 1]?.id ?? '';
@@ -190,18 +192,24 @@
 			onchange={(e) => e.currentTarget.requestSubmit()}
 		>
 			<div class="field w-56 gap-1.5">
-				<label class="label text-[0.8125rem]" for="board-milestone">マイルストーン</label>
+				<label class="label text-[0.8125rem]" for="board-milestone">
+					{fieldLabel('milestone')}
+				</label>
 				<select class="select" id="board-milestone" name="milestone">
-					<option value="">すべて</option>
-					<option value="none" selected={ref.milestone === 'none'}>未設定</option>
-					{#each board.milestones as m (m.id)}
-						<option value={m.id} selected={ref.milestone === m.id}>
-							{milestoneLabel(m)}{m.completedAt ? '（完了）' : ''}
+					<option value="">{m.list_all()}</option>
+					<option value="none" selected={ref.milestone === 'none'}>{m.list_not_set()}</option>
+					{#each board.milestones as ms (ms.id)}
+						<option value={ms.id} selected={ref.milestone === ms.id}>
+							{ms.completedAt
+								? m.filter_milestone_completed({ name: milestoneLabel(ms) })
+								: milestoneLabel(ms)}
 						</option>
 					{/each}
 				</select>
 			</div>
-			<noscript><button type="submit" class="btn btn-outline">絞り込む</button></noscript>
+			<noscript>
+				<button type="submit" class="btn btn-outline">{m.list_filter_submit()}</button>
+			</noscript>
 		</form>
 	{/if}
 
@@ -209,10 +217,15 @@
 		<div role="alert" class="alert alert-destructive" style="grid-template-columns: 16px 1fr auto">
 			<CircleAlert />
 			<div>
-				<div class="alert-title">ステータスを変更できませんでした</div>
+				<div class="alert-title">{m.board_move_failed_title()}</div>
 				<div style="opacity: 0.9">{message}</div>
 			</div>
-			<button type="button" class="icon-btn" aria-label="閉じる" onclick={() => (message = null)}>
+			<button
+				type="button"
+				class="icon-btn"
+				aria-label={m.list_close()}
+				onclick={() => (message = null)}
+			>
 				<X />
 			</button>
 		</div>
@@ -266,7 +279,9 @@
 										{#if card.parentNumber !== null}
 											<span
 												class="parent"
-												title={`${data.project.key}-${card.parentNumber} の子課題`}
+												title={m.list_subtask_of({
+													key: `${data.project.key}-${card.parentNumber}`
+												})}
 											>
 												<svg width="12" height="12" aria-hidden="true">
 													<use href="#bi-parent" />
@@ -275,7 +290,7 @@
 										{/if}
 									</span>
 									{#if card.priority !== 'none'}<span class="pill {PRIORITY_CLASS[card.priority]}">
-											{PRIORITY_LABEL[card.priority]}
+											{priorityLabel(card.priority)}
 										</span>{/if}
 								</div>
 								<a href={`/projects/${data.project.key}/issues/${card.number}`} class="title">
@@ -300,10 +315,13 @@
 										{/if}
 										<span class="truncate">
 											{card.assignees.length === 0
-												? '未割当'
+												? m.list_unassigned()
 												: card.assignees.length === 1
 													? card.assignees[0].name
-													: `${card.assignees[0].name} 他${card.assignees.length - 1}名`}
+													: m.board_assignees_more({
+															name: card.assignees[0].name,
+															count: card.assignees.length - 1
+														})}
 										</span>
 									</span>
 									<span class="due" class:late={isDueAlert(card.dueDate, status)}>
@@ -327,13 +345,13 @@
 								loading === null && !pending && !dragging
 							)}
 						>
-							{loading === status ? '読み込み中…' : `さらに表示（残り ${hidden(status)} 件）`}
+							{loading === status ? m.list_loading() : m.board_load_more({ count: hidden(status) })}
 						</button>
 					{:else if hidden(status) > 0}
 						<a class="more" href={listHref(status)}>
 							{status === DONE_STATUS
-								? `以前に完了した ${hidden(status)} 件を一覧で見る`
-								: `ほか ${hidden(status)} 件を一覧で見る`}
+								? m.board_done_in_list({ count: hidden(status) })
+								: m.board_more_in_list({ count: hidden(status) })}
 						</a>
 					{/if}
 				</div>

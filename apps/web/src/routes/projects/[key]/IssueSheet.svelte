@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { ExternalLink, LoaderCircle, X } from '@lucide/svelte';
 	import type { ComponentProps } from 'svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import IssueView from './issues/[number=int]/IssueView.svelte';
 
 	type ViewProps = ComponentProps<typeof IssueView>;
@@ -36,13 +37,19 @@
 			{href}
 			target="_blank"
 			rel="noopener"
-			aria-label="課題詳細を新しいタブで開く"
-			title="課題詳細を新しいタブで開く"
+			aria-label={m.list_sheet_open_in_tab()}
+			title={m.list_sheet_open_in_tab()}
 		>
 			<ExternalLink />
 		</a>
 		<h2 id={titleId} class="mono">{projectKey}-{number}</h2>
-		<button type="button" class="icon-btn" aria-label="閉じる" title="閉じる" onclick={onclose}>
+		<button
+			type="button"
+			class="icon-btn"
+			aria-label={m.list_close()}
+			title={m.list_close()}
+			onclick={onclose}
+		>
 			<X />
 		</button>
 	</div>
@@ -52,14 +59,16 @@
 				<IssueView {projectKey} {number} {statuses} {issueTypes} variant="sheet" {onsaved} />
 			{/key}
 			{#snippet pending()}
-				<div class="state"><LoaderCircle class="spin" /> 読み込み中…</div>
+				<div class="state"><LoaderCircle class="spin" /> {m.list_loading()}</div>
 			{/snippet}
 			{#snippet failed(error, reset)}
 				<div class="state">
 					{(error as { status?: number })?.status === 404
-						? '課題が見つかりません'
-						: '課題を読み込めませんでした'}
-					<button type="button" class="btn btn-outline btn-sm" onclick={reset}>再試行</button>
+						? m.list_sheet_not_found()
+						: m.list_sheet_load_failed()}
+					<button type="button" class="btn btn-outline btn-sm" onclick={reset}>
+						{m.list_retry()}
+					</button>
 				</div>
 			{/snippet}
 		</svelte:boundary>

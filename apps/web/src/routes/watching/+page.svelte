@@ -8,9 +8,10 @@
 	import Pager from '#lib/components/Pager.svelte';
 	import StatusPill from '#lib/components/StatusPill.svelte';
 	import { enhance } from '#lib/forms.ts';
-	import { formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
+	import { fieldLabel, formatDate, formatDateTime, formatDue, isDueAlert } from '#lib/labels.ts';
 	import { getUnreadCount } from '#lib/notifications.remote.ts';
 	import { ISSUE_PAGE_SIZE, lastPage, withPage } from '#lib/pagination.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
 
@@ -37,7 +38,7 @@
 			await update({ reset: false });
 			if (result.type === 'success') {
 				editingNote = null;
-				toast.success('メモを保存しました');
+				toast.success(m.watching_note_saved());
 			}
 		};
 	};
@@ -45,7 +46,7 @@
 		return async ({ result, update }) => {
 			await update();
 			if (result.type === 'success') {
-				toast.success('ウォッチをやめました');
+				toast.success(m.watching_unwatched());
 				// 未読の課題をやめたら、サイドバーの未読数も減る
 				void getUnreadCount().refresh();
 			}
@@ -55,8 +56,8 @@
 
 <section class="grid gap-4">
 	<div class="grid gap-1">
-		<h1 class="page-title">ウォッチ中</h1>
-		<p class="page-desc">ウォッチしている課題を、更新の新しい順に表示します</p>
+		<h1 class="page-title">{m.watching_title()}</h1>
+		<p class="page-desc">{m.watching_desc()}</p>
 	</div>
 
 	{#if form?.message}<FormAlert message={form.message} />{/if}
@@ -67,18 +68,24 @@
 		onchange={(e) => e.currentTarget.requestSubmit()}
 	>
 		<div class="field w-40 gap-1.5">
-			<label class="label text-[0.8125rem]" for="watch-filter">表示</label>
+			<label class="label text-[0.8125rem]" for="watch-filter">{m.watching_show()}</label>
 			<select class="select" id="watch-filter" name="filter">
-				<option value="">すべて</option>
-				<option value="unread" selected={data.filters.unread}>未読</option>
+				<option value="">{m.list_all()}</option>
+				<option value="unread" selected={data.filters.unread}>{m.watching_unread()}</option>
 			</select>
 		</div>
-		<noscript><button type="submit" class="btn btn-outline">絞り込む</button></noscript>
+		<noscript>
+			<button type="submit" class="btn btn-outline">{m.list_filter_submit()}</button>
+		</noscript>
 		<span class="ml-auto pb-2 text-[0.8125rem] text-muted-foreground tabular-nums">
 			{#if last > 1}
-				{count(data.total)} 件中 {count(firstShown)}〜{count(firstShown + data.items.length - 1)} 件
+				{m.list_count_range({
+					total: count(data.total),
+					from: count(firstShown),
+					to: count(firstShown + data.items.length - 1)
+				})}
 			{:else}
-				{count(data.total)} 件
+				{m.list_count({ count: count(data.total) })}
 			{/if}
 		</span>
 	</form>
@@ -88,11 +95,11 @@
 			<span class="empty-icon"><Eye /></span>
 			<div class="grid gap-1">
 				{#if data.filters.unread}
-					<div class="empty-title">未読の課題はありません</div>
+					<div class="empty-title">{m.watching_empty_unread()}</div>
 				{:else}
-					<div class="empty-title">ウォッチしている課題はありません</div>
+					<div class="empty-title">{m.watching_empty()}</div>
 					<div class="text-muted-foreground">
-						課題の詳細の「ウォッチする」で、ここに追加できます
+						{m.watching_empty_hint()}
 					</div>
 				{/if}
 			</div>
@@ -105,32 +112,36 @@
 		>
 			<div
 				role="table"
-				aria-label="ウォッチ中の課題"
+				aria-label={m.watching_table_label()}
 				style="min-width: calc(var(--key-col) + 1024px + var(--stamp-col))"
 			>
 				<div role="row" class="grid-table-head">
-					<span role="columnheader">キー</span>
-					<span role="columnheader">タイトル</span>
-					<span role="columnheader">プロジェクト</span>
-					<span role="columnheader">ステータス</span>
-					<span role="columnheader">担当者</span>
-					<span role="columnheader">期限</span>
-					<span role="columnheader">更新日</span>
-					<span role="columnheader">メモ</span>
-					<span role="columnheader"><span class="sr-only">操作</span></span>
+					<span role="columnheader">{m.list_col_key()}</span>
+					<span role="columnheader">{fieldLabel('title')}</span>
+					<span role="columnheader">{m.list_col_project()}</span>
+					<span role="columnheader">{fieldLabel('status')}</span>
+					<span role="columnheader">{fieldLabel('assignee')}</span>
+					<span role="columnheader">{m.list_col_due()}</span>
+					<span role="columnheader">{m.list_col_updated()}</span>
+					<span role="columnheader">{m.watching_col_note()}</span>
+					<span role="columnheader"><span class="sr-only">{m.watching_col_actions()}</span></span>
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.items as i (`${i.projectKey}-${i.number}`)}
 					{@const issueKey = `${i.projectKey}-${i.number}`}
-					{@const assignees = i.assignees.map((u) => u.name).join('、')}
+					{@const assignees = i.assignees.map((u) => u.name).join(m.list_name_separator())}
 					<div role="row" class={['issue-row', i.unread && 'unread']}>
 						<span role="cell" class="key">
-							{#if i.unread}<span class="unread-dot" role="img" aria-label="未読"></span>{/if}
+							{#if i.unread}<span class="unread-dot" role="img" aria-label={m.watching_unread()}
+								></span>{/if}
 							{issueKey}
 						</span>
 						<span role="cell" class="main">
 							{#if i.parentNumber !== null}
-								<span class="parent" title={`${i.projectKey}-${i.parentNumber} の子課題`}>
+								<span
+									class="parent"
+									title={m.list_subtask_of({ key: `${i.projectKey}-${i.parentNumber}` })}
+								>
 									<CornerDownRight size={14} />{i.parentNumber}
 								</span>
 							{/if}
@@ -149,7 +160,7 @@
 						<span role="cell" class={[assignees && 'who']} title={assignees || undefined}>
 							{#if assignees}<AvatarStack users={i.assignees} /><span class="truncate">
 									{assignees}
-								</span>{:else}未割当{/if}
+								</span>{:else}{m.list_unassigned()}{/if}
 						</span>
 						<span role="cell" class={['date', isDueAlert(i.dueDate, i.status) && 'overdue']}>
 							{formatDue(i.dueDate)}
@@ -168,19 +179,19 @@
 										name="note"
 										value={i.note}
 										maxlength={NOTE_MAX}
-										aria-label={`${issueKey} のメモ`}
+										aria-label={m.watching_note_label({ key: issueKey })}
 										autofocus
 										onkeydown={(e) => {
 											if (e.key === 'Escape') editingNote = null;
 										}}
 									/>
-									<button type="submit" class="btn btn-sm">保存</button>
+									<button type="submit" class="btn btn-sm">{m.watching_save()}</button>
 									<button
 										type="button"
 										class="btn btn-ghost btn-sm"
 										onclick={() => (editingNote = null)}
 									>
-										キャンセル
+										{m.list_cancel()}
 									</button>
 								</form>
 							{:else}
@@ -188,8 +199,8 @@
 								<button
 									type="button"
 									class="btn btn-ghost btn-sm"
-									aria-label={`${issueKey} のメモを編集`}
-									title="メモを編集"
+									aria-label={m.watching_edit_note_label({ key: issueKey })}
+									title={m.watching_edit_note()}
 									onclick={() => (editingNote = issueKey)}
 								>
 									<Pencil />
@@ -203,9 +214,9 @@
 								<button
 									type="submit"
 									class="btn btn-outline btn-sm"
-									aria-label={`${issueKey} のウォッチをやめる`}
+									aria-label={m.watching_unwatch_label({ key: issueKey })}
 								>
-									ウォッチをやめる
+									{m.watching_unwatch()}
 								</button>
 							</form>
 						</span>

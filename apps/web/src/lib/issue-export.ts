@@ -3,6 +3,7 @@
 // 課題は EXPORT_ISSUE_CHUNK 件ずつ、コメントは EXPORT_COMMENT_PAGE 件ずつ取る。
 // 量は、手元の perf サーバー（課題 3,000 件・本文 1,000 字・コメント 200 字）で 1 回が 5ms ほどになるように決めた
 // （本番は手元の 0.5〜1.4 倍。2026-11-29）
+import { m } from '#lib/paraglide/messages.js';
 import type { ExportComment, ExportIssue } from './backlog-csv-export';
 
 /** 1 回に出力できる課題の数 */
@@ -14,14 +15,14 @@ export const EXPORT_ISSUE_CHUNK = 25;
 /** 1 回のリクエストで取るコメントの数 */
 export const EXPORT_COMMENT_PAGE = 150;
 
-/** 上限を超えたときの文言（サーバーと、件数を先に確かめる画面で使う） */
+/** 上限を超えたときの文言（サーバーで使う。件数を先に確かめる画面は、表示言語の export_over_limit を出す） */
 export const overLimitMessage = (max: number) =>
 	`${max.toLocaleString('en-US')} 件を超えています。絞り込んでから出力してください`;
 
 /** ID の一覧を取っている間に一覧が変わり続けたとき（取り直しても揃わない） */
 export class ExportListChangedError extends Error {
 	constructor() {
-		super('出力中に課題の一覧が変わりました。もう一度お試しください');
+		super(m.export_list_changed());
 		this.name = 'ExportListChangedError';
 	}
 }

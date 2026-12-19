@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { colorFor, formatDateTime } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { toast } from '#lib/toast.svelte.ts';
 	import {
 		getNotifications,
@@ -67,7 +68,7 @@
 			}
 			await goto(href);
 		} catch {
-			toast.error('通知を開けませんでした');
+			toast.error(m.notifications_open_failed());
 		}
 	}
 
@@ -76,12 +77,12 @@
 			// 読み込んだページをすべて、同じ応答で取り直す（notifications.remote.ts の readAllNotifications）
 			await readAllNotifications().updates(firstQuery, ...olderQueries);
 		} catch {
-			toast.error('既読にできませんでした');
+			toast.error(m.notifications_read_failed());
 		}
 	}
 </script>
 
-<svelte:head><title>通知 | Tact</title></svelte:head>
+<svelte:head><title>{m.notifications_title()} | Tact</title></svelte:head>
 
 {#snippet row(n: NotificationItem)}
 	<li>
@@ -89,29 +90,30 @@
 			<span class="avatar" style:--c={colorFor(n.actorName)}>{n.actorName[0]}</span>
 			<span class="grid min-w-0 gap-0.5 text-left">
 				<span class="truncate">
-					<span class="font-medium">{n.actorName}</span> さんが {n.summary}
+					<span class="font-medium">{n.actorName}</span>
+					{m.notifications_summary({ summary: n.summary })}
 				</span>
 				<span class="truncate text-xs text-muted-foreground">
 					{#if n.issueNumber === null}{n.projectKey}{:else}{n.projectKey}-{n.issueNumber}
 						{n.issueTitle}{/if} · {formatDateTime(n.createdAt)}
 				</span>
 			</span>
-			{#if !n.read}<span class="dot" aria-label="未読"></span>{/if}
+			{#if !n.read}<span class="dot" aria-label={m.notifications_unread()}></span>{/if}
 		</button>
 	</li>
 {/snippet}
 
 <section class="grid w-full max-w-[800px] gap-4">
 	<div class="flex items-center justify-between gap-4">
-		<h1 class="m-0 text-xl font-bold">通知</h1>
+		<h1 class="m-0 text-xl font-bold">{m.notifications_title()}</h1>
 		{#if canMarkRead}
 			<button type="button" class="btn btn-outline btn-sm" disabled={!hasUnread} onclick={readAll}>
-				すべて既読にする
+				{m.notifications_mark_all()}
 			</button>
 		{/if}
 	</div>
 	{#if first.items.length === 0 && !first.hasMore}
-		<p class="card m-0 text-muted-foreground">通知はありません</p>
+		<p class="card m-0 text-muted-foreground">{m.notifications_empty()}</p>
 	{:else}
 		<ul class="card list notif-list">
 			{#each first.items as n (n.id)}{@render row(n)}{/each}
@@ -121,15 +123,15 @@
 		</ul>
 		{#if failed}
 			<p class="m-0 text-center text-sm text-muted-foreground">
-				続きを読み込めませんでした。
+				{m.notifications_load_failed()}
 				<!-- 読み直している間も error は残る（届くまで）ので、loading で読み込み中を出す -->
 				<button type="button" class="more" disabled={failed.loading} onclick={more}>
-					{failed.loading ? '読み込み中…' : 'もう一度読み込む'}
+					{failed.loading ? m.list_loading() : m.notifications_retry()}
 				</button>
 			</p>
 		{:else if loadingMore || canLoadMore}
 			<button type="button" class="more" disabled={loadingMore} onclick={more}>
-				{loadingMore ? '読み込み中…' : 'さらに表示'}
+				{loadingMore ? m.list_loading() : m.notifications_more()}
 			</button>
 		{/if}
 	{/if}

@@ -1,3 +1,4 @@
+import { m } from '#lib/paraglide/messages.js';
 import { holidayName } from './holidays';
 import { DONE_STATUS, type Status } from './labels';
 
@@ -284,10 +285,15 @@ export function groupItems<T extends TimelineIssue>(
 				: [i.milestoneId ?? 'none'];
 		for (const k of keys) buckets.set(k, [...(buckets.get(k) ?? []), i]);
 	}
-	const release = new Map(milestones.map((m) => [m.id, m.releaseDate]));
+	const release = new Map(milestones.map((ms) => [ms.id, ms.releaseDate]));
 	const groups = [...buckets].map(([k, list]) => {
 		if (k === 'none') {
-			return make(k, by === 'assignee' ? '未割当' : 'マイルストーンなし', null, list);
+			return make(
+				k,
+				by === 'assignee' ? m.list_unassigned() : m.timeline_no_milestone(),
+				null,
+				list
+			);
 		}
 		const label = (by === 'assignee' ? names.get(k) : list[0].milestoneName) ?? '';
 		return make(k, label, by === 'milestone' ? (release.get(k) ?? null) : null, list);

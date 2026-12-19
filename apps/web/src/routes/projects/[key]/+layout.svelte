@@ -2,15 +2,18 @@
 	import { page } from '$app/state';
 	import { Archive, ChartGantt, List, Plus, Settings, SquareKanban } from '@lucide/svelte';
 	import ProjectIcon from '#lib/components/ProjectIcon.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 	const base = $derived(`/projects/${data.project.key}`);
 	const tabs = $derived([
-		{ href: base, label: '一覧', icon: List },
-		{ href: `${base}/board`, label: 'ボード', icon: SquareKanban },
-		{ href: `${base}/timeline`, label: 'タイムライン', icon: ChartGantt },
-		...(data.isAdmin ? [{ href: `${base}/settings`, label: '設定', icon: Settings }] : [])
+		{ href: base, label: m.list_tab_list(), icon: List },
+		{ href: `${base}/board`, label: m.list_tab_board(), icon: SquareKanban },
+		{ href: `${base}/timeline`, label: m.list_tab_timeline(), icon: ChartGantt },
+		...(data.isAdmin
+			? [{ href: `${base}/settings`, label: m.list_tab_settings(), icon: Settings }]
+			: [])
 	]);
 	const current = $derived(tabs.find((t) => t.href === page.url.pathname));
 	const plain = (md: string) =>
@@ -33,17 +36,17 @@
 					<p class="page-desc">{plain(data.project.description)}</p>
 				{/if}
 			</div>
-			{#if !data.project.archivedAt && data.canCreateIssue && current.label !== '設定'}
-				<a href={`${base}/issues/new`} class="btn btn-primary"><Plus />新規課題</a>
+			{#if !data.project.archivedAt && data.canCreateIssue && current.href !== `${base}/settings`}
+				<a href={`${base}/issues/new`} class="btn btn-primary"><Plus />{m.list_new_issue()}</a>
 			{/if}
 		</div>
 		{#if data.project.archivedAt}
 			<div role="status" class="alert">
 				<Archive />
-				<div>このプロジェクトはアーカイブ済みです（閲覧のみ）。</div>
+				<div>{m.list_archived_readonly()}</div>
 			</div>
 		{/if}
-		<nav aria-label="プロジェクト内タブ" class="tabs">
+		<nav aria-label={m.list_tabs_label()} class="tabs">
 			{#each tabs as t (t.href)}
 				<a href={t.href} class="tab" aria-current={t === current ? 'page' : undefined}>
 					<t.icon size={16} />{t.label}

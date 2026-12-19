@@ -7,10 +7,10 @@
 		collectExport,
 		collectIds,
 		EXPORT_MAX_ISSUES,
-		ExportListChangedError,
-		overLimitMessage
+		ExportListChangedError
 	} from '#lib/issue-export.ts';
 	import { downloadFile } from '#lib/download.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { encodeShiftJis } from '#lib/shift-jis.ts';
 	import {
 		exportComments,
@@ -49,16 +49,14 @@
 	const failure = (err: unknown) => {
 		if (err instanceof ExportListChangedError) return err.message;
 		const { status, body } = (err ?? {}) as { status?: number; body?: { message?: string } };
-		return (status === 400 || status === 403) && body?.message
-			? body.message
-			: 'CSV を出力できませんでした。もう一度お試しください';
+		return (status === 400 || status === 403) && body?.message ? body.message : m.export_failed();
 	};
 
 	async function run() {
 		const key = project.key;
 		// 一覧の件数で上限を超えるとわかっていれば、ID を取りに行かない（サーバーも上限を確かめる）
 		if (total > EXPORT_MAX_ISSUES) {
-			message = overLimitMessage(EXPORT_MAX_ISSUES);
+			message = m.export_over_limit({ max: EXPORT_MAX_ISSUES.toLocaleString('en-US') });
 			return;
 		}
 		const own = new AbortController();
@@ -96,8 +94,7 @@
 				// UTF-8 は先頭に BOM を付ける（Excel が UTF-8 と判断できるように）
 				downloadFile(['\ufeff', csv], filename, 'text/csv');
 			}
-			if (replaced > 0)
-				notice = `Shift_JIS にない文字 ${count(replaced)} 個を「?」にしました。UTF-8 なら、そのまま出せます`;
+			if (replaced > 0) notice = m.export_replaced({ count: count(replaced) });
 			else dialog?.close();
 		} catch (err) {
 			if (!own.signal.aborted) message = failure(err);
@@ -110,18 +107,18 @@
 
 <dialog bind:this={dialog} aria-labelledby={titleId} onclose={() => controller?.abort()}>
 	<header>
-		<h2 id={titleId}>CSV 出力</h2>
-		<button type="button" class="close" aria-label="閉じる" onclick={() => dialog?.close()}>
+		<h2 id={titleId}>{m.list_export_csv()}</h2>
+		<button type="button" class="close" aria-label={m.list_close()} onclick={() => dialog?.close()}>
 			<X />
 		</button>
 	</header>
 	<div class="body">
-		<p>今の絞り込みと並び順の {count(total)} 件を出力します</p>
+		<p>{m.export_summary({ count: count(total) })}</p>
 		<fieldset>
-			<legend class="label">文字コード</legend>
+			<legend class="label">{m.export_encoding()}</legend>
 			<label>
 				<input type="radio" name="encoding" value="sjis" bind:group={encoding} disabled={running} />
-				Shift_JIS（Excel 向け）
+				{m.export_sjis()}
 			</label>
 			<label>
 				<input type="radio" name="encoding" value="utf8" bind:group={encoding} disabled={running} />
@@ -131,7 +128,9 @@
 		{#if progress}
 			<div class="progress">
 				<progress max={Math.max(progress.total, 1)} value={progress.done}></progress>
-				<span class="tabular-nums">{count(progress.done)} / {count(progress.total)} 件</span>
+				<span class="tabular-nums">
+					{m.list_progress({ done: count(progress.done), total: count(progress.total) })}
+				</span>
 			</div>
 		{/if}
 		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
@@ -139,9 +138,11 @@
 	</div>
 	<div class="actions">
 		<button type="button" class="btn btn-outline" onclick={() => dialog?.close()}>
-			キャンセル
+			{m.list_cancel()}
 		</button>
-		<button type="button" class="btn btn-primary" disabled={running} onclick={run}>出力</button>
+		<button type="button" class="btn btn-primary" disabled={running} onclick={run}>
+			{m.export_submit()}
+		</button>
 	</div>
 </dialog>
 

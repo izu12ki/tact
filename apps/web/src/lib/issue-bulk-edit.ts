@@ -5,7 +5,7 @@
 export const BULK_EDIT_MAX = 500;
 /** 1 回のリクエストで変える課題の数 */
 export const BULK_EDIT_CHUNK = 25;
-/** 上限を超えたときの文言（サーバーと画面で使う） */
+/** 上限を超えたときの文言（サーバーで使う。画面は表示言語の bulk_over_limit を出す） */
 export const BULK_EDIT_OVER_LIMIT = '500 件を超えています。絞り込んでください';
 
 /** 選択を保つときに見ない、課題一覧の URL のクエリ（ページと並び順） */
