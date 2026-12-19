@@ -2,6 +2,7 @@ import { and, asc, desc, eq, isNull, or, sql, type SQL, type SQLWrapper } from '
 import { inList, insertChunks } from '../db/limits';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize, type Role } from '../authz';
 import type { AppContext, BaseContext } from '../context';
 import type { DB } from '../db';
@@ -25,14 +26,10 @@ import { credentialUserInserts } from './credentials';
 import { byProjectId, type ProjectCond } from './project-access';
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const INVALID_INVITE = '招待リンクが無効か、期限切れです。管理者に再発行を依頼してください';
-const NO_PROJECT_OR_TEAM_LEFT =
-	'この招待の参加プロジェクトとチームがなくなりました。招待を取り消して、招待し直してください';
-const NO_PROJECT_OR_TEAM = '参加プロジェクトかチームを選択してください';
 
 const CreateInput = v.object({
 	email: EmailSchema,
-	role: v.picklist(['admin', 'member', 'guest', 'viewer'], 'ロールを選択してください'),
+	role: v.picklist(['admin', 'member', 'guest', 'viewer'], () => m.error_role_required()),
 	projectIds: v.optional(v.array(v.string()), []),
 	teamIds: v.optional(v.array(v.string()), []),
 	name: v.optional(v.union([v.literal(''), NameSchema]), '')
@@ -88,7 +85,7 @@ function withInherited(
 ) {
 	const merged = [...rows];
 	for (const r of [...from.values()].flat()) {
-		if (!merged.some((m) => m.id === r.id)) merged.push(r);
+		if (!merged.some((x) => x.id === r.id)) merged.push(r);
 	}
 	return merged;
 }
@@ -138,7 +135,8 @@ export async function createInvitation(
 	const projectIds = [...new Set(data.projectIds.filter(Boolean))];
 	const teamIds = [...new Set(data.teamIds.filter(Boolean))];
 	if (data.role !== 'admin' && projectIds.length === 0 && teamIds.length === 0) {
-		throw new AppError('validation', NO_PROJECT_OR_TEAM, { projectIds: [NO_PROJECT_OR_TEAM] });
+		const message = m.error_invite_no_project_or_team();
+		throw new AppError('validation', message, { projectIds: [message] });
 	}
 	// 空の一覧で絞ると常に偽になり、表は読まない（inList）
 	const [projectRows, teamRows] = await ctx.readBatch([
@@ -149,21 +147,18 @@ export async function createInvitation(
 		ctx.db.select({ id: team.id, name: team.name }).from(team).where(inList(team.id, teamIds))
 	]);
 	if (projectRows.length !== projectIds.length) {
-		throw new AppError('validation', 'プロジェクトが見つかりません', {
-			projectIds: ['プロジェクトが見つかりません']
-		});
+		const message = m.error_project_not_found();
+		throw new AppError('validation', message, { projectIds: [message] });
 	}
 	if (teamRows.length !== teamIds.length) {
-		throw new AppError('validation', 'チームが見つかりません', {
-			teamIds: ['チームが見つかりません']
-		});
+		const message = m.error_team_not_found();
+		throw new AppError('validation', message, { teamIds: [message] });
 	}
 	const [existing] = await ctx.db
 		.select({ id: user.id })
 		.from(user)
 		.where(eq(user.email, data.email));
-	if (existing)
-		throw new AppError('conflict', 'このメールアドレスのユーザーは既に登録されています');
+	if (existing) throw new AppError('conflict', m.error_invite_email_taken());
 
 	// 同じメールの未承諾の招待は、新しいリンク 1 つにまとめる（古いリンクは使えなくなる）。
 	// 期限内の招待の参加プロジェクトとチームは引き継ぎ、別のプロジェクトから招待しても前に招待された
@@ -237,7 +232,9 @@ export async function createInvitation(
 		} catch (e) {
 			console.error('invitation mail failed', e);
 			const reason = mailFailureReason(e);
-			mailError = `招待メールを送れませんでした。${reason ? `${reason}。` : ''}`;
+			mailError = reason
+				? m.error_invite_mail_failed_reason({ reason })
+				: m.error_invite_mail_failed();
 		}
 	}
 	return { url, mail, mailError };
@@ -248,7 +245,7 @@ async function findPending(ctx: AppContext, invitationId: string) {
 		.select()
 		.from(invitation)
 		.where(and(eq(invitation.id, invitationId), isNull(invitation.acceptedAt)));
-	if (!row) throw new AppError('not_found', '招待が見つかりません');
+	if (!row) throw new AppError('not_found', m.error_invite_not_found());
 	return row;
 }
 
@@ -264,7 +261,7 @@ export async function reissueInvitation(
 	const teamIds = (refs.teams.get(row.id) ?? []).map((t) => t.id);
 	// 選んでいたチームを消した招待は空になる。再発行の画面には選ぶ欄がないので、作り直しを案内する
 	if (row.role !== 'admin' && projectIds.length === 0 && teamIds.length === 0) {
-		throw new AppError('validation', NO_PROJECT_OR_TEAM_LEFT);
+		throw new AppError('validation', m.error_invite_no_projects_left());
 	}
 	const { url } = await createInvitation(
 		ctx,
@@ -402,8 +399,8 @@ export async function acceptInvitation(
 ): Promise<{ email: string }> {
 	const data = parse(AcceptInput, input);
 	const inv = await findValidByToken(base.db, data.token);
-	if (!inv) throw new AppError('not_found', INVALID_INVITE);
-	const duplicate = new AppError('conflict', 'このメールアドレスのユーザーは既に登録されています');
+	if (!inv) throw new AppError('not_found', m.error_invite_invalid());
+	const duplicate = new AppError('conflict', m.error_invite_email_taken());
 	const [dup] = await base.db.select({ id: user.id }).from(user).where(eq(user.email, inv.email));
 	if (dup) throw duplicate;
 	const passwordHash = await base.hashPassword(data.passwordKey);
@@ -415,7 +412,7 @@ export async function acceptInvitation(
 		.set({ acceptedAt: new Date() })
 		.where(and(eq(invitation.id, inv.id), isNull(invitation.acceptedAt)))
 		.returning({ id: invitation.id });
-	if (claimed.length === 0) throw new AppError('not_found', INVALID_INVITE);
+	if (claimed.length === 0) throw new AppError('not_found', m.error_invite_invalid());
 	const { id: userId, statements } = credentialUserInserts(base.db, {
 		name: data.name,
 		email: inv.email,
