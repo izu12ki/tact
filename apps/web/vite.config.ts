@@ -4,6 +4,8 @@ import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
 import adapter from '@sveltejs/adapter-cloudflare';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { paraglideVitePlugin } from '@inlang/paraglide-js';
+import { PARAGLIDE_OPTIONS } from './paraglide.config.ts';
 import { inlineScriptHashes } from '#lib/csp-hash.ts';
 
 // SvelteKit の runtime/server の一部はモジュールの評価時に node:fs・node:util などを読み込む。
@@ -124,6 +126,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
 	return {
 		plugins: [
 			lazyKitBuiltins(),
+			paraglideVitePlugin(PARAGLIDE_OPTIONS),
 			tailwindcss(),
 			sveltekit({
 				experimental: { remoteFunctions: true },

@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { navigating } from '$app/state';
+	import { m } from '#lib/paraglide/messages.js';
 </script>
 
 {#if navigating.to}
-	<div class="nav-progress" role="progressbar" aria-label="読み込み中"></div>
+	<div class="nav-progress" role="progressbar" aria-label={m.shell_loading()}></div>
 {/if}
 
 <style>

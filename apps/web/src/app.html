@@ -22,6 +22,9 @@
 					f = localStorage.getItem('font-size');
 				} catch (e) {}
 				if (f === 'large' || f === 'xlarge') document.documentElement.dataset.fontSize = f;
+				// 表示言語（Cookie の locale。paraglide.config.ts）を lang に入れる（読み上げや字形の選び方に使われる）
+				var l = document.cookie.match(/(?:^|;\s*)locale=([^;]*)/);
+				if (l && l[1] === 'en') document.documentElement.lang = 'en';
 			})();
 		</script>
 		<link rel="preconnect" href="https://fonts.googleapis.com" />

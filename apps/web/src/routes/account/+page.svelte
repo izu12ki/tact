@@ -12,11 +12,17 @@
 	import { API_KEY_RESTRICTED_EXISTING_NOTE, API_KEY_RESTRICTED_NOTE } from '#lib/heavy-ops.ts';
 	import { formatDate, formatDateTime } from '#lib/labels.ts';
 	import { toast } from '#lib/toast.svelte.ts';
+	import { LOCALE_NAMES, saveLocale } from '#lib/locale.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale, locales } from '#lib/paraglide/runtime.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
 
 	onMount(() => fontSize.init());
+
+	// 言語を変えると saveLocale が Cookie に書いて画面を読み込み直すので、表示中は変わらない
+	const currentLocale = getLocale();
 
 	// 選択肢の見本「あ」は、今の設定に関係なく大きさの違いがわかるように見せる
 	const SAMPLE_PX = { normal: 15, large: 18, xlarge: 21 } as const;
@@ -221,6 +227,28 @@
 					/>
 					<span class="sample" style:font-size="{SAMPLE_PX[s.value]}px">あ</span>
 					{s.label}
+				</label>
+			{/each}
+		</div>
+	</div>
+
+	<div class="card">
+		<div class="card-head">
+			<h2 class="card-title" id="locale-title">{m.account_language_title()}</h2>
+			<p class="card-desc">{m.account_language_desc()}</p>
+			<p class="card-desc">{m.account_language_partial()}</p>
+		</div>
+		<div class="sizes" role="radiogroup" aria-labelledby="locale-title">
+			{#each locales as l (l)}
+				<label class="size" lang={l}>
+					<input
+						type="radio"
+						name="locale"
+						value={l}
+						checked={currentLocale === l}
+						onchange={() => saveLocale(l)}
+					/>
+					{LOCALE_NAMES[l]}
 				</label>
 			{/each}
 		</div>

@@ -12,6 +12,7 @@
 	import ThemeToggle from '#lib/components/ThemeToggle.svelte';
 	import ImageLightbox from '#lib/components/ImageLightbox.svelte';
 	import Toaster from '#lib/components/Toaster.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -68,34 +69,35 @@
 	type Crumb = { label: string; href?: string };
 	const crumbs = $derived.by((): Crumb[] => {
 		const path = page.url.pathname;
-		const home = { label: 'プロジェクト', href: '/' };
-		if (path === '/admin/projects/new') return [home, { label: '新規プロジェクト' }];
-		if (path.startsWith('/admin/users')) return [{ label: '管理' }, { label: 'ユーザー' }];
-		if (path === '/admin/teams') return [{ label: '管理' }, { label: 'チーム' }];
+		const home = { label: m.nav_projects(), href: '/' };
+		if (path === '/admin/projects/new') return [home, { label: m.crumb_new_project() }];
+		if (path.startsWith('/admin/users'))
+			return [{ label: m.nav_admin() }, { label: m.nav_users() }];
+		if (path === '/admin/teams') return [{ label: m.nav_admin() }, { label: m.nav_teams() }];
 		if (path.startsWith('/admin/teams/'))
-			return [{ label: '管理' }, { label: 'チーム', href: '/admin/teams' }];
-		if (path === '/admin/settings') return [{ label: '管理' }, { label: '設定' }];
-		if (path === '/account') return [{ label: 'アカウント' }];
-		if (path === '/notifications') return [{ label: '通知' }];
-		if (path === '/issues') return [{ label: '自分の課題' }];
-		if (path === '/watching') return [{ label: 'ウォッチ中' }];
-		if (path === '/emoji') return [{ label: 'カスタム絵文字' }];
+			return [{ label: m.nav_admin() }, { label: m.nav_teams(), href: '/admin/teams' }];
+		if (path === '/admin/settings') return [{ label: m.nav_admin() }, { label: m.nav_settings() }];
+		if (path === '/account') return [{ label: m.nav_account() }];
+		if (path === '/notifications') return [{ label: m.nav_notifications() }];
+		if (path === '/issues') return [{ label: m.nav_my_issues() }];
+		if (path === '/watching') return [{ label: m.nav_watching() }];
+		if (path === '/emoji') return [{ label: m.nav_custom_emoji() }];
 		if (/^\/projects\/[^/]+\/attachments\/[^/]+$/.test(path))
-			return [home, { label: '添付ファイル' }];
+			return [home, { label: m.crumb_attachments() }];
 		const project = page.data.project as { key: string; name: string } | undefined;
 		if (project) {
 			const base = `/projects/${project.key}`;
 			const pc = { label: project.name, href: base };
 			const rest = path.slice(base.length);
-			if (rest === '/board') return [home, pc, { label: 'ボード' }];
-			if (rest === '/timeline') return [home, pc, { label: 'タイムライン' }];
-			if (rest === '/settings') return [home, pc, { label: '設定' }];
-			if (rest === '/issues/new') return [home, pc, { label: '新規課題' }];
-			const m = rest.match(/^\/issues\/(\d+)$/);
-			if (m) return [home, pc, { label: `${project.key}-${m[1]}` }];
-			return [home, pc, { label: '課題一覧' }];
+			if (rest === '/board') return [home, pc, { label: m.crumb_board() }];
+			if (rest === '/timeline') return [home, pc, { label: m.crumb_timeline() }];
+			if (rest === '/settings') return [home, pc, { label: m.nav_settings() }];
+			if (rest === '/issues/new') return [home, pc, { label: m.crumb_new_issue() }];
+			const issueNo = rest.match(/^\/issues\/(\d+)$/)?.[1];
+			if (issueNo) return [home, pc, { label: `${project.key}-${issueNo}` }];
+			return [home, pc, { label: m.crumb_issues() }];
 		}
-		return [{ label: 'プロジェクト' }];
+		return [{ label: m.nav_projects() }];
 	});
 </script>
 
@@ -124,14 +126,14 @@
 				<button
 					type="button"
 					class="icon-btn"
-					aria-label="サイドバーを開閉"
+					aria-label={m.shell_toggle_sidebar()}
 					aria-expanded={isMobile.current ? mobileOpen : sidebarOpen}
 					onclick={toggleSidebar}
 				>
 					<PanelLeft />
 				</button>
 				<span class="divider"></span>
-				<nav aria-label="パンくずリスト" class="crumbs">
+				<nav aria-label={m.shell_breadcrumbs()} class="crumbs">
 					{#each crumbs as c, i (i)}
 						{#if i > 0}<ChevronRight size={14} color="var(--muted-foreground)" />{/if}
 						{#if c.href && i < crumbs.length - 1}
