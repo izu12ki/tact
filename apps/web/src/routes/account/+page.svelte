@@ -9,7 +9,6 @@
 	import UserAvatar from '#lib/components/UserAvatar.svelte';
 	import { MAX_ROMAJI_LENGTH, shrinkAvatar } from '#lib/avatar.ts';
 	import { FONT_SIZES, fontSize } from '#lib/font-size.svelte.ts';
-	import { API_KEY_RESTRICTED_EXISTING_NOTE, API_KEY_RESTRICTED_NOTE } from '#lib/heavy-ops.ts';
 	import { formatDate, formatDateTime } from '#lib/labels.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import { LOCALE_NAMES, saveLocale } from '#lib/locale.ts';
@@ -374,7 +373,7 @@
 			{/if}
 			{#if !data.canCreateApiKey}
 				<p class="hint" role="note">
-					{API_KEY_RESTRICTED_NOTE}。{#if data.apiKeys.length}{API_KEY_RESTRICTED_EXISTING_NOTE}。{/if}
+					{m.account_api_restricted_note()}{#if data.apiKeys.length}{m.account_api_restricted_existing()}{/if}
 				</p>
 			{:else}
 				<form method="POST" action="?/createApiKey" use:enhance class="flex items-end gap-3">

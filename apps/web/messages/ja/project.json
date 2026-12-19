@@ -181,5 +181,6 @@
 	"pager_next": "次へ",
 	"pager_page": "{page} ページ目",
 	"select_placeholder": "選択してください",
-	"select_no_options": "選択肢がありません"
+	"select_no_options": "選択肢がありません",
+	"timeline_weekday_letters": "日月火水木金土"
 }

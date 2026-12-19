@@ -4,7 +4,6 @@
 	import ConfirmAction from '#lib/components/ConfirmAction.svelte';
 	import {
 		CUSTOM_FIELD_TYPES,
-		CUSTOM_FIELD_TYPE_LABEL,
 		MAX_CUSTOM_FIELDS,
 		hasItems,
 		type CustomFieldDef,
@@ -13,6 +12,19 @@
 	import { enhance } from '#lib/forms.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import CustomFieldItemsEditor from './CustomFieldItemsEditor.svelte';
+
+	/** 形式の画面に出す名前 */
+	const TYPE_MESSAGE: Record<CustomFieldType, () => string> = {
+		text: m.settings_cf_type_text,
+		textarea: m.settings_cf_type_textarea,
+		number: m.settings_cf_type_number,
+		date: m.settings_cf_type_date,
+		select: m.settings_cf_type_select,
+		multiSelect: m.settings_cf_type_multi_select,
+		checkbox: m.settings_cf_type_checkbox,
+		radio: m.settings_cf_type_radio
+	};
+	const typeLabel = (t: CustomFieldType) => TYPE_MESSAGE[t]();
 
 	let {
 		customFields,
@@ -108,7 +120,7 @@
 							>
 								<input type="hidden" name="id" value={f.id} />
 								<p class="text-[0.8125rem] text-muted-foreground">
-									{m.settings_cf_type_fixed({ type: CUSTOM_FIELD_TYPE_LABEL[f.type] })}
+									{m.settings_cf_type_fixed({ type: typeLabel(f.type) })}
 								</p>
 								<div class="field">
 									<label class="label" for={`cf-name-${f.id}`}>{m.settings_cf_name()}</label>
@@ -153,8 +165,8 @@
 						<span class="min-w-0 flex-1 truncate">{f.name}</span>
 					{/if}
 					<span class="row-meta min-w-0 shrink truncate text-[0.8125rem] text-muted-foreground">
-						{CUSTOM_FIELD_TYPE_LABEL[f.type]}{f.required ? ` · ${m.settings_cf_required()}` : ''}{f
-							.issueTypeIds.length > 0
+						{typeLabel(f.type)}{f.required ? ` · ${m.settings_cf_required()}` : ''}{f.issueTypeIds
+							.length > 0
 							? ` · ${noLiveType(f) ? m.settings_cf_no_live_type() : typeNames(f.issueTypeIds)}`
 							: ''}
 					</span>
@@ -220,7 +232,7 @@
 						<label class="label" for="cf-type">{m.settings_cf_type()}</label>
 						<select class="input" id="cf-type" name="type" bind:value={newType}>
 							{#each CUSTOM_FIELD_TYPES as t (t)}
-								<option value={t}>{CUSTOM_FIELD_TYPE_LABEL[t]}</option>
+								<option value={t}>{typeLabel(t)}</option>
 							{/each}
 						</select>
 					</div>

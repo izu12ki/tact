@@ -30,7 +30,7 @@
 	"crumb_issues": "課題一覧",
 	"account_language_title": "言語",
 	"account_language_desc": "画面の表示言語です。この端末のブラウザに保存されます",
-	"account_language_partial": "英語の翻訳は途中です。まだ日本語のままの画面があります",
+	"account_language_partial": "エラー・通知・メールと、プロジェクトに最初から入るステータスや種別の名前は、まだ日本語のままです",
 	"status_todo": "未着手",
 	"status_in_progress": "進行中",
 	"status_in_review": "レビュー",

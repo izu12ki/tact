@@ -501,5 +501,15 @@
 	"admin_settings_bulk_edit_desc": "Changing 500 issues at once writes several thousand rows.",
 	"admin_new_project_title": "New project",
 	"admin_new_project_desc": "You can invite members after creating it.",
-	"admin_new_project_key_hint": "{rule}. Used as the prefix of issue numbers (you can change it later in the project settings)."
+	"admin_new_project_key_hint": "{rule}. Used as the prefix of issue numbers (you can change it later in the project settings).",
+	"settings_cf_type_text": "Text",
+	"settings_cf_type_textarea": "Paragraph",
+	"settings_cf_type_number": "Number",
+	"settings_cf_type_date": "Date",
+	"settings_cf_type_select": "Single select",
+	"settings_cf_type_multi_select": "Multi-select",
+	"settings_cf_type_checkbox": "Checkboxes",
+	"settings_cf_type_radio": "Radio buttons",
+	"settings_status_max": "A project can have up to {max} statuses.",
+	"import_mail_plan_restricted": "On the Workers Free plan, Cloudflare Email Sending can only send to addresses added and verified in your Cloudflare account (Email Routing destination addresses)"
 }

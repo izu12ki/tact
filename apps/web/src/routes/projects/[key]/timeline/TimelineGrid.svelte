@@ -79,7 +79,8 @@
 	}
 	/** 伸縮の取っ手をバーの内側にも 4px ずつ入れて、なお掴める中央が残る最小のバー幅。これより短いバーでは取っ手を外側だけに置く */
 	const MIN_GRIP_W = 24;
-	const WEEKDAYS = '日月火水木金土';
+	// 曜日の 1 文字（日曜から）。言語を変えると読み込み直すので、描くたびに引かなくてよい
+	const WEEKDAYS = m.timeline_weekday_letters();
 	const cells = $derived(dayCells(range));
 	const wide = $derived(range.dayWidth >= 24);
 	const months = $derived(

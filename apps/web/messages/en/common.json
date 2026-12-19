@@ -30,7 +30,7 @@
 	"crumb_issues": "Issues",
 	"account_language_title": "Language",
 	"account_language_desc": "The language of the screens. Saved in this browser on this device.",
-	"account_language_partial": "The English translation is in progress. Some screens are still in Japanese.",
+	"account_language_partial": "Error messages, notifications, emails, and the default status and issue type names of projects are still in Japanese.",
 	"status_todo": "To do",
 	"status_in_progress": "In progress",
 	"status_in_review": "In review",

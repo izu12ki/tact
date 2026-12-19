@@ -16,7 +16,7 @@
 		Tag,
 		Trash2
 	} from '@lucide/svelte';
-	import { PROJECT_STATUS_MAX, STATUS_MAX_MESSAGE } from '#lib/board-limits.ts';
+	import { PROJECT_STATUS_MAX } from '#lib/board-limits.ts';
 	import AddUsersForm from '#lib/components/AddUsersForm.svelte';
 	import CheckListForm from '#lib/components/CheckListForm.svelte';
 	import ColorPicker from '#lib/components/ColorPicker.svelte';
@@ -610,7 +610,7 @@
 			{/each}
 		</ul>
 		{#if writable && data.statuses.length >= PROJECT_STATUS_MAX}
-			<p class="hint">{STATUS_MAX_MESSAGE}</p>
+			<p class="hint">{m.settings_status_max({ max: PROJECT_STATUS_MAX })}</p>
 		{:else if writable}
 			<form method="POST" action="?/addStatus" use:enhance class="grid gap-3">
 				<div class="grid items-end gap-3" style="grid-template-columns: minmax(0, 1fr) auto">

@@ -271,5 +271,6 @@
 	"pager_next": "Next",
 	"pager_page": "Page {page}",
 	"select_placeholder": "Select",
-	"select_no_options": "No options"
+	"select_no_options": "No options",
+	"timeline_weekday_letters": "SMTWTFS"
 }

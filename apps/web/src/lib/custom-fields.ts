@@ -15,17 +15,6 @@ export const CUSTOM_FIELD_TYPES = [
 ] as const;
 export type CustomFieldType = (typeof CUSTOM_FIELD_TYPES)[number];
 
-export const CUSTOM_FIELD_TYPE_LABEL: Record<CustomFieldType, string> = {
-	text: '文字列',
-	textarea: '文章',
-	number: '数値',
-	date: '日付',
-	select: '単一リスト',
-	multiSelect: '複数リスト',
-	checkbox: 'チェックボックス',
-	radio: 'ラジオ'
-};
-
 export type CustomFieldItem = { id: string; name: string };
 export type CustomFieldDef = {
 	id: string;

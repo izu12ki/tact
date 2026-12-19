@@ -118,5 +118,7 @@
 	"emoji_delete_confirm": "削除する",
 	"emoji_delete_label": ":{name}: を削除",
 	"emoji_delete": "削除",
-	"emoji_no_match": "該当する絵文字はありません"
+	"emoji_no_match": "該当する絵文字はありません",
+	"account_api_restricted_note": "管理者が API キーを使えるロールを限っているため、新しいキーは作れません。",
+	"account_api_restricted_existing": "今あるキーも使えません（無効化はできます）。"
 }

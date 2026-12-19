@@ -377,5 +377,15 @@
 	"admin_settings_bulk_edit_desc": "500 件をまとめて変えると、数千行の書き込みが発生します",
 	"admin_new_project_title": "新規プロジェクト",
 	"admin_new_project_desc": "作成後に参加者を招待できます",
-	"admin_new_project_key_hint": "{rule}。課題番号の接頭辞になります（あとから設定画面で変えられます）。"
+	"admin_new_project_key_hint": "{rule}。課題番号の接頭辞になります（あとから設定画面で変えられます）。",
+	"settings_cf_type_text": "文字列",
+	"settings_cf_type_textarea": "文章",
+	"settings_cf_type_number": "数値",
+	"settings_cf_type_date": "日付",
+	"settings_cf_type_select": "単一リスト",
+	"settings_cf_type_multi_select": "複数リスト",
+	"settings_cf_type_checkbox": "チェックボックス",
+	"settings_cf_type_radio": "ラジオ",
+	"settings_status_max": "ステータスは1つのプロジェクトに{max}個までです",
+	"import_mail_plan_restricted": "Cloudflare Email Sending は Workers の無料プランだと、Cloudflare アカウントに登録して確認したアドレス（Email Routing の Destination addresses）にしか送れません"
 }

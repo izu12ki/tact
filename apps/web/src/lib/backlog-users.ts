@@ -1,7 +1,6 @@
 // Backlog のユーザー CSV の読み込み。ブラウザとサーバーの両方で使う（$lib/server を import しない）。
 import { columnIndex, parseCsv } from '#lib/csv.ts';
 import type { ROLE_LABEL } from '#lib/labels.ts';
-import { MAIL_PLAN_RESTRICTED } from '#lib/mail.ts';
 import { m } from '#lib/paraglide/messages.js';
 
 export type ImportRole = keyof typeof ROLE_LABEL;
@@ -160,7 +159,7 @@ export function formatImportResult(r: UserImportResult): string {
 					count: r.mailFailed.length,
 					people: people(r.mailFailed),
 					restricted: r.mailRestricted
-						? m.import_users_result_mail_restricted({ reason: MAIL_PLAN_RESTRICTED })
+						? m.import_users_result_mail_restricted({ reason: m.import_mail_plan_restricted() })
 						: ''
 				})
 			: '';

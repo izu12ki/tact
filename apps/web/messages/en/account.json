@@ -118,5 +118,7 @@
 	"emoji_delete_confirm": "Delete",
 	"emoji_delete_label": "Delete :{name}:",
 	"emoji_delete": "Delete",
-	"emoji_no_match": "No matching emoji."
+	"emoji_no_match": "No matching emoji.",
+	"account_api_restricted_note": "An admin has limited which roles can use API keys, so you can't create new keys.",
+	"account_api_restricted_existing": " Your existing keys can't be used either (you can still revoke them)."
 }
