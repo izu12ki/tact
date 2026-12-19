@@ -7,6 +7,7 @@
 // 消す親を指す子の列には索引があり、外部キーの走査で子の表を全部読まない（db/fk-index.test.ts）。
 // 書き込みは 1 回の batch（1 往復・1 トランザクション）。R2 の添付は D1 から消した後に消す。Webhook は送らない
 import { and, count, eq, isNotNull, type SQL } from 'drizzle-orm';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import { inList } from '../db/limits';
@@ -25,7 +26,7 @@ async function requirePurgeTarget(ctx: AppContext, key: string): Promise<Project
 
 /** プロジェクトの完全削除・課題をすべて完全に削除は、確認にプロジェクトのキーを打たせる（JS なしの送信でも確かめる） */
 function assertConfirmed(p: ProjectRow, confirm: string): void {
-	if (confirm !== p.key) throw new AppError('validation', 'プロジェクトのキーが一致しません');
+	if (confirm !== p.key) throw new AppError('validation', m.error_purge_key_mismatch());
 }
 
 /**
@@ -68,7 +69,7 @@ export async function purgeDeletedIssues(
 	target: number | 'all'
 ): Promise<{ count: number }> {
 	if (target !== 'all' && !(Number.isSafeInteger(target) && target > 0)) {
-		throw new AppError('validation', '課題の番号が正しくありません');
+		throw new AppError('validation', m.error_purge_issue_number());
 	}
 	const p = await requirePurgeTarget(ctx, key);
 	const cond = and(

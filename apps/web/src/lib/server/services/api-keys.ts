@@ -1,6 +1,7 @@
 import { and, count, desc, eq, isNull, ne } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize, authorizeHeavy, authorizeHeavyRole, canHeavy, type Actor } from '../authz';
 import type { AppContext, BaseContext } from '../context';
 import type { DB } from '../db';
@@ -27,8 +28,8 @@ const CreateInput = v.object({
 	name: v.pipe(
 		v.string(),
 		v.trim(),
-		v.minLength(1, 'キー名を入力してください'),
-		v.maxLength(50, 'キー名は50文字以内で入力してください')
+		v.minLength(1, () => m.error_api_key_name_required()),
+		v.maxLength(50, () => m.error_api_key_name_too_long())
 	)
 });
 
@@ -42,10 +43,7 @@ export async function createApiKey(ctx: AppContext, input: unknown): Promise<{ t
 		.from(apiKey)
 		.where(and(eq(apiKey.userId, ctx.actor.id), isNull(apiKey.revokedAt)));
 	if (active >= API_KEY_LIMIT) {
-		throw new AppError(
-			'validation',
-			`API キーは 1 人 ${API_KEY_LIMIT} 本までです。使っていないキーを無効化してください`
-		);
+		throw new AppError('validation', m.error_api_key_limit({ max: API_KEY_LIMIT }));
 	}
 	const token = TOKEN_PREFIX + randomToken();
 	await ctx.db.insert(apiKey).values({
@@ -85,7 +83,7 @@ export async function revokeApiKey(ctx: AppContext, id: string): Promise<void> {
 		.set({ revokedAt: new Date() })
 		.where(and(eq(apiKey.id, id), eq(apiKey.userId, ctx.actor.id), isNull(apiKey.revokedAt)))
 		.returning({ id: apiKey.id });
-	if (rows.length === 0) throw new AppError('not_found', 'APIキーが見つかりません');
+	if (rows.length === 0) throw new AppError('not_found', m.error_api_key_not_found());
 }
 
 /**
