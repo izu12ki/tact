@@ -12,6 +12,7 @@ import {
 	type UserImportResult,
 	type UserImportSkip
 } from '#lib/backlog-users.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { authorize } from '../authz';
 import type { AppContext } from '../context';
 import { invitation, project, projectMember, user } from '../db/schema';
@@ -119,8 +120,8 @@ async function buildPlan(ctx: AppContext, rows: BacklogUserRow[]): Promise<UserI
 						)
 					);
 	const joined = new Map<string, Set<string>>();
-	for (const m of members) {
-		joined.set(m.userId, (joined.get(m.userId) ?? new Set()).add(m.projectId));
+	for (const pm of members) {
+		joined.set(pm.userId, (joined.get(pm.userId) ?? new Set()).add(pm.projectId));
 	}
 
 	const pending =
@@ -224,7 +225,7 @@ export async function importUsers(ctx: AppContext, input: unknown): Promise<User
 
 	// 画面は IMPORT_CHUNK 人ずつ分けて送る（Workers の無料プランの、1 リクエストの問い合わせ・メール送信の上限のため）
 	if (invites.length + joins.length > IMPORT_CHUNK) {
-		throw new AppError('validation', `一度に送れるのは${IMPORT_CHUNK}人までです`);
+		throw new AppError('validation', m.error_import_users_chunk({ max: IMPORT_CHUNK }));
 	}
 
 	const work = write(ctx, joins, invites);
