@@ -2,6 +2,7 @@
 import { columnIndex, parseCsv } from '#lib/csv.ts';
 import type { ROLE_LABEL } from '#lib/labels.ts';
 import { MAIL_PLAN_RESTRICTED } from '#lib/mail.ts';
+import { m } from '#lib/paraglide/messages.js';
 
 export type ImportRole = keyof typeof ROLE_LABEL;
 
@@ -33,17 +34,13 @@ export function readBacklogUsers(
 	const [header, ...lines] = parseCsv(text);
 	const index = columnIndex(header ?? [], COLUMNS);
 	if (!index) {
-		return {
-			ok: false,
-			message:
-				'Backlog のユーザー CSV ではないようです（「ハンドルネーム」「メールアドレス」「権限」「状態」「参加中のプロジェクトキー（アーカイブ済みを除く）」の列が必要です）'
-		};
+		return { ok: false, message: m.import_users_not_csv() };
 	}
 	// 表計算ソフトで保存し直すと、末尾に ",,,,," だけの行が付くことがある
 	const body = lines.filter((cells) => cells.some((c) => c.trim() !== ''));
-	if (body.length === 0) return { ok: false, message: 'CSV にユーザーがいません' };
+	if (body.length === 0) return { ok: false, message: m.import_users_empty() };
 	if (body.length > MAX_CSV_USERS) {
-		return { ok: false, message: '一度に読み込めるのは1000人までです' };
+		return { ok: false, message: m.import_users_too_many() };
 	}
 	const rows = body.map((cells, i): BacklogUserRow => {
 		const cell = (name: (typeof COLUMNS)[number]) => (cells[index[name]] ?? '').trim();
@@ -83,16 +80,19 @@ export type UserImportSkip =
 	| 'no_projects'
 	| 'unselected';
 
-export const SKIP_LABEL: Record<UserImportSkip, string> = {
-	inactive: 'Backlog で有効でない',
-	invalid_email: 'メールアドレスの形式が正しくない',
-	duplicate: 'CSV 内でメールアドレスが重複',
-	pending_invitation: '招待中（未承諾）',
-	disabled_user: 'このツールで無効になっている',
-	already_joined: '参加済み',
-	no_projects: '参加できるプロジェクトがない',
-	unselected: 'チェックを外した'
+/** 取り込まない理由の名前。並びは結果の内訳の順 */
+const SKIP_MESSAGE: Record<UserImportSkip, () => string> = {
+	inactive: m.import_users_skip_inactive,
+	invalid_email: m.import_users_skip_invalid_email,
+	duplicate: m.import_users_skip_duplicate,
+	pending_invitation: m.import_users_skip_pending_invitation,
+	disabled_user: m.import_users_skip_disabled_user,
+	already_joined: m.import_users_skip_already_joined,
+	no_projects: m.import_users_skip_no_projects,
+	unselected: m.import_users_skip_unselected
 };
+/** 取り込まない理由の画面に出す名前 */
+export const skipLabel = (reason: UserImportSkip): string => SKIP_MESSAGE[reason]();
 
 /** 結果に名前を出す人。name は CSV のハンドルネーム（空のことがある） */
 export interface ImportPerson {
@@ -113,16 +113,22 @@ export interface UserImportResult {
 }
 
 const people = (xs: ImportPerson[]) =>
-	xs.map((p) => (p.name ? `${p.name}（${p.email}）` : p.email)).join('、');
+	xs
+		.map((p) => (p.name ? m.admin_name_paren({ name: p.name, detail: p.email }) : p.email))
+		.join(m.admin_list_sep());
 
-/** 理由別の人数を SKIP_LABEL の定義順に「（参加済み 1、…）」の形にする。理由がなければ空文字 */
+/** 理由別の人数を SKIP_MESSAGE の定義順に「（参加済み 1、…）」の形にする。理由がなければ空文字 */
 function skipDetail(skipped: UserImportResult['skipped']): { total: number; detail: string } {
-	const reasons = (Object.keys(SKIP_LABEL) as UserImportSkip[])
+	const reasons = (Object.keys(SKIP_MESSAGE) as UserImportSkip[])
 		.filter((k) => (skipped[k] ?? 0) > 0)
-		.map((k) => ({ label: SKIP_LABEL[k], count: skipped[k] ?? 0 }));
+		.map((k) => ({ label: skipLabel(k), count: skipped[k] ?? 0 }));
 	const total = reasons.reduce((sum, x) => sum + x.count, 0);
 	const detail = reasons.length
-		? `（${reasons.map((x) => `${x.label} ${x.count}`).join('、')}）`
+		? m.import_users_skip_detail({
+				reasons: reasons
+					.map((x) => m.import_users_skip_item({ label: x.label, count: x.count }))
+					.join(m.admin_list_sep())
+			})
 		: '';
 	return { total, detail };
 }
@@ -134,22 +140,37 @@ export function formatImportPreview(p: {
 	skipped: UserImportResult['skipped'];
 }): string {
 	const { total, detail } = skipDetail(p.skipped);
-	if (p.invite + p.join === 0) return `取り込む人がいません${detail}`;
-	const head = `招待 ${p.invite} 人、参加の追加 ${p.join} 人`;
-	return total > 0 ? `${head}。取り込まない人 ${total} 人${detail}` : head;
+	if (p.invite + p.join === 0) return m.import_users_preview_none({ detail });
+	const head = m.import_users_preview_head({ invite: p.invite, join: p.join });
+	return total > 0 ? m.import_users_preview_skipped({ head, total, detail }) : head;
 }
 
 export function formatImportResult(r: UserImportResult): string {
 	const { total, detail } = skipDetail(r.skipped);
 	const invite =
 		r.inviteFailed.length > 0
-			? `。招待できなかった人 ${r.inviteFailed.length} 人: ${people(r.inviteFailed)}。CSV を読み込み直して確認してください`
+			? m.import_users_result_invite_failed({
+					count: r.inviteFailed.length,
+					people: people(r.inviteFailed)
+				})
 			: '';
 	const mail =
 		r.mailFailed.length > 0
-			? `。招待メールを送れなかった人 ${r.mailFailed.length} 人: ${people(r.mailFailed)}。${r.mailRestricted ? `${MAIL_PLAN_RESTRICTED}。` : ''}招待中の一覧の「リンクを再発行」でリンクを渡してください`
+			? m.import_users_result_mail_failed({
+					count: r.mailFailed.length,
+					people: people(r.mailFailed),
+					restricted: r.mailRestricted
+						? m.import_users_result_mail_restricted({ reason: MAIL_PLAN_RESTRICTED })
+						: ''
+				})
 			: '';
-	return `招待 ${r.invited} 人、参加の追加 ${r.joined} 人、取り込まなかった人 ${total} 人${detail}${invite}${mail}`;
+	const head = m.import_users_result({
+		invited: r.invited,
+		joined: r.joined,
+		skipped: total,
+		detail
+	});
+	return `${head}${invite}${mail}`;
 }
 
 /** 分けて送った取り込みの結果を 1 つにまとめる（人数と理由別の数は足し、失敗した人は並べる） */
@@ -201,7 +222,7 @@ export async function sendImportChunks<T>(
 export function formatImportFailure(cause: string, total: number, sent: number): string {
 	const rest =
 		sent === 0
-			? '招待や参加の追加は済んでいないか、一部だけ済んでいる可能性があります'
-			: `${total} 人のうち ${sent} 人までは済みました。${sent + 1} 人目からは、済んでいないか一部だけ済んでいる可能性があります`;
-	return `${cause}。${rest}。CSV を読み込み直して確認してください`;
+			? m.import_users_failure_none()
+			: m.import_users_failure_some({ total, sent, next: sent + 1 });
+	return m.import_users_failure({ cause, rest });
 }
