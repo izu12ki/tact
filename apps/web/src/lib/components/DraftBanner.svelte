@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { History } from '@lucide/svelte';
 	import { formatDateTime } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 
 	let {
 		savedAt,
@@ -21,15 +22,19 @@
 <div role="status" class="alert draft-banner">
 	<History />
 	<div class="grid gap-2">
-		<p class="m-0">保存されていない入力があります（{formatDateTime(new Date(savedAt))}）</p>
+		<p class="m-0">{m.draft_unsaved({ date: formatDateTime(new Date(savedAt)) })}</p>
 		{#if stale}
 			<p class="m-0 text-[0.8125rem] text-muted-foreground">
-				この後に、ほかの人がタイトル・本文を変えています
+				{m.draft_stale()}
 			</p>
 		{/if}
 		<div class="flex flex-wrap gap-2">
-			<button type="button" class="btn btn-primary btn-sm" onclick={onrestore}>復元する</button>
-			<button type="button" class="btn btn-outline btn-sm" onclick={ondiscard}>破棄する</button>
+			<button type="button" class="btn btn-primary btn-sm" onclick={onrestore}>
+				{m.draft_restore()}
+			</button>
+			<button type="button" class="btn btn-outline btn-sm" onclick={ondiscard}>
+				{m.draft_discard()}
+			</button>
 		</div>
 	</div>
 </div>

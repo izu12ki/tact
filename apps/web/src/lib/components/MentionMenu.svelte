@@ -1,5 +1,6 @@
 <script lang="ts">
 	import UserAvatar from './UserAvatar.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import { caretRect } from '#lib/caret.ts';
 	import {
 		filterCandidates,
@@ -100,7 +101,7 @@
 		id={listId}
 		class="mention-menu"
 		role="listbox"
-		aria-label="メンションする人"
+		aria-label={m.mention_menu()}
 		style:left="{pos.left}px"
 		style:top={pos.top === undefined ? undefined : `${pos.top}px`}
 		style:bottom={pos.bottom === undefined ? undefined : `${pos.bottom}px`}

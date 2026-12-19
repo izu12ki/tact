@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { customEmojiCode, normalizeEmojiName } from '#lib/custom-emoji.ts';
 	import { getCustomEmojis } from '#lib/custom-emoji.remote.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import { REACTION_EMOJIS } from '#lib/reactions.ts';
 
 	interface Props {
@@ -62,10 +63,10 @@
 {/snippet}
 
 <details class="picker" bind:this={root} ontoggle={() => (wanted ||= root.open)}>
-	<summary class="icon-btn" aria-label="リアクションを追加" title="リアクションを追加">
+	<summary class="icon-btn" aria-label={m.reaction_add()} title={m.reaction_add()}>
 		<SmilePlus />
 	</summary>
-	<div class="menu" class:end={align === 'end'} role="group" aria-label="リアクション">
+	<div class="menu" class:end={align === 'end'} role="group" aria-label={m.reaction_group()}>
 		<div class="grid">
 			{#each REACTION_EMOJIS as emoji (emoji)}
 				{@render option(emoji, emoji)}
@@ -76,21 +77,21 @@
 				<input
 					class="input search"
 					type="search"
-					placeholder="カスタム絵文字を検索"
-					aria-label="カスタム絵文字を検索"
+					placeholder={m.reaction_search()}
+					aria-label={m.reaction_search()}
 					bind:value={filter}
 				/>
 				<div class="scroll grid">
 					{#each shownCustom as e (e.name)}
 						{@render option(customEmojiCode(e.name), customEmojiCode(e.name), e.url)}
 					{:else}
-						<p class="empty">見つかりません</p>
+						<p class="empty">{m.reaction_no_match()}</p>
 					{/each}
 				</div>
 			</div>
 		{/if}
 		{#if page.data.user?.role !== 'guest'}
-			<a href="/emoji" class="manage">カスタム絵文字を追加…</a>
+			<a href="/emoji" class="manage">{m.reaction_add_custom()}</a>
 		{/if}
 	</div>
 </details>
