@@ -264,23 +264,6 @@ export type IssueChangeItem = {
 	label?: string;
 };
 
-export const ISSUE_CHANGE_FIELD_LABEL: Record<IssueChangeField, string> = {
-	title: 'タイトル',
-	description: '本文',
-	type: '種別',
-	status: 'ステータス',
-	resolution: '完了理由',
-	priority: '優先度',
-	assignee: '担当者',
-	parent: '親課題',
-	category: 'カテゴリー',
-	milestone: 'マイルストーン',
-	startDate: '開始日',
-	dueDate: '期限日',
-	estimatedHours: '予定時間',
-	actualHours: '実績時間',
-	customField: 'カスタム属性'
-};
 const CHANGE_FIELD_MESSAGE: Record<IssueChangeField, () => string> = {
 	title: m.field_title,
 	description: m.field_description,

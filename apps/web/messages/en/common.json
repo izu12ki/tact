@@ -21,7 +21,7 @@
 	"nav_settings": "Settings",
 	"nav_account": "Account",
 	"nav_logout": "Log out",
-	"nav_logout_failed": "Couldn't log out",
+	"nav_logout_failed": "Couldn't log out.",
 	"crumb_new_project": "New project",
 	"crumb_attachments": "Attachments",
 	"crumb_board": "Board",
