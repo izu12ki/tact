@@ -12,6 +12,7 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	recordStatements,
 	roundTrips,
 	seedProject,
 	seedUser
@@ -29,6 +30,7 @@ import {
 	createIssue,
 	deleteIssue,
 	issueListViewQuery,
+	KEYWORD_SEARCH_LIMIT,
 	listDeletedIssues,
 	listFilterConds,
 	listIssues,
@@ -303,10 +305,41 @@ describe('getIssueListRows', () => {
 		expect(todo.issues).toHaveLength(62 - (todoPages - 1) * ISSUE_PAGE_SIZE);
 	});
 
-	it('reads everything in one round trip', async () => {
-		const before = roundTrips(db);
-		await getIssueListRows(as(member), 'ACME', { q: 'ACME-1' }, { key: 'due', order: 'asc' });
+	it('reads everything in one round trip (two with a keyword)', async () => {
+		let before = roundTrips(db);
+		await getIssueListRows(
+			as(member),
+			'ACME',
+			{ assigneeIds: [member.id], priorities: ['high'] },
+			{ key: 'due', order: 'asc' }
+		);
 		expect(roundTrips(db) - before).toBe(1);
+		// キーワードは、先にプロジェクトへのアクセスと回数を確かめる（guardKeywordSearch）
+		before = roundTrips(db);
+		await getIssueListRows(as(member), 'ACME', { q: 'ACME-1' }, { key: 'due', order: 'asc' });
+		expect(roundTrips(db) - before).toBe(2);
+	});
+
+	it('does not run a keyword search in a project the actor has not joined', async () => {
+		const log = recordStatements(db);
+		await expect(
+			getIssueListRows(as(outsider), 'ACME', { q: 'ログイン' }, { key: 'number', order: 'desc' })
+		).rejects.toMatchObject({ code: 'not_found' });
+		// コメントまで読むキーワードの文（instr）は送らない
+		expect(log.map((s) => (typeof s === 'string' ? s : s.sql)).join('\n')).not.toContain('instr(');
+	});
+
+	it('limits keyword searches per person (KEYWORD_SEARCH_LIMIT)', async () => {
+		const sort: IssueSort = { key: 'number', order: 'desc' };
+		for (let i = 0; i < KEYWORD_SEARCH_LIMIT.max; i++) {
+			await getIssueListRows(as(member), 'ACME', { q: 'ログイン' }, sort);
+		}
+		await expect(
+			getIssueListRows(as(member), 'ACME', { q: 'ログイン' }, sort)
+		).rejects.toMatchObject({ code: 'rate_limited' });
+		// キーワードのない絞り込みと、ほかの人は数えない
+		await getIssueListRows(as(member), 'ACME', { priorities: ['high'] }, sort);
+		await getIssueListRows(as(guest), 'ACME', { q: 'ログイン' }, sort);
 	});
 
 	/** 既定の絞り込み（完了以外）・番号順の 1 ページの文の EXPLAIN QUERY PLAN と、文に渡す値 */

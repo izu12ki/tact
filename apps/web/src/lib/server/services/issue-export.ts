@@ -24,7 +24,13 @@ import { attachment, comment, issue, issueStatus, user } from '../db/schema';
 import { AppError } from '../errors';
 import { customFieldsQuery, toCustomFieldDef } from './custom-fields';
 import { heavyOpsPolicyRead, toHeavyOpsPolicy } from './instance-settings';
-import { listFilterConds, selectIssueList, sortOrder, toIssueListItems } from './issues';
+import {
+	guardKeywordSearch,
+	listFilterConds,
+	selectIssueList,
+	sortOrder,
+	toIssueListItems
+} from './issues';
 import { checkProjectAccess, ofProject, projectAccessRead } from './project-access';
 
 function checkIds(ids: string[]) {
@@ -48,7 +54,8 @@ export async function listExportIssueIds(
 ): Promise<{ ids: string[]; more: boolean }> {
 	authorizeHeavyRole(ctx.actor, 'export');
 	const { db } = ctx;
-	const { where, order } = matchingList(ctx, key, search);
+	const { where, order, q } = matchingList(ctx, key, search);
+	await guardKeywordSearch(ctx, key, q);
 	const limit = Math.max(0, Math.min(pageSize, max - offset));
 	// 続きがあるかを見るために 1 件多く読む
 	const [policy, access, rows] = await ctx.readBatch([
@@ -71,10 +78,13 @@ export async function listExportIssueIds(
 
 /** 課題一覧の URL のクエリ（search）と同じ絞り込み・並び順 */
 function matchingList(ctx: AppContext, key: string, search: string) {
-	const q = new URLSearchParams(search);
+	const params = new URLSearchParams(search);
+	const filters = parseListFilters(params, todayJst(), 'page');
 	return {
-		where: listFilterConds(key, ofProject(ctx.db, key), parseListFilters(q, todayJst(), 'page')),
-		order: sortOrder(parseIssueSort(q))
+		where: listFilterConds(key, ofProject(ctx.db, key), filters),
+		order: sortOrder(parseIssueSort(params)),
+		/** キーワード。読む前に guardKeywordSearch に渡す */
+		q: filters.q
 	};
 }
 
@@ -88,7 +98,8 @@ export async function listBulkEditNumbers(
 	search: string
 ): Promise<{ numbers: number[] }> {
 	authorize(ctx.actor, 'issue:edit');
-	const { where, order } = matchingList(ctx, key, search);
+	const { where, order, q } = matchingList(ctx, key, search);
+	await guardKeywordSearch(ctx, key, q);
 	const [policy, access, rows] = await ctx.readBatch([
 		heavyOpsPolicyRead(ctx.db),
 		projectAccessRead(ctx, key),

@@ -6,6 +6,7 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	recordStatements,
 	roundTrips,
 	seedProject,
 	seedUser
@@ -113,6 +114,24 @@ describe('api issues', () => {
 		await expect(
 			listApiIssues(ctxOf(base, member), 'ACME', new URLSearchParams())
 		).rejects.toMatchObject({ code: 'not_found' });
+	});
+
+	it('キーワードは、参加していないプロジェクトでは検索せず not_found。人ごとに 1 分 30 回まで', async () => {
+		const member = await seedUser(db, 'member');
+		const outsider = await seedUser(db, 'member');
+		await seedProject(db, { members: [member] });
+		const log = recordStatements(db);
+		await expect(
+			listApiIssues(ctxOf(base, outsider), 'ACME', new URLSearchParams('q=x'))
+		).rejects.toMatchObject({ code: 'not_found' });
+		expect(log.map((s) => (typeof s === 'string' ? s : s.sql)).join('\n')).not.toContain('instr(');
+
+		const ctx = ctxOf(base, member);
+		for (let i = 0; i < 30; i++) await listApiIssues(ctx, 'ACME', new URLSearchParams('q=x'));
+		await expect(listApiIssues(ctx, 'ACME', new URLSearchParams('q=x'))).rejects.toMatchObject({
+			code: 'rate_limited'
+		});
+		await listApiIssues(ctx, 'ACME', new URLSearchParams('priority=high'));
 	});
 
 	it('limit=1000 は validation', async () => {

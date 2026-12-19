@@ -71,6 +71,6 @@ export async function handleLoad<T>(fn: () => Promise<T>): Promise<T> {
 		if (isRedirect(e) || isHttpError(e) || !(e instanceof AppError)) throw e;
 		if (e.code === 'not_found' || e.code === 'forbidden' || e.code === 'unauthorized')
 			error(404, 'Not found');
-		error(e.code === 'restricted' ? 403 : 400, e.message);
+		error(e.code === 'restricted' ? 403 : e.code === 'rate_limited' ? 429 : 400, e.message);
 	}
 }

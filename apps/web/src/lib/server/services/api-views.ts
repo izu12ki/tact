@@ -17,6 +17,7 @@ import type { AppContext } from '../context';
 import { getCommentRows } from './comments';
 import { DEFAULT_ISSUE_SORT } from '#lib/issue-sort.ts';
 import {
+	guardKeywordSearch,
 	listFilterConds,
 	getIssue,
 	issueListQuery,
@@ -202,6 +203,7 @@ export async function listApiIssues(ctx: AppContext, key: string, query: URLSear
 		offset: query.get('offset') ?? undefined
 	});
 	const filters = parseApiListFilters(query, todayJst());
+	await guardKeywordSearch(ctx, key, filters.q);
 	const { db } = ctx;
 	const where = listFilterConds(key, ofProject(db, key), filters);
 	const order = sortOrder(DEFAULT_ISSUE_SORT);

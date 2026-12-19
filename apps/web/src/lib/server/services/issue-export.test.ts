@@ -13,6 +13,7 @@ import {
 	createTestBase,
 	createTestDb,
 	ctxOf,
+	recordStatements,
 	roundTrips,
 	seedProject,
 	seedUser
@@ -33,6 +34,7 @@ import {
 	getExportComments,
 	getExportCustomFields,
 	getExportIssues,
+	listBulkEditNumbers,
 	listExportIssueIds
 } from './issue-export';
 import { getIssueListRows } from './issue-list';
@@ -334,6 +336,11 @@ describe('issue-export', () => {
 	it('参加していないプロジェクトは見つからない', async () => {
 		const notFound = expect.objectContaining({ code: 'not_found' });
 		await expect(listExportIssueIds(as(outsider), 'ACME', '')).rejects.toEqual(notFound);
+		// キーワード（コメントまで読む）の文は送らない
+		const log = recordStatements(db);
+		await expect(listExportIssueIds(as(outsider), 'ACME', 'q=見積')).rejects.toEqual(notFound);
+		await expect(listBulkEditNumbers(as(outsider), 'ACME', 'q=見積')).rejects.toEqual(notFound);
+		expect(log.map((s) => (typeof s === 'string' ? s : s.sql)).join('\n')).not.toContain('instr(');
 		await expect(getExportIssues(as(outsider), 'ACME', [idOf['ACME-1']])).rejects.toEqual(notFound);
 		await expect(getExportComments(as(outsider), 'ACME', [idOf['ACME-1']], 0)).rejects.toEqual(
 			notFound
