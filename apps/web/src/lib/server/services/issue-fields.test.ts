@@ -307,7 +307,7 @@ describe('issue-fields', () => {
 		});
 
 		it('既定のステータスに英語の既定の名前を入れると、既定の日本語の名前のまま保存する（色だけ変えたことになる）', async () => {
-			await updateStatus(as(admin), 'ACME', 'todo', { name: 'To do', color: 'pink' });
+			await updateStatus(as(admin), 'ACME', 'todo', { name: 'Todo', color: 'pink' });
 			await updateStatus(as(admin), 'ACME', 'in_progress', { name: 'Doing', color: 'blue' });
 			const statuses = await listStatuses(as(member), 'ACME');
 			expect(statuses.find((s) => s.key === 'todo')).toEqual({
@@ -323,13 +323,13 @@ describe('issue-fields', () => {
 		});
 
 		it('どの言語でも同じ名前に見えるステータスは作れない', async () => {
-			// 「未着手」は英語の画面で「To do」と出る
+			// 「未着手」は英語の画面で「Todo」と出る
 			await expect(
-				createStatus(as(admin), 'ACME', { name: 'To do', color: 'pink' })
+				createStatus(as(admin), 'ACME', { name: 'Todo', color: 'pink' })
 			).rejects.toMatchObject({ code: 'conflict' });
 			// 名前を変えた後は、既定の名前を別のステータスに使える
 			await updateStatus(as(admin), 'ACME', 'todo', { name: 'Backlog', color: 'gray' });
-			await createStatus(as(admin), 'ACME', { name: 'To do', color: 'pink' });
+			await createStatus(as(admin), 'ACME', { name: 'Todo', color: 'pink' });
 			await expect(
 				updateStatus(as(admin), 'ACME', 'todo', { name: '未着手', color: 'gray' })
 			).rejects.toMatchObject({ code: 'conflict' });

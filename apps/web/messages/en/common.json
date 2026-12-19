@@ -30,7 +30,7 @@
 	"crumb_issues": "Issues",
 	"account_language_title": "Language",
 	"account_language_desc": "The language of the screens. Notification emails and Slack messages also use it.",
-	"status_todo": "To do",
+	"status_todo": "Todo",
 	"status_in_progress": "In progress",
 	"status_in_review": "In review",
 	"status_done": "Done",

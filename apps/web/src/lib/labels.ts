@@ -63,7 +63,7 @@ export function issueTypeLabel(name: string, locale?: Locale): string {
 }
 
 /**
- * 設定で保存するステータスの名前。既定のステータスに、どれかの言語の既定の名前（英語の画面の「To do」など）を入れたら、
+ * 設定で保存するステータスの名前。既定のステータスに、どれかの言語の既定の名前（英語の画面の「Todo」など）を入れたら、
  * 既定の日本語の名前で保存する（色だけ変えても名前を変えたことにならず、ほかの言語の人には引き続きその言語で出る）
  */
 export function storedStatusName(key: string, name: string): string {

@@ -316,7 +316,7 @@ const StatusInput = v.object({ name: NameSchema('status'), color: ColorSchema })
 
 /**
  * 同じ名前に見えるステータスを作らない。既定の名前のままのステータスは見る人の言語で出るので、どの言語の名前とも比べる
- * （「未着手」があるのに「To do」を足すと、英語の画面で同じ名前が 2 つ並ぶ）。ステータスは 1 プロジェクト 16 個までなので全部読む
+ * （「未着手」があるのに「Todo」を足すと、英語の画面で同じ名前が 2 つ並ぶ）。ステータスは 1 プロジェクト 16 個までなので全部読む
  */
 async function assertUniqueStatusName(
 	db: DB,

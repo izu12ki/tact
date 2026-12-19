@@ -91,7 +91,7 @@ describe('notifications service', () => {
 		expect(items.map((n) => n.summary)).toEqual([
 			'mentioned you: @太郎 確認お願いします',
 			// 既定の名前のままのステータスは見ている人の言語で出す
-			'assigned you (status: To do → In progress)'
+			'assigned you (status: Todo → In progress)'
 		]);
 	});
 

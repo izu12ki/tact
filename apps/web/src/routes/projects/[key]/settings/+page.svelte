@@ -26,7 +26,10 @@
 	import ProjectIcon from '#lib/components/ProjectIcon.svelte';
 	import RolePill from '#lib/components/RolePill.svelte';
 	import {
+		DEFAULT_ISSUE_TYPES,
+		DEFAULT_STATUSES,
 		FIXED_STATUSES,
+		STATUS_LABEL,
 		colorFor,
 		colorVar,
 		issueTypeLabel,
@@ -34,6 +37,7 @@
 		statusLabel
 	} from '#lib/labels.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { Locale } from '#lib/paraglide/runtime.js';
 	import { leaversOfTeam, memberSources } from '#lib/teams.ts';
 	import { toast } from '#lib/toast.svelte.ts';
 	import type { PageProps } from './$types';
@@ -96,6 +100,12 @@
 	}
 
 	/** 編集フォームを保存できたら、開いていた details を閉じる */
+	// 既定のステータス・種別の、言語ごとの名前（名前を変えていなければ見る人の言語で出ることの注記）
+	const defaultStatusNames = (locale: Locale, sep: string) =>
+		DEFAULT_STATUSES.map((key) => statusLabel({ key, name: STATUS_LABEL[key] }, locale)).join(sep);
+	const defaultTypeNames = (locale: Locale, sep: string) =>
+		DEFAULT_ISSUE_TYPES.map((t) => issueTypeLabel(t.name, locale)).join(sep);
+
 	const closeOnSuccess: SubmitFunction =
 		({ formElement }) =>
 		async ({ result, update }) => {
@@ -461,6 +471,12 @@
 		<div class="card-head">
 			<h2 class="card-title">{m.settings_issue_types_title()}</h2>
 			<p class="card-desc">{m.settings_issue_types_desc()}</p>
+			<p class="card-desc">
+				{m.settings_issue_types_default_note({
+					ja: defaultTypeNames('ja', '・'),
+					en: defaultTypeNames('en', ' / ')
+				})}
+			</p>
 		</div>
 		{#if data.issueTypes.length > 0}
 			<ul class="list">
@@ -557,6 +573,12 @@
 		<div class="card-head">
 			<h2 class="card-title">{m.settings_statuses_title()}</h2>
 			<p class="card-desc">{m.settings_statuses_desc()}</p>
+			<p class="card-desc">
+				{m.settings_statuses_default_note({
+					ja: defaultStatusNames('ja', '・'),
+					en: defaultStatusNames('en', ' / ')
+				})}
+			</p>
 		</div>
 		<ul class="list">
 			{#each data.statuses as st, i (st.key)}

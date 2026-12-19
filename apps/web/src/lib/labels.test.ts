@@ -42,7 +42,7 @@ describe('changeValueLabel', () => {
 			expect(changeValueLabel('priority', '高')).toBe('High');
 			expect(changeValueLabel('resolution', '対応済み')).toBe('Fixed');
 			expect(changeValueLabel('actualHours', '3 時間')).toBe('3 h');
-			expect(changeValueLabel('status', '未着手')).toBe('To do');
+			expect(changeValueLabel('status', '未着手')).toBe('Todo');
 			expect(changeValueLabel('status', '保留')).toBe('保留');
 			expect(changeValueLabel('type', 'バグ')).toBe('Bug');
 			expect(changeValueLabel('type', '調査')).toBe('調査');
@@ -63,7 +63,7 @@ describe('既定のステータス・種別の名前', () => {
 	});
 	it('英語の画面では、既定の名前のままのものだけ英語にする', async () => {
 		await inLocale('en', async () => {
-			expect(statusName(statuses, 'todo')).toBe('To do');
+			expect(statusName(statuses, 'todo')).toBe('Todo');
 			// 名前を変えたもの・既定のキーでないものは保存したまま
 			expect(statusName(statuses, 'done')).toBe('終了');
 			expect(statusName(statuses, 'x1')).toBe('完了');
@@ -76,7 +76,7 @@ describe('既定のステータス・種別の名前', () => {
 		});
 	});
 	it('locale を渡すとその言語で出す（通知のメールなど）', () => {
-		expect(statusName(statuses, 'todo', 'en')).toBe('To do');
+		expect(statusName(statuses, 'todo', 'en')).toBe('Todo');
 		expect(issueTypeLabel('その他', 'en')).toBe('Other');
 	});
 });

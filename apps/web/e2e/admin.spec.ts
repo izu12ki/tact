@@ -1632,8 +1632,14 @@ test('英語にすると、課題の一覧・起票・詳細・ボード・タ�
 	await visible(en.settings_general_title);
 	await visible(en.settings_members_title);
 
-	// 既定のステータス・種別は、名前を変えていなければ見る人の言語で出る
+	// 既定のステータス・種別は、名前を変えていなければ見る人の言語で出る（設定に注記がある）
 	await visible(en.issue_type_bug);
+	const enStatuses = ['todo', 'in_progress', 'in_review', 'done'].map((k) => en[`status_${k}`]);
+	await visible(
+		en.settings_statuses_default_note
+			.replace('{en}', enStatuses.join(' / '))
+			.replace('{ja}', '未着手・進行中・レビュー・完了')
+	);
 	await page.goto('/projects/ENGL/board');
 	await expect(page.getByTestId('column-todo')).toHaveAttribute('aria-label', en.status_todo);
 	// 英語の名前のまま保存しても、既定の名前のまま（日本語の画面では日本語で出る。下で確かめる）
