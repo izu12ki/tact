@@ -16,6 +16,7 @@ import {
 	user
 } from '../db/schema';
 import { AppError } from '../errors';
+import { m } from '#lib/paraglide/messages.js';
 import { notify } from '../notifications';
 import { parse } from '../validation';
 import { linkAttachments } from './attachment-links';
@@ -39,7 +40,10 @@ import { assertWritable, requireProject } from './projects';
 import { clearOwnWatchUnread } from './watch-unread';
 
 const BodyInput = v.object({
-	body: v.pipe(CommentBodySchema, v.minLength(1, 'コメントを入力してください'))
+	body: v.pipe(
+		CommentBodySchema,
+		v.minLength(1, () => m.error_comment_required())
+	)
 });
 
 /** 課題を絞る条件（プロジェクトと番号）。プロジェクトは ID でもキーの副問い合わせでもよい */
@@ -180,7 +184,7 @@ export async function getCommentRows(ctx: AppContext, key: string, number: numbe
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [issue] = issues;
-	if (!issue) throw new AppError('not_found', '課題が見つかりません');
+	if (!issue) throw new AppError('not_found', m.error_issue_not_found());
 	return { project, issue, comments: withReactions(rows, reactions) };
 }
 
@@ -198,7 +202,7 @@ export async function getRecentCommentRows(ctx: AppContext, key: string, number:
 	]);
 	const project = checkProjectAccess(ctx, access);
 	const [issue] = issues;
-	if (!issue) throw new AppError('not_found', '課題が見つかりません');
+	if (!issue) throw new AppError('not_found', m.error_issue_not_found());
 	let total = rows.length;
 	if (rows.length >= RECENT_ACTIVITY_LIMIT) {
 		const [counted] = await ctx.db
@@ -249,7 +253,7 @@ async function findOwnedComment(ctx: AppContext, key: string, number: number, co
 		.select()
 		.from(comment)
 		.where(and(eq(comment.id, commentId), eq(comment.issueId, issue.id)));
-	if (!c) throw new AppError('not_found', 'コメントが見つかりません');
+	if (!c) throw new AppError('not_found', m.error_comment_not_found());
 	authorize(ctx.actor, 'comment:modify', { authorId: c.authorId });
 	return { ...c, projectId: project.id, project, issue };
 }
@@ -306,14 +310,13 @@ export async function deleteComment(
 }
 
 const ReactionInput = v.object({ emoji: v.string() });
-const UNKNOWN_EMOJI = 'この絵文字ではリアクションできません';
 
 /** 標準の絵文字か、登録済みのカスタム絵文字（:name:）だけを受け付ける */
 async function assertReactable(ctx: AppContext, emoji: string): Promise<void> {
 	if ((REACTION_EMOJIS as readonly string[]).includes(emoji)) return;
 	const name = customEmojiName(emoji);
 	if (!name || !(await findCustomEmojiByName(ctx, name)))
-		throw new AppError('validation', UNKNOWN_EMOJI);
+		throw new AppError('validation', m.error_reaction_unknown_emoji());
 }
 
 /** 自分のリアクションを付け外しする。付けていなければ付け、付けていれば外す */
@@ -334,7 +337,7 @@ export async function toggleReaction(
 		.select({ id: comment.id })
 		.from(comment)
 		.where(and(eq(comment.id, commentId), eq(comment.issueId, issue.id)));
-	if (!c) throw new AppError('not_found', 'コメントが見つかりません');
+	if (!c) throw new AppError('not_found', m.error_comment_not_found());
 	const mine = and(
 		eq(commentReaction.commentId, c.id),
 		eq(commentReaction.userId, ctx.actor.id),

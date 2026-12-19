@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import { MAX_ATTACHMENT_BYTES, TOO_LARGE_MESSAGE } from '#lib/attachment-rules.ts';
 import { appContext } from '#lib/server/context.ts';
 import { AppError } from '#lib/server/errors.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { runCommand } from '#lib/server/remote-helpers.ts';
 import { uploadAttachment } from '#lib/server/services/attachments.ts';
 import type { RequestHandler } from './$types';
@@ -15,10 +16,10 @@ export const POST: RequestHandler = async ({ locals, params, request }) => {
 	return runCommand(async () => {
 		const length = Number(request.headers.get('content-length') ?? 0);
 		if (length > MAX_ATTACHMENT_BYTES + MULTIPART_OVERHEAD) {
-			throw new AppError('validation', TOO_LARGE_MESSAGE);
+			throw new AppError('validation', TOO_LARGE_MESSAGE());
 		}
 		const file = (await request.formData()).get('file');
-		if (!(file instanceof File)) throw new AppError('validation', 'ファイルを選択してください');
+		if (!(file instanceof File)) throw new AppError('validation', m.error_attachment_required());
 		return json(await uploadAttachment(ctx, params.key, file), { status: 201 });
 	});
 };
