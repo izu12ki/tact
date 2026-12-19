@@ -3,6 +3,7 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import PasswordInput from '#lib/components/PasswordInput.svelte';
 	import PasswordSubmit from '#lib/components/PasswordSubmit.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { form }: PageProps = $props();
@@ -10,8 +11,8 @@
 
 <div class="card auth-card">
 	<div class="auth-head">
-		<h1>初期セットアップ</h1>
-		<p>最初の管理者アカウントを作成します</p>
+		<h1>{m.auth_setup_title()}</h1>
+		<p>{m.auth_setup_desc()}</p>
 	</div>
 	<form
 		method="POST"
@@ -20,15 +21,15 @@
 	>
 		{#if form?.message}<FormAlert message={form.message} />{/if}
 		<div class="field">
-			<label class="label" for="name">名前</label>
+			<label class="label" for="name">{m.auth_name()}</label>
 			<input class="input" id="name" name="name" required maxlength={50} />
 		</div>
 		<div class="field">
-			<label class="label" for="email">メールアドレス</label>
+			<label class="label" for="email">{m.auth_email()}</label>
 			<input class="input" id="email" name="email" type="email" autocomplete="email" required />
 		</div>
 		<div class="field">
-			<label class="label" for="password">パスワード</label>
+			<label class="label" for="password">{m.auth_password()}</label>
 			<PasswordInput
 				id="password"
 				name="password"
@@ -38,8 +39,8 @@
 				maxlength={128}
 				aria-describedby="password-hint"
 			/>
-			<p class="hint" id="password-hint">10文字以上</p>
+			<p class="hint" id="password-hint">{m.password_min_length()}</p>
 		</div>
-		<PasswordSubmit>セットアップを完了</PasswordSubmit>
+		<PasswordSubmit>{m.auth_setup_submit()}</PasswordSubmit>
 	</form>
 </div>

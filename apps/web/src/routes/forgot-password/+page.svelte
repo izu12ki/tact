@@ -2,6 +2,7 @@
 	import { enhance } from '#lib/forms.ts';
 	import { CircleCheck } from '@lucide/svelte';
 	import FormAlert from '#lib/components/FormAlert.svelte';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { form }: PageProps = $props();
@@ -9,27 +10,25 @@
 
 <div class="card auth-card">
 	<div class="auth-head">
-		<h1>パスワードの再設定</h1>
-		<p>登録済みのメールアドレスに再設定用のリンクを送ります</p>
+		<h1>{m.auth_forgot_title()}</h1>
+		<p>{m.auth_forgot_desc()}</p>
 	</div>
 	<div class="auth-form">
 		{#if form?.sent}
 			<div role="status" class="alert">
 				<CircleCheck color="var(--c-green)" />
-				<div>
-					登録されているメールアドレスであれば、再設定用のリンクを送信しました。メールを確認してください。
-				</div>
+				<div>{m.auth_forgot_sent()}</div>
 			</div>
 		{:else}
 			<form method="POST" use:enhance class="auth-form">
 				{#if form?.message}<FormAlert message={form.message} />{/if}
 				<div class="field">
-					<label class="label" for="email">メールアドレス</label>
+					<label class="label" for="email">{m.auth_email()}</label>
 					<input class="input" id="email" name="email" type="email" autocomplete="email" required />
 				</div>
-				<button type="submit" class="btn btn-primary">再設定メールを送信</button>
+				<button type="submit" class="btn btn-primary">{m.auth_forgot_submit()}</button>
 			</form>
 		{/if}
-		<a href="/login" class="link text-center">ログインに戻る</a>
+		<a href="/login" class="link text-center">{m.auth_back_to_login()}</a>
 	</div>
 </div>

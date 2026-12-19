@@ -3,25 +3,38 @@
 	import FormAlert from '#lib/components/FormAlert.svelte';
 	import PasswordInput from '#lib/components/PasswordInput.svelte';
 	import PasswordSubmit from '#lib/components/PasswordSubmit.svelte';
+	import { roleLabel } from '#lib/labels.ts';
+	import { m } from '#lib/paraglide/messages.js';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	/** 招待されたプロジェクトの名前を並べたもの（日本語は「A」「B」、英語は "A", "B"。2 つ目からは区切りを含む文言） */
+	const projects = $derived(
+		data.invitation?.projectNames
+			.map((name, i) =>
+				i === 0 ? m.auth_invite_project({ name }) : m.auth_invite_project_next({ name })
+			)
+			.join('') ?? ''
+	);
 </script>
 
 {#if !data.invitation}
 	<div class="card auth-card">
 		<div class="auth-head">
-			<h1>招待リンクが無効です</h1>
-			<p>招待リンクが無効か、期限切れです。管理者に再発行を依頼してください。</p>
+			<h1>{m.auth_invite_invalid_title()}</h1>
+			<p>{m.auth_invite_invalid_desc()}</p>
 		</div>
 	</div>
 {:else}
 	<div class="card auth-card">
 		<div class="auth-head">
-			<h1>招待を受ける</h1>
+			<h1>{m.auth_invite_title()}</h1>
 			<p>
-				{#each data.invitation.projectNames as name (name)}「{name}」{/each}{#if data.invitation.projectNames.length > 0}に{/if}{data
-					.invitation.roleLabel}として招待されています
+				{#if data.invitation.projectNames.length > 0}{m.auth_invite_desc_projects({
+						projects,
+						role: roleLabel(data.invitation.role)
+					})}{:else}{m.auth_invite_desc({ role: roleLabel(data.invitation.role) })}{/if}
 			</p>
 		</div>
 		<form
@@ -34,11 +47,11 @@
 		>
 			{#if form?.message}<FormAlert message={form.message} />{/if}
 			<div class="field">
-				<label class="label" for="email">メールアドレス</label>
+				<label class="label" for="email">{m.auth_email()}</label>
 				<input class="input" id="email" type="email" readonly value={data.invitation.email} />
 			</div>
 			<div class="field">
-				<label class="label" for="name">名前</label>
+				<label class="label" for="name">{m.auth_name()}</label>
 				<input
 					class="input"
 					id="name"
@@ -49,7 +62,7 @@
 				/>
 			</div>
 			<div class="field">
-				<label class="label" for="password">パスワード</label>
+				<label class="label" for="password">{m.auth_password()}</label>
 				<PasswordInput
 					id="password"
 					name="password"
@@ -59,9 +72,9 @@
 					maxlength={128}
 					aria-describedby="password-hint"
 				/>
-				<p class="hint" id="password-hint">10文字以上</p>
+				<p class="hint" id="password-hint">{m.password_min_length()}</p>
 			</div>
-			<PasswordSubmit>登録する</PasswordSubmit>
+			<PasswordSubmit>{m.auth_invite_submit()}</PasswordSubmit>
 		</form>
 	</div>
 {/if}
