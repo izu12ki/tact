@@ -50,7 +50,7 @@
 ## 英語の書き方
 
 - 米国の英語で、短く書きます。ボタン・見出し・ラベルは文頭だけ大文字（`New issue`・`Save changes`）にし、末尾に `.` を付けません。説明の文は `.` で終えます。
-- エラーは何ができなかったかを書きます（`Couldn't save the issue.`）。
+- エラーは何ができなかったかを書きます（`Couldn't save the issue.`）。トーストも文なので `.` で終えます。
 
 ## 表示言語
 
@@ -60,28 +60,52 @@
 
 英語の訳は次の対応に揃えます。
 
-| 日本語                           | English                       |
-| -------------------------------- | ----------------------------- |
-| 課題                             | issue                         |
-| 起票する                         | create an issue               |
-| 子課題・親課題                   | subtask・parent issue         |
-| 担当者                           | assignee                      |
-| 登録者                           | reporter                      |
-| ステータス                       | status                        |
-| 種別                             | issue type                    |
-| 優先度                           | priority                      |
-| カテゴリー                       | category                      |
-| マイルストーン                   | milestone                     |
-| 完了理由                         | resolution                    |
-| 期限日・開始日                   | due date・start date          |
-| 予定時間・実績時間               | estimated hours・actual hours |
-| カスタム属性                     | custom field                  |
-| ウォッチ                         | watch                         |
-| メンション                       | mention                       |
-| リアクション                     | reaction                      |
-| カンバン（ボード）               | board                         |
-| タイムライン                     | timeline                      |
-| 管理者・メンバー・ゲスト・閲覧者 | admin・member・guest・viewer  |
-| チーム                           | team                          |
-| 参加プロジェクト                 | your projects                 |
-| 招待                             | invitation                    |
+| 日本語                           | English                                   |
+| -------------------------------- | ----------------------------------------- |
+| 課題                             | issue                                     |
+| 起票する                         | create an issue                           |
+| 子課題・親課題                   | subtask・parent issue                     |
+| 担当者                           | assignee                                  |
+| 登録者                           | reporter                                  |
+| ステータス                       | status                                    |
+| 種別                             | issue type                                |
+| 優先度                           | priority                                  |
+| カテゴリー                       | category                                  |
+| マイルストーン                   | milestone                                 |
+| 完了理由                         | resolution                                |
+| 期限日・開始日                   | due date・start date                      |
+| 予定時間・実績時間               | estimated hours・actual hours             |
+| カスタム属性                     | custom field                              |
+| ウォッチ                         | watch                                     |
+| メンション                       | mention                                   |
+| リアクション                     | reaction                                  |
+| カンバン（ボード）               | board                                     |
+| タイムライン                     | timeline                                  |
+| 管理者・メンバー・ゲスト・閲覧者 | admin・member・guest・viewer              |
+| チーム                           | team                                      |
+| 参加プロジェクト                 | your projects                             |
+| 招待                             | invitation                                |
+| 属性（課題の詳細の項目）         | field（属性の変更 → Change fields）       |
+| 未設定・未割当                   | Not set・Unassigned                       |
+| 完了以外                         | Not done（絞り込み）・open issues（文中） |
+| まとめて操作                     | Bulk edit                                 |
+| CSV 出力                         | Export CSV                                |
+| 完全に削除                       | Delete permanently                        |
+| 削除した課題                     | Deleted issues                            |
+| 絞り込む・詳細な条件             | Filter・More filters                      |
+| 登録日・更新日                   | Created・Updated                          |
+| 子課題を追加                     | Add subtask                               |
+| 私が担当                         | Assign to me                              |
+| 引用                             | Quote                                     |
+| 復元する・破棄する               | Restore・Discard                          |
+| ウォッチをやめる                 | Unwatch                                   |
+| ログイン・ログアウト             | log in・log out                           |
+| 初期セットアップ                 | initial setup                             |
+| パスワードの再設定               | reset password                            |
+| 表示名                           | display name                              |
+| ふりがな（アルファベット）       | name in Latin letters                     |
+| アイコン写真                     | profile photo                             |
+| 文字の大きさ（標準・大・特大）   | text size (Default・Large・Extra large)   |
+| 閲覧専用                         | view-only                                 |
+| 無効化（API キー）               | revoke                                    |
+| 名前の区切り「、」               | ", "                                      |
