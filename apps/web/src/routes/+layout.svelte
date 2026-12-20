@@ -118,6 +118,7 @@
 			user={data.user}
 			projects={data.projects}
 			unread={data.unread}
+			appIconId={data.appIconId}
 			{mobileOpen}
 			inert={isMobile.current && !mobileOpen}
 		/>

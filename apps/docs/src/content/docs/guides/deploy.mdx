@@ -58,6 +58,11 @@ import { Steps } from '@astrojs/starlight/components';
 
 </Steps>
 
-## 独自ドメインを使う
+## URL を変える
 
-Cloudflare ダッシュボードの Workers の「Settings → Domains & Routes」で設定し、`pnpm exec cf workers secrets update BETTER_AUTH_URL --worker tact --type secret_text` でその URL を登録し直します。
+URL は最初 `https://tact.<サブドメイン>.workers.dev` です。`<サブドメイン>` はアカウントごとの workers.dev のサブドメインです。
+
+- サブドメインを変える: Cloudflare ダッシュボードで変えます（[workers.dev の設定](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/#configure-workersdev)）。同じアカウントのほかの Worker の URL も変わります。
+- 独自ドメインを使う: [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/) を見てください。ドメインを Cloudflare で管理している必要があります。Cloudflare の CLI の [`cf`](https://developers.cloudflare.com/cf/) でも設定できる（`cloudflare.config.ts` の [`domains`](https://developers.cloudflare.com/cf/projects/cloudflare-config/)）ので、Claude Code などの AI エージェントに任せられます（[AI エージェントで cf を使う](https://developers.cloudflare.com/cf/agents/)）。`cloudflare.config.ts` を書き換えた場合は、[アップデート](/guides/update/)で新しいバージョンを取得するときにその変更を引き継いでください。
+
+URL を変えたら、`pnpm exec cf workers secrets update BETTER_AUTH_URL --worker tact --type secret_text` で新しい URL を登録し直します。

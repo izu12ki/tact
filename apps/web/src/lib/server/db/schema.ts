@@ -794,6 +794,8 @@ export const instanceSetting = sqliteTable('instance_setting', {
 	apiMinRole: text('api_min_role').notNull().default('guest'),
 	exportMinRole: text('export_min_role').notNull().default('member'),
 	bulkEditMinRole: text('bulk_edit_min_role').notNull().default('guest'),
+	/** サイドバーの左上のアイコン画像の ID（`<uuid>.<拡張子>`。R2 の app-icon/{id}）。null なら Tact のロゴ */
+	appIconId: text('app_icon_id'),
 	updatedAt: updatedAt()
 });
 

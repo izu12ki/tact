@@ -15,6 +15,7 @@
 		Users,
 		UsersRound
 	} from '@lucide/svelte';
+	import { appIconUrl } from '#lib/app-icon.ts';
 	import { roleLabel } from '#lib/labels.ts';
 	import { getUnreadCount } from '#lib/notifications.remote.ts';
 	import { isUnreadStale } from '#lib/unread-refresh.ts';
@@ -30,6 +31,7 @@
 		user,
 		projects,
 		unread: initialUnread,
+		appIconId = null,
 		inert = false,
 		mobileOpen = false
 	}: {
@@ -50,6 +52,8 @@
 		}[];
 		/** レイアウトの load が返した未読数。未ログインは null */
 		unread: { notifications: number; watching: number } | null;
+		/** 管理者が「設定」で変えた左上のアイコン画像の ID。null なら Tact のロゴ */
+		appIconId?: string | null;
 		inert?: boolean;
 		mobileOpen?: boolean;
 	} = $props();
@@ -124,7 +128,20 @@
 <aside class="sidebar" data-sb data-mobile-open={mobileOpen || undefined} {inert}>
 	<div style="padding: 8px">
 		<a href="/" class="brand">
-			<span class="brand-icon"><TactLogo size={32} /></span>
+			<span class="brand-icon">
+				{#if appIconId}
+					<img
+						src={appIconUrl(appIconId)}
+						alt=""
+						width="32"
+						height="32"
+						class="brand-image"
+						data-testid="app-icon-image"
+					/>
+				{:else}
+					<TactLogo size={32} />
+				{/if}
+			</span>
 			<span class="stack">
 				<span style="font-weight: 600">Tact</span>
 				<span class="sub">{m.nav_workspace()}</span>
@@ -316,6 +333,14 @@
 	}
 	.brand-icon {
 		flex-shrink: 0;
+	}
+	/* Tact のロゴと同じ角の丸み（32px の四角に 8px） */
+	.brand-image {
+		display: block;
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
+		object-fit: cover;
 	}
 	.nav {
 		flex: 1;

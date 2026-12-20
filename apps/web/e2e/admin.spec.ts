@@ -1703,3 +1703,29 @@ test('英語にすると、課題の一覧・起票・詳細・ボード・タ�
 	await login(page, 'english-admin@example.com');
 	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
 });
+
+test('管理者が「設定」でサイドバーの左上のアイコンを変え、Tact のロゴに戻す', async ({ page }) => {
+	// アイコンはワークスペース全体で 1 つ。並行するほかのテストのサイドバーにも出るので、最後に戻す
+	await login(page, ADMIN);
+	await page.goto('/admin/settings');
+	const brand = page.locator('aside').getByRole('link', { name: /Tact/ }).first();
+	await expect(brand.locator('svg')).toBeVisible();
+	await page
+		.getByLabel('画像', { exact: true })
+		.setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: PNG });
+	await page.getByRole('button', { name: '設定', exact: true }).click();
+	const icon = brand.getByTestId('app-icon-image');
+	await expect(icon).toBeVisible();
+	await expect(brand.locator('svg')).toHaveCount(0);
+	expect(await icon.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+	const src = await icon.getAttribute('src');
+	expect(src).toMatch(/^\/app-icon\//);
+	// 読み込み直しても（レイアウトのデータから）出る
+	await page.reload();
+	await expect(icon).toHaveAttribute('src', src!);
+
+	await page.getByRole('button', { name: 'Tact のロゴに戻す' }).click();
+	await expect(icon).toHaveCount(0);
+	await expect(brand.locator('svg')).toBeVisible();
+	expect((await page.request.get(src!)).status()).toBe(404);
+});

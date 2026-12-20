@@ -58,6 +58,11 @@ Before you start, get everything in [Requirements](/en/guides/requirements/) rea
 
 </Steps>
 
-## Use a custom domain
+## Change the URL
 
-Set it up in the Cloudflare dashboard under the Worker's **Settings → Domains & Routes**, then set that URL again with `pnpm exec cf workers secrets update BETTER_AUTH_URL --worker tact --type secret_text`.
+The URL starts as `https://tact.<subdomain>.workers.dev`, where `<subdomain>` is your account's workers.dev subdomain.
+
+- Change the subdomain: do it in the Cloudflare dashboard ([Configure workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/#configure-workersdev)). The URLs of the other Workers in the same account change too.
+- Use your own domain: see [Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/). The domain must be managed by Cloudflare. Cloudflare's CLI, [`cf`](https://developers.cloudflare.com/cf/), can set it up too (the [`domains`](https://developers.cloudflare.com/cf/projects/cloudflare-config/) field in `cloudflare.config.ts`), so you can leave it to an AI agent such as Claude Code ([Use cf with coding agents](https://developers.cloudflare.com/cf/agents/)). If you change `cloudflare.config.ts`, carry the change over when you check out a new version in [Update](/en/guides/update/).
+
+After changing the URL, set the new URL again with `pnpm exec cf workers secrets update BETTER_AUTH_URL --worker tact --type secret_text`.
