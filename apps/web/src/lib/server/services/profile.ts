@@ -2,14 +2,15 @@
 // アイコン写真は R2 の user-avatar/{id} に置き、ID（`<uuid>.<拡張子>`）を user.image に書く。
 // user.image は better-auth の欄なので、書き換えは auth.api.updateUser に任せる（Cookie のセッションも書き直し、
 // サイドバーの自分のアイコンがすぐ変わる）。担当者の候補（project_assignable）はトリガーが作り直す
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { isSafeImage } from '#lib/attachment-rules.ts';
 import { avatarContentType, avatarIdFor, MAX_AVATAR_BYTES } from '#lib/avatar.ts';
 import { m } from '#lib/paraglide/messages.js';
 import type { Locale } from '#lib/paraglide/runtime.js';
-import { authorize, can } from '../authz';
+import { type Actor, authorize, can } from '../authz';
 import type { AppContext } from '../context';
+import type { DB } from '../db';
 import { user } from '../db/schema';
 import { AppError } from '../errors';
 import { normalizeContentType } from './attachments';
@@ -105,4 +106,16 @@ function deleteLater(ctx: AppContext, id: string | null) {
 export async function saveLocale(ctx: AppContext, locale: Locale): Promise<void> {
 	if (!can(ctx.actor, 'account:modify')) return;
 	await ctx.db.update(user).set({ locale }).where(eq(user.id, ctx.actor.id));
+}
+
+/**
+ * アカウントに表示言語がまだ無ければ（言語を保存するようになる前に作った人）、ログインした画面の言語を保存する。
+ * 通知のメール・Slack の DM を、その人が見ている画面と同じ言語で送るため。閲覧者は saveLocale と同じく保存しない
+ */
+export async function saveFirstLocale(db: DB, actor: Actor, locale: Locale): Promise<void> {
+	if (!can(actor, 'account:modify')) return;
+	await db
+		.update(user)
+		.set({ locale })
+		.where(and(eq(user.id, actor.id), isNull(user.locale)));
 }

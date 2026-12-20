@@ -28,7 +28,7 @@ export const actions: Actions = {
 		return handleAction(async () => {
 			let email: string;
 			try {
-				({ email } = await acceptInvitation(locals.base, input));
+				({ email } = await acceptInvitation(locals.base, input, locals.locale));
 			} catch (e) {
 				if (e instanceof AppError && e.code === 'not_found') {
 					return fail(400, { message: e.message, fields: {} });

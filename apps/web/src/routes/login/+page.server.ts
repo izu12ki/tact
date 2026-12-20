@@ -6,6 +6,8 @@ import { isLocale } from '#lib/paraglide/runtime.js';
 import { setLocaleCookie } from '#lib/locale.ts';
 import { recordLoginSuccess, reserveLoginAttempt } from '#lib/server/ratelimit.ts';
 import { safeRedirect } from '#lib/server/redirect.ts';
+import type { Role } from '#lib/server/authz.ts';
+import { saveFirstLocale } from '#lib/server/services/profile.ts';
 import { needsSetup } from '#lib/server/services/setup.ts';
 import { isDisabledEmail } from '#lib/server/services/users.ts';
 import { PasswordKeySchema } from '#lib/server/validation.ts';
@@ -50,9 +52,16 @@ export const actions: Actions = {
 			return fail(400, { message: invalid(), email });
 		}
 		await recordLoginSuccess(db, ip, email);
-		// アカウント設定で選んだ表示言語を、このブラウザの Cookie に戻す（別のブラウザで変えたときや、初めてのブラウザ）
+		// アカウントの表示言語を、このブラウザの Cookie に戻す（別のブラウザで変えたときや、初めてのブラウザ）。
+		// アカウントにまだ無ければ、今の画面の言語（Cookie かブラウザの言語）を保存する
 		const saved = signedIn.user.locale;
-		if (isLocale(saved) && saved !== locals.locale) setLocaleCookie(cookies, saved, url);
+		if (isLocale(saved)) {
+			if (saved !== locals.locale) setLocaleCookie(cookies, saved, url);
+		} else {
+			const u = signedIn.user;
+			const actor = { id: u.id, name: u.name, email: u.email, role: u.role as Role };
+			await saveFirstLocale(db, actor, locals.locale);
+		}
 		redirect(303, safeRedirect(url.searchParams.get('redirectTo')));
 	}
 };

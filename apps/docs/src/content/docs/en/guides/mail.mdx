@@ -89,7 +89,7 @@ When people are set as an assignee or `@` mentioned, they're notified by email a
 
 Email is on for everyone at first, and each person can turn it off with **Email notifications** in account settings. While email sending isn't set up (`MAIL_PROVIDER=console`), emails are only written to the logs.
 
-Notification emails are written in the display language each recipient chose in their account settings (Japanese if they haven't chosen one). Invitation and password reset emails are written in both Japanese and English.
+Notification emails are written in the recipient's account language. That is the language of the screens when they created their account (or, for people who joined earlier, when they next log in), and each person can change it in their account settings. Invitation and password reset emails are written in both Japanese and English.
 
 The free tiers' daily limits (200 emails for SMTP2GO, 100 for Resend) are shared with invitation and password reset emails. Watch the limit if your team assigns issues and mentions people more than a few dozen times a day. Once you go over it, invitation and password reset emails also stop arriving for the rest of that day. One operation sends at most 40 notification emails.
 

@@ -22,9 +22,20 @@
 					f = localStorage.getItem('font-size');
 				} catch (e) {}
 				if (f === 'large' || f === 'xlarge') document.documentElement.dataset.fontSize = f;
-				// 表示言語（Cookie の locale。paraglide.config.ts）を lang に入れる（読み上げや字形の選び方に使われる）
+				// 表示言語（paraglide.config.ts）を決めて lang に入れる（読み上げや字形の選び方にも使われる）。
+				// hooks.client.ts は lang を画面の言語として読む。Cookie の locale（アカウントで選んだ言語）、
+				// 無ければブラウザの言語（locale.ts の pickLocale と同じ決め方。変えるときは両方を直す）
 				var l = document.cookie.match(/(?:^|;\s*)locale=([^;]*)/);
-				if (l && l[1] === 'en') document.documentElement.lang = 'en';
+				var lang = l && (l[1] === 'ja' || l[1] === 'en') ? l[1] : '';
+				var ls = navigator.languages || [navigator.language];
+				for (var i = 0; !lang && i < ls.length; i++) {
+					var b = String(ls[i] || '')
+						.toLowerCase()
+						.split('-')[0];
+					if (b === 'ja' || b === 'en') lang = b;
+				}
+				if (!lang && ls.length && ls[0]) lang = 'en';
+				document.documentElement.lang = lang || 'ja';
 			})();
 		</script>
 		<link rel="preconnect" href="https://fonts.googleapis.com" />

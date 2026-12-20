@@ -224,6 +224,21 @@ describe('invitations', () => {
 		).rejects.toMatchObject({ code: 'conflict' });
 	});
 
+	it('受諾した画面の言語を表示言語として保存する。閲覧者は保存しない（Cookie だけで変える）', async () => {
+		const localeOf = async (email: string) =>
+			(await db.select({ locale: user.locale }).from(user).where(eq(user.email, email)))[0].locale;
+		for (const role of ['member', 'viewer'] as const) {
+			const { url } = await createInvitation(ctxOf(base, admin), {
+				email: `${role}-lang@example.com`,
+				role,
+				projectIds: [projectId]
+			});
+			await acceptInvitation(base, { token: tokenOf(url), name: role, passwordKey: KEY }, 'en');
+		}
+		expect(await localeOf('member-lang@example.com')).toBe('en');
+		expect(await localeOf('viewer-lang@example.com')).toBeNull();
+	});
+
 	it('受諾するとユーザーを作り、プロジェクトに参加させ、リンクは再利用できない', async () => {
 		const { url } = await createInvitation(ctxOf(base, admin), {
 			email: 'guest@example.com',

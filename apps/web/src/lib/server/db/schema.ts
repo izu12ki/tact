@@ -45,8 +45,9 @@ export const user = sqliteTable(
 		/** 担当者に設定されたとき・メンションされたときに、メールでも知らせるか（アカウント設定で変える） */
 		emailNotifications: integer('email_notifications', { mode: 'boolean' }).notNull().default(true),
 		/**
-		 * 表示言語（アカウント設定で変えたときに、Cookie の locale と一緒に保存する）。通知のメール・Slack の DM を
-		 * 受け取る人の言語で書くのと、別のブラウザでログインしたときに Cookie へ戻すのに使う。null は未設定（日本語）
+		 * 表示言語。作ったとき（初期セットアップ・招待の受諾）と、無いままログインしたときにその画面の言語を入れ、
+		 * アカウント設定で変えたときは Cookie の locale と一緒に保存する。通知のメール・Slack の DM を
+		 * 受け取る人の言語で書くのと、別のブラウザでログインしたときに Cookie へ戻すのに使う。null は未設定（日本語。閲覧者など）
 		 */
 		locale: text().$type<Locale>(),
 		createdAt: createdAt(),

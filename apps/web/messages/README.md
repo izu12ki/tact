@@ -56,10 +56,10 @@
 
 ## 表示言語
 
-表示言語は Cookie の `locale` で決まります（`paraglide.config.ts`・`src/lib/locale.ts`）。
+表示言語は Cookie の `locale`（アカウントで選んだ言語）、無ければブラウザの言語で決まります（`paraglide.config.ts`・`src/lib/locale.ts`）。ブラウザの言語が日本語・英語のどちらでもなければ英語です。画面では `app.html` のインラインスクリプトが決めて `<html lang>` に入れ、サーバーでは `hooks.server.ts` が `Accept-Language` で同じ決め方をします。
 
-- サーバーの `m.<キー>()` は、リクエストの Cookie の言語で書きます（`hooks.server.ts` が `locals.locale` に入れる）。外部 API（`/api/v1`）は Cookie があっても日本語です。
-- アカウント設定で言語を変えると、`user.locale` にも保存します。通知のメール・Slack の DM は受け取る人の `user.locale`（未設定は日本語）で書くので、`m.<キー>(inputs, { locale })` と言語を渡します。ログインしたときは `user.locale` を Cookie に戻します。
+- サーバーの `m.<キー>()` は、リクエストの言語で書きます（`hooks.server.ts` が `locals.locale` に入れる）。外部 API（`/api/v1`）は Cookie やブラウザの言語によらず日本語です。
+- アカウント設定で言語を変えると、`user.locale` にも保存します。初期セットアップと招待の受諾でユーザーを作るときと、`user.locale` の無い人がログインしたときは、その画面の言語を保存します（閲覧者は保存しない）。通知のメール・Slack の DM は受け取る人の `user.locale`（未設定は日本語）で書くので、`m.<キー>(inputs, { locale })` と言語を渡します。ログインしたときは `user.locale` を Cookie に戻します。
 - 既定のステータス・種別（プロジェクトを作ると入る「未着手」「タスク」など）は日本語の名前で保存し、名前を変えていなければ見る人の言語で出します（`statusLabel`・`issueTypeLabel`）。CSV・外部 API・Webhook・Backlog からの取り込みの照合は保存した名前のままです。設定で英語の既定の名前（`Todo` など）を入れて保存すると、日本語の既定の名前で保存します。
 - 招待とパスワード再設定のメールは、受け取る人の言語がわからないので日英を併記します（`mailer/templates.ts`）。
 - 変更履歴の値は変更時点の日本語の名前で保存しています。優先度・完了理由・時間と既定の名前のステータス・種別だけ、表示するときに言語に合わせます（`labels.ts` の `changeValueLabel`）。

@@ -27,6 +27,13 @@ describe('setup', () => {
 		expect(await needsSetup(db)).toBe(false);
 	});
 
+	it('初期セットアップの画面の言語を、管理者の表示言語として保存する', async () => {
+		const db = await createTestDb();
+		await createFirstAdmin(createTestBase(db), input, 'en');
+		const [u] = await db.select({ locale: user.locale }).from(user);
+		expect(u.locale).toBe('en');
+	});
+
 	it('2 回目は conflict', async () => {
 		const db = await createTestDb();
 		const base = createTestBase(db);
