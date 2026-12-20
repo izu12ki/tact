@@ -1,0 +1,1 @@
+ALTER TABLE `instance_setting` ADD `app_icon_id` text;
