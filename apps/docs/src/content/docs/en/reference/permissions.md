@@ -14,7 +14,7 @@ Each user has one role for the whole instance. Admins are treated as members of 
 | Create, change, and delete teams; add teams to and remove them from projects | Yes | No | No | No |
 | Set up webhooks (including showing the secret) | Yes | No | No | No |
 | Manage custom fields | Yes | No | No | No |
-| Set the roles that can run heavy operations (**Admin > Settings**) | Yes | No | No | No |
+| Set the roles that can run heavy operations and the sidebar icon (**Admin > Settings**) | Yes | No | No | No |
 | View projects, issues, and comments | Yes | Yes | Yes | Yes |
 | Create issues | Yes | Yes | Yes | No |
 | Edit an issue's title, description, priority, due date, and so on | Yes | Yes | Yes | No |
