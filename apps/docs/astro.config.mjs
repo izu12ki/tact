@@ -11,6 +11,7 @@ export default defineConfig({
 			logo: { src: './src/assets/logo.svg' },
 			lastUpdated: true,
 			customCss: ['./src/styles/custom.css'],
+			routeMiddleware: './src/routeData.ts',
 			defaultLocale: 'root',
 			locales: {
 				root: { label: '日本語', lang: 'ja' },
