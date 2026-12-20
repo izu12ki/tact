@@ -20,7 +20,8 @@ const ROLES = new Set<string>(['admin', 'member', 'guest', 'viewer'] satisfies R
  *
  * better-auth 1.7 の getSession が Cookie キャッシュから返す条件（src/api/routes/session.ts）を同じ鍵で確かめる:
  *  1. session_token Cookie の署名（better-call の signed cookie: `トークン.base64(HMAC-SHA256)`）
- *  2. session_data Cookie（compact: base64url の JSON { session, expiresAt, signature }）の署名
+ *  2. session_data Cookie（compact: base64url の JSON { session, expiresAt, signature }）の署名と、
+ *     読んで書き直すと元の文字列に戻ること（空白・余分な項目・項目の順・日時の書き方が違うものは、署名が合っていても読まない）
  *  3. キャッシュの session.token が 1 のトークンと一致
  *  4. version が "1"
  *  5. キャッシュの期限とセッションの期限が切れていない
@@ -194,10 +195,12 @@ async function readSessionData(
 ): Promise<Actor | undefined> {
 	// 分割された Cookie（名前.0, 名前.1, …）は読まない。この表の行は小さいので分割されない
 	if (!raw || raw.startsWith('"')) return undefined;
-	const outer: unknown = JSON.parse(new TextDecoder().decode(base64ToBytes(raw)));
+	const text = new TextDecoder().decode(base64ToBytes(raw));
+	const outer: unknown = JSON.parse(text, reviveDate);
 	if (!isRecord(outer) || !isRecord(outer.session)) return undefined;
 	const { session: payload, expiresAt, signature } = outer;
 	if (typeof expiresAt !== 'number' || typeof signature !== 'string') return undefined;
+	if (JSON.stringify({ session: payload, expiresAt, signature }) !== text) return undefined;
 	const ok = await crypto.subtle.verify(
 		'HMAC',
 		key,
@@ -212,7 +215,7 @@ async function readSessionData(
 	if ((version || '1') !== '1') return undefined;
 	const now = Date.now();
 	if (expiresAt < now) return undefined;
-	const sessionExpiresAt = new Date(session.expiresAt as string).getTime();
+	const sessionExpiresAt = new Date(session.expiresAt as string | Date).getTime();
 	if (!Number.isFinite(sessionExpiresAt) || sessionExpiresAt < now) return undefined;
 
 	const { id, name, email, role, image, disabledAt } = user;
@@ -222,6 +225,20 @@ async function readSessionData(
 	// 無効化された人はセッションを消す処理が hooks にあるので任せる（Cookie に入ることはまずない）
 	if (disabledAt != null) return undefined;
 	return { id, name, email, role: role as Role, image: typeof image === 'string' ? image : null };
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+/**
+ * better-auth の safeJSONParse と同じく、ISO 8601 の日時の文字列を Date にする。
+ * 書き直したとき（署名を確かめる文字列と、元に戻るかを比べる文字列）の形が better-auth と揃う
+ */
+function reviveDate(_key: string, v: unknown) {
+	if (typeof v === 'string' && ISO_DATE.test(v)) {
+		const date = new Date(v);
+		if (!Number.isNaN(date.getTime())) return date;
+	}
+	return v;
 }
 
 function isRecord(v: unknown): v is Record<string, unknown> {
