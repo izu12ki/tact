@@ -1,5 +1,7 @@
 # セキュリティポリシー
 
+日本語 | [English](SECURITY.en.md)
+
 ## 修正の対象
 
 修正は最新のリリース（[GitHub Releases](https://github.com/izu12ki/tact/releases) の最も新しい `web@x.y.z`）にだけ入れます。古いリリースへのバックポートはしません。セルフホストしている場合は、[アップデート手順](https://tact-docs.hirano-i.workers.dev/guides/update/)に沿って最新のリリースへ更新してください。

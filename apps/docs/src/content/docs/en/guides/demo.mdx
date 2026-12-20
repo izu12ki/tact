@@ -1,0 +1,78 @@
+---
+title: Demo
+description: The public demo's URL and login details, and what you can't try in the demo
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The public demo shows the real screens. All projects, members, and issues in it are made up.
+
+| Item          | Value                                                                  |
+| ------------- | ---------------------------------------------------------------------- |
+| URL           | [https://tact.hirano-i.workers.dev](https://tact.hirano-i.workers.dev) |
+| Email address | `demo@example.com`                                                     |
+| Password      | `pm-demo-2026`                                                         |
+
+To switch the screens to English, click your name at the bottom of the sidebar, open **Account**, and choose **English** in the **Language** card.
+
+<Aside type="caution" title="The demo is view-only">
+The demo account has the **Viewer** role ([Permissions](/en/reference/permissions/)). You can't create or edit issues, change statuses, post comments or reactions, attach files, or drag on the board or timeline. These actions are described under "What you can't try in the demo" below.
+</Aside>
+
+## Screens
+
+![Switching from the issue list to the board and the timeline, and changing the timeline to the week view](/screens/overview.gif)
+
+Issue list. When you open it, it shows open issues (**All** shows done issues too). You can filter by status, issue type, category, milestone, assignee, priority, and keyword. Except for keyword, you can pick more than one value, and an issue shows if it matches any of the values picked for the same filter. For keyword, separate words with spaces to show only issues that contain all of them. Open **More filters** to also filter by reporter and due date (**Overdue**, **This week**, **This month**, **Date range**, **Not set**). The button next to assignee and reporter picks yourself.
+
+Board. Cards are arranged in a column for each status.
+
+Timeline. Shows a bar from the start date to the due date, and can group issues by assignee.
+
+Issue details. The description, attachments, comments, and fields are all on one screen. Comments and changes show the newest 20; open earlier ones with **Show N earlier items**. **Copy URL** in a comment's **…** menu copies a link to that comment (opening the link scrolls to the comment). **Quote** lets you write a reply that quotes the comment. The comment box fixed at the bottom of the screen can send a comment together with field changes such as status and assignee, and they show as one entry with the comment.
+
+## What you can't try in the demo
+
+The demo viewer can't do these. Admin, member, and guest accounts can ([Permissions](/en/reference/permissions/)).
+
+### Creating issues
+
+Clients (guests) can create issues too. Besides **New issue** at the top right of the list, **New issue** at the top right of an issue's details also opens the new issue screen without going back to the list.
+
+![Creating an issue from New issue: setting the issue type to Bug and entering the title, description, priority, and assignee](/screens/create-issue.gif)
+
+### Markdown editor
+
+Issue descriptions and comments are written in a WYSIWYG Markdown editor. `## ` makes a heading, wrapping text in `**` makes it bold, `- ` makes a bullet list, and wrapping text in `` ` `` makes it code; the display changes as you type. Markdown written elsewhere is also turned into formatting when you paste it (formatted text, such as from a web page, keeps its formatting). Typing `@` shows people to mention. **MD** at the bottom right switches to editing the Markdown source.
+
+![Writing a heading, bold text, a bullet list, code, and a mention in the comment box, switching to the Markdown source view, and posting](/screens/editor.gif)
+
+### Changing status on the board
+
+Drag a card to another column (status).
+
+![Dragging a card on the board from the In progress column to the In review column](/screens/board-drag.gif)
+
+### Changing dates on the timeline
+
+Drag the end of a bar to extend the due date. Dragging the middle moves the start date and due date together ([Timeline](/en/guides/timeline/)).
+
+![Dragging the right end of a bar on the timeline to extend the due date by 2 days](/screens/timeline-drag.gif)
+
+### Comments, mentions, and reactions
+
+Typing `@` shows people to mention. You can react to comments with emoji.
+
+![Reacting to a comment with an emoji, and posting a comment with a mention](/screens/comment-reaction.gif)
+
+### Attaching files
+
+Images show in the text. You can also attach files by pasting or dropping them.
+
+![Attaching an image in the comment box, and posting a comment with the image in its text](/screens/attach-image.gif)
+
+### Adding subtasks
+
+From an issue's details, you can create a subtask with the parent issue already set.
+
+![Creating a subtask from Add subtask on the issue details, and the subtask joining the parent issue's subtask list](/screens/add-subtask.gif)

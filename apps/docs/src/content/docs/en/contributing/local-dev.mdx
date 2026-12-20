@@ -1,0 +1,87 @@
+---
+title: Local development
+description: Run the dev server and tests on your own computer
+---
+
+import { FileTree } from '@astrojs/starlight/components';
+
+```bash
+mise install
+pnpm install
+cd apps/web
+cp .dev.vars.example .dev.vars   # change BETTER_AUTH_SECRET
+pnpm db:migrate:local            # create the tables in the local D1
+pnpm dev                         # http://localhost:5173
+```
+
+`mise install` installs Node.js and pnpm. Run it once first. The DB is a local D1 (SQLite that Cloudflare's Vite plugin creates in `apps/web/.cloudflare/state`), so you don't need to start a separate server.
+
+When `pnpm dev` starts, it warns `Missing required secrets` for optional variables you haven't written in `.dev.vars` (such as `MAIL_API_KEY`). They're for features you aren't using, so you can ignore the warning.
+
+## Tests
+
+```bash
+pnpm test:unit --run   # unit tests for services (in-memory DB that reproduces D1's constraints)
+pnpm test:e2e          # Playwright (sets up an empty local D1 and vite preview automatically)
+pnpm lint && pnpm check
+```
+
+E2E creates an admin in the initial setup (`e2e/admin.setup.ts`), then runs the rest of the tests in parallel on 3 workers. When you add a test, create the projects and users (names and email addresses) it uses inside that test, and don't give them the same names as in other tests. Admin screens show all projects and all users, so looking things up by name would also match other tests' data.
+
+CI runs `e2e/issues.spec.ts` (screens that handle issues) and `e2e/admin.spec.ts` (admin actions and accounts) in separate jobs. To keep the two files' run times even, add tests to the file that takes less time.
+
+The E2E server runs on port 4173. To run E2E at the same time as E2E in another worktree, change the port, as in `E2E_PORT=4273 pnpm test:e2e`.
+
+## When you change the schema
+
+```bash
+pnpm db:generate --name <what changed>
+pnpm db:migrate:local
+```
+
+D1 has constraints such as no transactions and at most 100 bound variables in one query. Before writing code, read ["D1 constraints" in CONTRIBUTING.en.md](https://github.com/izu12ki/tact/blob/main/CONTRIBUTING.en.md#d1-constraints).
+
+## Measure CPU time
+
+On the Workers Free plan, each request can use at most 10ms of CPU time. When you change screens or services, you can run the built app in local vite preview (which runs on workerd, as production does) and measure each request's CPU time and number of D1 round trips.
+
+A screen's HTML is a static shell and doesn't reach the Worker. When you open a screen, the requests that reach the Worker are for the screen's data (`<screen path>/__data.json`) and the screen's functions (`/_app/remote/…`). (If you pass a screen's path as is to `cpu-profile.ts`, you measure the Worker returning a shell without data.) Copy the URLs to measure, query string included, from the network list in the browser's developer tools. (`x-sveltekit-invalidated` in `__data.json` tells which layouts and page to load, and differs between opening the page directly and navigating within the app.)
+
+```bash
+cd apps/web
+pnpm perf:server data.sql      # build and start at http://localhost:4174. Passing data.sql recreates the DB and loads it
+# in another shell
+node scripts/cpu-profile.ts --email you@example.com --password '...' '/projects/ACME/__data.json?x-sveltekit-invalidated=111'
+```
+
+```
+   CPU  D1 往復  status  route
+  4.66ms       1     200  /projects/ACME/__data.json?x-sveltekit-invalidated=111
+```
+
+- Each route is warmed up 5 times and then run 40 times, and the script prints the average CPU time taken from the V8 profiler. `--self` and `--incl` show a breakdown by function, and `--save <prefix>` writes a `.cpuprofile` you can open in Chrome DevTools. Writing `LOGIN` as a route measures the login itself.
+- Responses are measured uncompressed (local workerd counts gzip compression in the CPU time, but in production the edge compresses, so it isn't counted).
+- The median CPU time in production isn't far from local. Comparing the same requests on the same data, production was 0.5–1.4 times local: 1–1.4 times for requests with long CPU times, and the lighter the request, the shorter production was. Production values vary, though, and about 10% of requests take 1.5–2 times the median. Results also change with the day you measure: on some days production was 1.3–3 times local (the data center that handled the requests was different too). Aim for 5ms or less locally.
+- Each D1 round trip costs CPU time (0.25–0.4ms locally). Put a screen's reads into a single batch, and in unit tests check the number of round trips with `roundTrips(db)` (`test-utils.ts`). If you send read batches with `ctx.readBatch`, batches issued at the same time in the same request (layout and page loads, remote queries) are combined into one round trip. Send writes with `ctx.db.batch`.
+
+### Check on the Free plan
+
+This creates a test Worker (`project-manager-free-check`) with its own D1 and R2 in your Cloudflare account, runs the E2E tests against that Worker, and reports the CPU time per route and whether any request hit the limit error. It doesn't touch the production Worker and D1.
+
+```bash
+cd apps/web
+CLOUDFLARE_ACCOUNT_ID=<account ID> bash scripts/free-plan-check.sh
+```
+
+On a Paid plan account, it deploys the Worker with its CPU time limit set to 10ms; on a Free plan account, it deploys it without a limit (the Free plan's 10ms applies as is). When it finishes, it deletes the Worker (`--keep` keeps it, `--delete` also deletes D1 and R2). The E2E accounts' passwords are in the repository, so don't leave the Worker running.
+
+## Structure
+
+<FileTree>
+
+- apps/web/src
+  - lib/server/services/ business logic and permission checks (test this)
+  - routes/ screens. They only call services
+  - hooks.server.ts auth, and reading Cloudflare's env (the only place that imports `cloudflare:workers`)
+
+</FileTree>
