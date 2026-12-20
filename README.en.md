@@ -15,7 +15,7 @@ A self-hosted project management tool where development agencies and their clien
 - Group users into teams and add a whole team to a project (adding people to or removing them from the team changes the project members; people added individually stay)
 - REST API and a Skill for AI agents
 - Webhooks per project (sends issue creation, updates, comments and deletion as signed JSON)
-- English and Japanese screens (each person picks the language in their account settings)
+- English and Japanese screens (they follow the browser's language, and each person can change it in their account settings)
 
 **You need a Cloudflare account. Tact runs on the Workers Free plan.** The free plan supports about 120 people for a year. Beyond that, the Workers Paid plan covers up to about 960 people for $5 a month ([estimate](https://tact-docs.hirano-i.workers.dev/en/guides/workers-plan/)). See the [documentation](https://tact-docs.hirano-i.workers.dev/en/) for the setup steps (source in `apps/docs`).
 
