@@ -243,8 +243,10 @@ describe('notifications service', () => {
 
 	it('通知の画面を開くと、自分の保持期間より前の通知を消す（ほかの人の分は残す）', async () => {
 		const [i] = await db.select({ id: issue.id }).from(issue);
+		// 時刻は 1 回だけ取る。呼ぶたびに取ると、間に 1ms 進んだとき 2 人の通知の ID が同じになり、消えたかを ID で確かめられない
+		const now = Date.now();
 		const old = (userId: string, n: number) => {
-			const ms = Date.now() - 31 * 86_400_000 - n;
+			const ms = now - 31 * 86_400_000 - n;
 			return {
 				id: UUID.fromFieldsV7(ms, 0, 0, 0).toString(),
 				userId,
@@ -268,8 +270,9 @@ describe('notifications service', () => {
 
 	it('通知の画面を開くと、しばらく開かなかった人の古い通知をまとめて消し、一覧に出さない', async () => {
 		const [i] = await db.select({ id: issue.id }).from(issue);
+		const now = Date.now();
 		const olds = Array.from({ length: 20 }, (_, n) => {
-			const ms = Date.now() - 31 * 86_400_000 - n * 1000;
+			const ms = now - 31 * 86_400_000 - n * 1000;
 			return {
 				id: UUID.fromFieldsV7(ms, 0, 0, 0).toString(),
 				userId: guest.id,
