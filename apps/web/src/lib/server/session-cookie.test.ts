@@ -271,6 +271,30 @@ describe('createSessionCookieReader', () => {
 			throw new Error('署名に - か _ を 2 つ以上含むログインがなかった');
 		});
 
+		// 署名は書き直した中身にかかるので、書き方を変えても署名は合う。better-auth 1.7.31 から読まなくなった
+		it.each([
+			['空白を足した', (d: Record<string, unknown>) => JSON.stringify(d, null, 1)],
+			['外側に項目を足した', (d: Record<string, unknown>) => JSON.stringify({ ...d, extra: 1 })],
+			[
+				'外側の項目の順を変えた',
+				({ session, expiresAt, signature }: Record<string, unknown>) =>
+					JSON.stringify({ expiresAt, session, signature })
+			],
+			[
+				'日時の秒の端数の桁を増やした（Date に読めば同じ時刻）',
+				(d: Record<string, unknown>) =>
+					JSON.stringify(d).replace(/(T\d{2}:\d{2}:\d{2}\.\d{3})Z/, '$10Z')
+			]
+		])('session_data の書き方を変えた（%s）', async (_, rewrite) => {
+			const { signIn, compare, names } = await setup();
+			const cookies = await signIn();
+			const decoded = JSON.parse(Buffer.from(cookies.get(names.data)!, 'base64url').toString());
+			const text = rewrite(decoded);
+			expect(text).not.toBe(JSON.stringify(decoded));
+			cookies.set(names.data, Buffer.from(text).toString('base64url'));
+			expect(await compare(cookies)).toEqual({ fast: undefined, slow: null });
+		});
+
 		it('別のセッションの session_data と組み合わせた', async () => {
 			const { signIn, compare, names } = await setup();
 			const a = await signIn();
@@ -428,6 +452,7 @@ describe('createSessionCookieReader', () => {
 		};
 		const hash = (s: string) => createHash('sha256').update(s).digest('hex').slice(0, 16);
 		const sessionRoutes = read(join(authDist, 'api/routes/session.mjs'));
+		const cookies = read(join(authDist, 'cookies/index.mjs'));
 		const parts = {
 			getSession: between(
 				sessionRoutes,
@@ -445,11 +470,17 @@ describe('createSessionCookieReader', () => {
 				'findSessions: async ('
 			),
 			decodeCookieCache: between(
-				read(join(authDist, 'cookies/index.mjs')),
+				cookies,
 				'async function decodeCookieCache(',
 				'async function setSessionCookie('
 			),
+			verifyCompactCookieCache: between(
+				cookies,
+				'async function verifyCompactCookieCache(',
+				'async function decodeCookieCache('
+			),
 			cookieCachePayload: read(join(authDist, 'cookies/cache.mjs')),
+			safeJSONParse: read(createRequire(authMain).resolve('@better-auth/core/utils/json')),
 			getSignedCookie: between(
 				read(join(callDist, 'context.mjs')),
 				'getSignedCookie:',
@@ -470,8 +501,10 @@ describe('createSessionCookieReader', () => {
 			getSession: '982daf866935a1cf',
 			getSessionFromDb: '206ca824acf7b718',
 			findSession: '52eea95e5b3f5488',
-			decodeCookieCache: '6a4868f8168262da',
+			decodeCookieCache: '895bd248757bbf14',
+			verifyCompactCookieCache: 'e5b02064cb4aa20b',
 			cookieCachePayload: 'a181f57e06f58001',
+			safeJSONParse: '5293af634471b4ff',
 			getSignedCookie: '580da77cf4151c8e',
 			verifySignature: '8532abc56e9ea1ab',
 			parseCookies: '4ab2da89d9a31ec9'
