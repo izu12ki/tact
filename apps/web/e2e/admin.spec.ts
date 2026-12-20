@@ -1596,6 +1596,43 @@ test('アカウントの「言語」で英語にすると、サイドバーと�
 	await expect(page.getByRole('navigation', { name: 'Main menu' })).toBeVisible();
 });
 
+test('言語を選んでいなければブラウザの言語で出し、英語のブラウザで招待を受けた人はアカウントの言語も英語になる', async ({
+	page,
+	newPage
+}) => {
+	// Cookie が無ければブラウザの言語。日本語・英語のどちらも無ければ英語。サーバーのエラーも同じ言語（Accept-Language）
+	for (const locale of ['en-US', 'fr-FR']) {
+		const p = await newPage({ locale });
+		await p.goto('/login');
+		await expect(p.locator('html')).toHaveAttribute('lang', 'en');
+		await expect(p.getByRole('button', { name: 'Log in' })).toBeVisible();
+	}
+	const en = await newPage({ locale: 'en-US' });
+	await en.goto('/login');
+	await en.getByLabel('Email address').fill('browser-en@example.com');
+	await en.getByLabel('Password', { exact: true }).fill('wrong-password-1234');
+	await en.getByRole('button', { name: 'Log in' }).click();
+	await expect(en.getByText('Incorrect email address or password.')).toBeVisible();
+	// 日本語のブラウザ（playwright.config.ts の locale）は日本語
+	await page.goto('/login');
+	await expect(page.locator('html')).toHaveAttribute('lang', 'ja');
+
+	// 招待を受けた画面の言語をアカウントに保存するので、日本語のブラウザでログインしても英語になる
+	await login(page, ADMIN);
+	await createProject(page, 'BLNG', 'ブラウザの言語');
+	const url = await invite(page, 'browser-en@example.com', 'member', 'ブラウザの言語');
+	await logout(page);
+	await en.goto(url);
+	await en.getByLabel('Name').fill('Browser English');
+	await en.getByLabel('Password', { exact: true }).fill(PW);
+	await en.getByRole('button', { name: 'Create account' }).click();
+	await expect(en).toHaveURL(HOME);
+	await expect(en.getByRole('navigation', { name: 'Main menu' })).toBeVisible();
+	await login(page, 'browser-en@example.com');
+	await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+	await expect(page.getByRole('navigation', { name: 'Main menu' })).toBeVisible();
+});
+
 test('英語にすると、課題の一覧・起票・詳細・ボード・タイムライン・設定・管理の画面が英語で出る', async ({
 	page
 }) => {

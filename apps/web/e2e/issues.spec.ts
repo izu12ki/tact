@@ -1425,6 +1425,7 @@ test('コメントの多い課題は新しいものだけを取り、以前の�
 test('サイドバーの未読数は最初の画面のデータで届き、取り直しは 1 分に 1 回まで', async ({
 	browser,
 	baseURL,
+	locale,
 	newPage
 }) => {
 	// 準備: メンバーが課題を起票する（管理者のコメントが、登録者のメンバーに届く）
@@ -1439,7 +1440,7 @@ test('サイドバーの未読数は最初の画面のデータで届き、取�
 	);
 	await createIssue(member, 'UNREAD', 'ログインできない');
 
-	const context = await browser.newContext({ baseURL });
+	const context = await browser.newContext({ baseURL, locale });
 	await context.clock.install();
 	const page = await context.newPage();
 	let counts = 0;

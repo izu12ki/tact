@@ -17,7 +17,9 @@ export default defineConfig({
 	// 遠い環境（E2E_BASE_URL）では 1 回の往復が長く、画面の更新も 5 秒を超えることがある
 	timeout: process.env.E2E_BASE_URL ? 600_000 : 120_000,
 	expect: { timeout: process.env.E2E_BASE_URL ? 20_000 : 5_000 },
-	use: { baseURL, trace: 'retain-on-failure' },
+	// 画面の言語はブラウザの言語でも決まる（app.html・hooks.server.ts）。テストは日本語の画面で書くので、日本語のブラウザにする。
+	// browser.newContext で作る画面には効かないので、そこでも locale を渡す（support.ts の newPage）
+	use: { baseURL, locale: 'ja-JP', trace: 'retain-on-failure' },
 	// E2E_BASE_URL を指定したときは、その環境（scripts/free-plan-check.sh の検証用 Worker）に向けて流し、手元のサーバーは起動しない
 	webServer: process.env.E2E_BASE_URL
 		? undefined

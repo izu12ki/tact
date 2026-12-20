@@ -3,6 +3,7 @@ import { inList, insertChunks } from '../db/limits';
 import { uuidv7 } from 'uuidv7';
 import * as v from 'valibot';
 import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '#lib/paraglide/runtime.js';
 import { authorize, type Role } from '../authz';
 import type { AppContext, BaseContext } from '../context';
 import type { DB } from '../db';
@@ -393,9 +394,14 @@ const AcceptInput = v.object({
 	passwordKey: PasswordKeySchema
 });
 
+/**
+ * 招待を受けてユーザーを作る。locale は招待を受けた画面の言語で、アカウントの表示言語として保存する（通知のメールなどの言語）。
+ * 閲覧者は自分のアカウントの設定を変えられない（言語も Cookie だけで変える。profile.ts の saveLocale）ので保存しない
+ */
 export async function acceptInvitation(
 	base: BaseContext,
-	input: unknown
+	input: unknown,
+	locale?: Locale
 ): Promise<{ email: string }> {
 	const data = parse(AcceptInput, input);
 	const inv = await findValidByToken(base.db, data.token);
@@ -417,7 +423,8 @@ export async function acceptInvitation(
 		name: data.name,
 		email: inv.email,
 		role: inv.role,
-		passwordHash
+		passwordHash,
+		locale: inv.role === 'viewer' ? null : (locale ?? null)
 	});
 	// チーム経由の参加を先に入れ、直接選んだプロジェクトは後から direct を真にする（両方で選ばれたプロジェクトは個人の参加になる）。
 	// 受ける前に消されたチームは invitation_team の行も消えているので、何もしない

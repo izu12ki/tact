@@ -1,10 +1,18 @@
 import { eq, notExists, sql } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
+import type { Locale } from '#lib/paraglide/runtime.js';
 import type { Role } from '../authz';
 import type { DB } from '../db';
 import { account, user } from '../db/schema';
 
-type CredentialUserInput = { name: string; email: string; role: Role; passwordHash: string };
+type CredentialUserInput = {
+	name: string;
+	email: string;
+	role: Role;
+	passwordHash: string;
+	/** 表示言語（作った画面の言語。通知のメール・Slack の DM の言語になる）。null は未設定（日本語） */
+	locale: Locale | null;
+};
 
 /**
  * better-auth の signUpEmail と同じ形で user と credential account を作る insert を返す（実行はしない）。
@@ -34,7 +42,8 @@ export function credentialUserInserts(
 					name: input.name,
 					email: input.email,
 					role: input.role,
-					emailVerified: true
+					emailVerified: true,
+					locale: input.locale
 				}),
 				db.insert(account).values(accountRow)
 			] as const
@@ -46,7 +55,8 @@ export function credentialUserInserts(
 			name: sql<string>`${input.name}`.as('name'),
 			email: sql<string>`${input.email}`.as('email'),
 			role: sql<Role>`${input.role}`.as('role'),
-			emailVerified: sql<boolean>`1`.as('emailVerified')
+			emailVerified: sql<boolean>`1`.as('emailVerified'),
+			locale: sql<Locale | null>`${input.locale}`.as('locale')
 		})
 		.from(sql`(select 1)`)
 		.where(notExists(db.select({ one: sql`1` }).from(user)));

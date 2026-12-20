@@ -24,7 +24,7 @@ export const actions: Actions = {
 		}
 		const input = formObject(await request.formData());
 		return handleAction(async () => {
-			const { email } = await createFirstAdmin(locals.base, input);
+			const { email } = await createFirstAdmin(locals.base, input, locals.locale);
 			try {
 				await locals.auth.api.signInEmail({
 					// createFirstAdmin が鍵の形式を確かめている

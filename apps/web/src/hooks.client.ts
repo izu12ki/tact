@@ -1,12 +1,13 @@
 import type { ClientInit } from '@sveltejs/kit/hooks';
 import { goToLogin } from '#lib/login-url.ts';
-import { parseLocaleCookie } from '#lib/locale.ts';
-import { defineCustomClientStrategy } from '#lib/paraglide/runtime.js';
+import { defineCustomClientStrategy, isLocale } from '#lib/paraglide/runtime.js';
 
-// 表示言語（paraglide.config.ts の custom-cookie）。言語を変えると画面を読み込み直すので、起動時に 1 回読めばよい。
+// 表示言語（paraglide.config.ts の custom-lang）。app.html のインラインスクリプトが Cookie とブラウザの言語から決めて
+// <html lang> に入れている。言語を変えると画面を読み込み直すので、起動時に 1 回読めばよい。
 // 保存は locale.ts の saveLocale だけがする（Paraglide が最初に決めた言語を Cookie に書き戻さないよう、setLocale では何もしない）
-const locale = parseLocaleCookie(document.cookie);
-defineCustomClientStrategy('custom-cookie', {
+const lang = document.documentElement.lang;
+const locale = isLocale(lang) ? lang : undefined;
+defineCustomClientStrategy('custom-lang', {
 	getLocale: () => locale,
 	setLocale: () => {}
 });

@@ -3,6 +3,7 @@ import {
 	test as base,
 	expect,
 	type BrowserContext,
+	type BrowserContextOptions,
 	type Locator,
 	type Page,
 	type Request,
@@ -394,8 +395,11 @@ export async function expectIssueQueries(
 export const test = base.extend<{
 	/** 画面の裏の問題（watchProblems）。どのテストでも page と newPage の画面を見張り、終わりに空であることを確かめる */
 	problems: string[];
-	/** Cookie を分けた別のブラウザで画面を開く（別の人として操作する）。problems も見張る */
-	newPage: () => Promise<Page>;
+	/**
+	 * Cookie を分けた別のブラウザで画面を開く（別の人として操作する）。problems も見張る。
+	 * ブラウザの言語は page と同じ（playwright.config.ts の locale）。options で変えられる
+	 */
+	newPage: (options?: BrowserContextOptions) => Promise<Page>;
 }>({
 	problems: [
 		async ({ page }, use) => {
@@ -406,10 +410,10 @@ export const test = base.extend<{
 		},
 		{ auto: true }
 	],
-	newPage: async ({ browser, baseURL, problems }, use) => {
+	newPage: async ({ browser, baseURL, locale, problems }, use) => {
 		const contexts: BrowserContext[] = [];
-		await use(async () => {
-			const context = await browser.newContext({ baseURL });
+		await use(async (options = {}) => {
+			const context = await browser.newContext({ baseURL, locale, ...options });
 			contexts.push(context);
 			await watchProblems(context, problems);
 			return context.newPage();

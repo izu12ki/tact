@@ -8,7 +8,7 @@ import { user } from '../db/schema';
 import { createTestBase, createTestDb, ctxOf, seedProject, seedUser } from '../test-utils';
 import { assignableUsersQuery } from './projects';
 import { ofProject } from './project-access';
-import { openAvatar, removeAvatar, saveProfile, setAvatar } from './profile';
+import { openAvatar, removeAvatar, saveFirstLocale, saveProfile, setAvatar } from './profile';
 
 const file = (type: string, size = 8) => new File([new Uint8Array(size)], 'me', { type });
 
@@ -144,5 +144,16 @@ describe('profile', () => {
 		await saveProfile(as(member), { name: 'メンバー', romaji: null }, writeName);
 		expect(await row()).toEqual({ name: 'メンバー', romaji: null });
 		expect(names).toEqual(['メンバー']);
+	});
+	it('saveFirstLocale はアカウントに言語が無いときだけ保存し、閲覧者は保存しない', async () => {
+		const localeOf = async (a: Actor) =>
+			(await db.select({ locale: user.locale }).from(user).where(eq(user.id, a.id)))[0].locale;
+		await saveFirstLocale(db, member, 'en');
+		expect(await localeOf(member)).toBe('en');
+		// 選んだ言語は上書きしない
+		await saveFirstLocale(db, member, 'ja');
+		expect(await localeOf(member)).toBe('en');
+		await saveFirstLocale(db, viewer, 'en');
+		expect(await localeOf(viewer)).toBeNull();
 	});
 });

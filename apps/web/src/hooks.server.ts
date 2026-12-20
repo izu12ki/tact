@@ -13,7 +13,7 @@ import { createReadBatcher } from '#lib/server/db/read-batch.ts';
 import '#lib/server/services/issue-detail.ts';
 import '#lib/server/services/issue-list.ts';
 import '#lib/server/services/notifications.ts';
-import { parseLocaleCookie } from '#lib/locale.ts';
+import { localeFromAcceptLanguage, parseLocaleCookie } from '#lib/locale.ts';
 import { loginUrlFor } from '#lib/login-url.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { baseLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
@@ -89,10 +89,13 @@ overwriteGetLocale(() => {
 if (!building) void startServices();
 
 const app: Handle = async ({ event, resolve }) => {
-	// 表示言語（Cookie の locale。paraglide.config.ts）。外部 API はプログラムが読むので、Cookie があっても言語で変えない
+	// 表示言語（Cookie の locale、無ければブラウザの言語。paraglide.config.ts）。
+	// 外部 API はプログラムが読むので、Cookie やブラウザの言語で変えない
 	event.locals.locale = event.url.pathname.startsWith('/api/v1/')
 		? baseLocale
-		: (parseLocaleCookie(event.request.headers.get('cookie')) ?? baseLocale);
+		: (parseLocaleCookie(event.request.headers.get('cookie')) ??
+			localeFromAcceptLanguage(event.request.headers.get('accept-language')) ??
+			baseLocale);
 	if (building) return resolve(event);
 
 	const { appEnv, db, mailer, auth, authCtx, readSessionCookie, checkWriteSession } =
