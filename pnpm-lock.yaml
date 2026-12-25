@@ -209,8 +209,8 @@ importers:
         specifier: ^21.0.4
         version: 21.0.4
       markdown-it:
-        specifier: 15.1.1
-        version: 15.1.1
+        specifier: 15.2.1
+        version: 15.2.1
       prettier:
         specifier: ^3.9.10
         version: 3.10.3
@@ -3544,8 +3544,8 @@ packages:
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
 
-  markdown-it@15.1.1:
-    resolution: {integrity: sha512-WFl3qzM6UE+l16RsKrMG36JkOZKNiKWqnhDvw5ImDyMyqsxYET5IZa8sl1q2I3kal99j+9MKi8xmvIaQ4DG2xg==}
+  markdown-it@15.2.1:
+    resolution: {integrity: sha512-PCYTS+RkUhupN3irJZ6xM2abuE0cBdG+Ppyxf+UTOd6t5m4zCS+iBcy2tkOSPmSxcpYRR7VvdIKP1HIf23GbrQ==}
     hasBin: true
 
   markdown-table@3.1.0:
@@ -7559,7 +7559,7 @@ snapshots:
       '@babel/types': 7.29.18
       source-map-js: 1.3.0
 
-  markdown-it@15.1.1:
+  markdown-it@15.2.1:
     dependencies:
       argparse: 3.0.4
       entities: 8.1.0
