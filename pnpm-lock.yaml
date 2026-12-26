@@ -112,8 +112,8 @@ importers:
         specifier: ^2.2.2
         version: 2.2.6
       micromark-extension-cjk-friendly:
-        specifier: 2.0.3
-        version: 2.0.3(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@10.2.2))
+        specifier: 2.0.4
+        version: 2.0.4(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@10.2.2))
       micromark-extension-cjk-friendly-gfm-strikethrough:
         specifier: 2.0.2
         version: 2.0.2(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@10.2.2))
@@ -3551,8 +3551,8 @@ packages:
       micromark-util-types:
         optional: true
 
-  micromark-extension-cjk-friendly@2.0.3:
-    resolution: {integrity: sha512-64SPguCdfZhb88EYmrCvUj6zocSO7Q5/5TG8vKVxgNbag3XN8fUjES4LCs351+T/sBvJc+my+Ko1kwRHEGLreg==}
+  micromark-extension-cjk-friendly@2.0.4:
+    resolution: {integrity: sha512-yPqIkFZeD4Pz2Gf18jatZIjSn1nzZGjBCKe76GUcV6CqUdGyE3odDpLGxMQJimXapGepffE4lbEhQaC4UPZ6EQ==}
     engines: {node: '>=18'}
     peerDependencies:
       micromark: ^4.0.0
@@ -7541,7 +7541,7 @@ snapshots:
     optionalDependencies:
       micromark-util-types: 2.0.3
 
-  micromark-extension-cjk-friendly@2.0.3(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@10.2.2)):
+  micromark-extension-cjk-friendly@2.0.4(micromark-util-types@2.0.3)(micromark@4.0.3(supports-color@10.2.2)):
     dependencies:
       devlop: 1.1.0
       micromark: 4.0.3(supports-color@10.2.2)
