@@ -12,6 +12,7 @@ import {
 	mondayOf,
 	monthLabel,
 	parseView,
+	rememberStarts,
 	shortDate,
 	viewRange,
 	lastDate,
@@ -302,6 +303,20 @@ describe('groupItems', () => {
 			['Abe', 0, 2, [3, 5]],
 			['Yamada', 1, 3, [4, 2, 5]],
 			['未割当', 0, 1, [1]]
+		]);
+	});
+
+	it('日付を変えても、覚えた日付の順のまま並べる。後から出た課題は今の日付で入る', () => {
+		const starts = rememberStarts();
+		const before = [issue(1, '2026-10-01'), issue(2, '2026-10-03')];
+		expect(summary(groupItems(before, 'none', [], starts(before)))).toEqual([[null, 0, 2, [1, 2]]]);
+		const after = [issue(1, '2026-10-09'), issue(2, '2026-10-03'), issue(3, '2026-10-02')];
+		expect(summary(groupItems(after, 'none', [], starts(after)))).toEqual([
+			[null, 0, 3, [1, 3, 2]]
+		]);
+		// 開き直すと今の日付で並ぶ
+		expect(summary(groupItems(after, 'none', [], rememberStarts()(after)))).toEqual([
+			[null, 0, 3, [3, 2, 1]]
 		]);
 	});
 

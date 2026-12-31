@@ -258,22 +258,39 @@ export interface IssueGroup<T> {
 	items: T[];
 }
 
-const byStart = (a: TimelineIssue, b: TimelineIssue) => {
-	const x = a.startDate ?? a.dueDate ?? '';
-	const y = b.startDate ?? b.dueDate ?? '';
-	return x < y ? -1 : x > y ? 1 : a.number - b.number;
-};
+/** 行の並びに使う日付（開始日、なければ期限） */
+const startOf = (i: Dated) => i.startDate ?? i.dueDate ?? '';
+
+/**
+ * 行の並びに使う日付を、課題を最初に受け取ったときのまま覚える関数を作る（返すのは issue id → 日付）。
+ * ドラッグで日付を変えたときに、その場で行が入れ替わらないようにする
+ */
+export function rememberStarts(): (
+	items: (Dated & { id: string })[]
+) => ReadonlyMap<string, string> {
+	const seen = new Map<string, string>();
+	return (items) => {
+		for (const i of items) if (!seen.has(i.id)) seen.set(i.id, startOf(i));
+		return seen;
+	};
+}
 
 /**
  * 担当者別・マイルストーン別・なし。「未割当」「マイルストーンなし」は最後。課題のないグループは出さない。
- * 担当者が複数いる課題は、それぞれの担当者のグループに出す
+ * 担当者が複数いる課題は、それぞれの担当者のグループに出す。
+ * グループの中は開始日（なければ期限）の順。starts にある課題は、今の日付ではなくその日付で並べる
  */
 export function groupItems<T extends TimelineIssue>(
 	items: T[],
 	by: GroupBy,
-	milestones: MilestoneRef[]
+	milestones: MilestoneRef[],
+	starts: ReadonlyMap<string, string> = new Map()
 ): IssueGroup<T>[] {
-	const sorted = [...items].sort(byStart);
+	const sorted = [...items].sort((a, b) => {
+		const x = starts.get(a.id) ?? startOf(a);
+		const y = starts.get(b.id) ?? startOf(b);
+		return x < y ? -1 : x > y ? 1 : a.number - b.number;
+	});
 	const make = (
 		key: string,
 		label: string | null,
