@@ -29,7 +29,7 @@
 		<h1>{m.auth_login_title()}</h1>
 		<p>{m.auth_login_desc()}</p>
 	</div>
-	<form method="POST" use:enhance={submit} class="auth-form">
+	<form method="POST" {@attach enhance(submit)} class="auth-form">
 		{#if form?.message}<FormAlert title={m.auth_login_failed()} message={form.message} />{/if}
 		<div class="field">
 			<label class="label" for="email">{m.auth_email()}</label>

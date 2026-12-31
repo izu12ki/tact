@@ -121,9 +121,11 @@
 		method="POST"
 		action="?/update"
 		class="card"
-		use:enhance={() =>
-			async ({ update }) =>
-				update({ reset: false })}
+		{@attach enhance(
+			() =>
+				async ({ update }) =>
+					update({ reset: false })
+		)}
 	>
 		<div class="card-head">
 			<h2 class="card-title">{m.settings_general_title()}</h2>
@@ -219,14 +221,13 @@
 				action="?/setIconImage"
 				enctype="multipart/form-data"
 				class="flex flex-wrap items-end gap-2"
-				use:enhance={() =>
-					async ({ result, update }) => {
-						await update();
-						if (result.type === 'success') {
-							if (iconPreview) URL.revokeObjectURL(iconPreview);
-							iconPreview = null;
-						}
-					}}
+				{@attach enhance(() => async ({ result, update }) => {
+					await update();
+					if (result.type === 'success') {
+						if (iconPreview) URL.revokeObjectURL(iconPreview);
+						iconPreview = null;
+					}
+				})}
 			>
 				<div class="field">
 					<label class="label" for="project-icon-image">{m.settings_icon_image_file()}</label>
@@ -243,7 +244,7 @@
 				<button type="submit" class="btn btn-primary">{m.settings_icon_image_set()}</button>
 			</form>
 			{#if data.project.iconImageId}
-				<form method="POST" action="?/removeIconImage" use:enhance>
+				<form method="POST" action="?/removeIconImage" {@attach enhance()}>
 					<button type="submit" class="btn btn-outline">{m.settings_icon_image_remove()}</button>
 				</form>
 			{/if}
@@ -262,7 +263,7 @@
 			{:else}
 				<ul class="list">
 					{#each data.projectTeams as t (t.id)}
-						{@const leavers = leaversOfTeam(t.id, data.members, data.memberTeams)}
+						{const leavers = $derived(leaversOfTeam(t.id, data.members, data.memberTeams))}
 						<li class="team">
 							<span class="min-w-0 flex-1 truncate font-medium">{t.name}</span>
 							<span class="text-[0.8125rem] text-muted-foreground tabular-nums">
@@ -282,7 +283,12 @@
 								</ConfirmAction>
 							{:else}
 								<!-- 外れる人がいない（個人でも追加されている・別のチームでも入っている）ので確認しない -->
-								<form method="POST" action="?/removeTeam" use:enhance style="display: contents">
+								<form
+									method="POST"
+									action="?/removeTeam"
+									{@attach enhance()}
+									style="display: contents"
+								>
 									<input type="hidden" name="id" value={t.id} />
 									<button type="submit" class="btn btn-outline btn-sm">{m.admin_remove()}</button>
 								</form>
@@ -317,8 +323,8 @@
 			<h3 class="section-title">{m.settings_users_heading()}</h3>
 			<ul class="list">
 				{#each data.members as member (member.id)}
-					{@const source = sources.get(member.id)}
-					{@const teamNames = source?.teamNames.join(m.admin_list_sep()) ?? ''}
+					{const source = $derived(sources.get(member.id))}
+					{const teamNames = $derived(source?.teamNames.join(m.admin_list_sep()) ?? '')}
 					<li class="member">
 						<span class="avatar" style:--c={colorFor(member.name)}>{member.name[0]}</span>
 						<div class="grid min-w-0" style="line-height: 1.3">
@@ -374,7 +380,7 @@
 		<form
 			method="POST"
 			action="?/inviteGuest"
-			use:enhance={trackInvite}
+			{@attach enhance(trackInvite)}
 			class="grid items-end gap-3"
 			style="grid-template-columns: minmax(0, 1fr) auto auto"
 		>
@@ -406,9 +412,11 @@
 					{m.admin_pending_invitations()}
 				</div>
 				{#each data.invitations as inv (inv.id)}
-					{@const teamNames = inv.teams
-						.filter((t) => data.projectTeams.some((pt) => pt.id === t.id))
-						.map((t) => t.name)}
+					{const teamNames = $derived(
+						inv.teams
+							.filter((t) => data.projectTeams.some((pt) => pt.id === t.id))
+							.map((t) => t.name)
+					)}
 					<div class="invite">
 						<Mail size={16} class="shrink-0 text-muted-foreground" />
 						<span class="min-w-40 flex-1 truncate">{inv.email}</span>
@@ -416,7 +424,7 @@
 								{m.admin_via_teams({ teams: teamNames.join(m.admin_list_sep()) })}
 							</span>{/if}
 						{#if inv.expired}<span class="pill pill-urgent">{m.admin_expired()}</span>{/if}
-						<form method="POST" action="?/reissue" use:enhance>
+						<form method="POST" action="?/reissue" {@attach enhance()}>
 							<input type="hidden" name="id" value={inv.id} />
 							<button type="submit" class="btn btn-ghost btn-xs" title={m.settings_reissue_title()}>
 								{m.admin_reissue()}
@@ -440,7 +448,7 @@
 	</div>
 
 	{#snippet moveButtons(action: string, id: string, i: number, total: number, name: string)}
-		<form method="POST" {action} use:enhance class="row-meta flex">
+		<form method="POST" {action} {@attach enhance()} class="row-meta flex">
 			<input type="hidden" name="id" value={id} />
 			<button
 				type="submit"
@@ -481,7 +489,7 @@
 		{#if data.issueTypes.length > 0}
 			<ul class="list">
 				{#each data.issueTypes as t, i (t.id)}
-					{@const name = issueTypeLabel(t.name)}
+					{const name = $derived(issueTypeLabel(t.name))}
 					<li class="option-row">
 						<span class="dot row-icon" style:--c={colorVar(t.color)}></span>
 						{#if writable}
@@ -494,7 +502,7 @@
 								<form
 									method="POST"
 									action="?/updateIssueType"
-									use:enhance={closeOnSuccess}
+									{@attach enhance(closeOnSuccess)}
 									class="edit-form"
 								>
 									<input type="hidden" name="id" value={t.id} />
@@ -549,7 +557,7 @@
 			</ul>
 		{/if}
 		{#if writable}
-			<form method="POST" action="?/addIssueType" use:enhance class="grid gap-3">
+			<form method="POST" action="?/addIssueType" {@attach enhance()} class="grid gap-3">
 				<div class="grid items-end gap-3" style="grid-template-columns: minmax(0, 1fr) auto">
 					<div class="field">
 						<label class="label" for="issue-type-name">{m.settings_issue_type_name()}</label>
@@ -582,7 +590,7 @@
 		</div>
 		<ul class="list">
 			{#each data.statuses as st, i (st.key)}
-				{@const name = statusLabel(st)}
+				{const name = $derived(statusLabel(st))}
 				<li class="option-row">
 					<span class="dot row-icon" style:--c={colorVar(st.color)}></span>
 					{#if writable}
@@ -595,7 +603,7 @@
 							<form
 								method="POST"
 								action="?/updateStatus"
-								use:enhance={closeOnSuccess}
+								{@attach enhance(closeOnSuccess)}
 								class="edit-form"
 							>
 								<input type="hidden" name="id" value={st.key} />
@@ -643,7 +651,7 @@
 		{#if writable && data.statuses.length >= PROJECT_STATUS_MAX}
 			<p class="hint">{m.settings_status_max({ max: PROJECT_STATUS_MAX })}</p>
 		{:else if writable}
-			<form method="POST" action="?/addStatus" use:enhance class="grid gap-3">
+			<form method="POST" action="?/addStatus" {@attach enhance()} class="grid gap-3">
 				<div class="grid items-end gap-3" style="grid-template-columns: minmax(0, 1fr) auto">
 					<div class="field">
 						<label class="label" for="status-name">{m.settings_status_name()}</label>
@@ -683,7 +691,7 @@
 								<form
 									method="POST"
 									action="?/updateCategory"
-									use:enhance={closeOnSuccess}
+									{@attach enhance(closeOnSuccess)}
 									class="edit-form"
 									style="grid-template-columns: minmax(0, 1fr) auto"
 								>
@@ -722,7 +730,7 @@
 			<form
 				method="POST"
 				action="?/addCategory"
-				use:enhance
+				{@attach enhance()}
 				class="grid items-end gap-3"
 				style="grid-template-columns: minmax(0, 1fr) auto"
 			>
@@ -759,7 +767,7 @@
 						{#if writable}
 							<details class="edit">
 								<summary>
-									<span class="truncate" class:text-muted-foreground={ms.completedAt}>
+									<span class={['truncate', { 'text-muted-foreground': ms.completedAt }]}>
 										{ms.name}
 									</span>
 									<Pencil size={14} class="shrink-0 text-muted-foreground" />
@@ -768,7 +776,7 @@
 								<form
 									method="POST"
 									action="?/updateMilestone"
-									use:enhance={closeOnSuccess}
+									{@attach enhance(closeOnSuccess)}
 									class="edit-form"
 									style="grid-template-columns: minmax(0, 1fr) 160px auto"
 								>
@@ -792,7 +800,9 @@
 								</form>
 							</details>
 						{:else}
-							<span class="min-w-0 flex-1 truncate" class:text-muted-foreground={ms.completedAt}>
+							<span
+								class={['min-w-0 flex-1 truncate', { 'text-muted-foreground': ms.completedAt }]}
+							>
 								{ms.name}
 							</span>
 						{/if}
@@ -800,7 +810,7 @@
 							{milestoneMeta(ms)}
 						</span>
 						{#if writable}
-							<form method="POST" action="?/completeMilestone" use:enhance class="row-meta">
+							<form method="POST" action="?/completeMilestone" {@attach enhance()} class="row-meta">
 								<input type="hidden" name="id" value={ms.id} />
 								<input type="hidden" name="completed" value={String(!ms.completedAt)} />
 								<button type="submit" class="btn btn-ghost btn-xs">
@@ -828,7 +838,7 @@
 			<form
 				method="POST"
 				action="?/addMilestone"
-				use:enhance
+				{@attach enhance()}
 				class="grid items-end gap-3"
 				style="grid-template-columns: minmax(0, 1fr) 160px auto"
 			>
@@ -876,7 +886,7 @@
 			</p>
 		</div>
 		{#if data.project.archivedAt}
-			<form method="POST" action="?/archive" use:enhance>
+			<form method="POST" action="?/archive" {@attach enhance()}>
 				<input type="hidden" name="archived" value="false" />
 				<button type="submit" class="btn btn-outline">
 					<ArchiveRestore />{m.settings_unarchive()}

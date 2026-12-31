@@ -22,12 +22,11 @@
 {#if reactions.length > 0}
 	<div class="reactions">
 		{#each reactions as g, i (g.emoji)}
-			{@const tipId = `${id}-reaction-${i}`}
+			{const tipId = $derived(`${id}-reaction-${i}`)}
 			<span class="reaction-wrap">
 				<button
 					type="button"
-					class="reaction"
-					class:mine={mine(g)}
+					class={['reaction', { mine: mine(g) }]}
 					aria-pressed={mine(g)}
 					aria-label={`${g.emoji} ${g.users.length}`}
 					aria-describedby={tipId}

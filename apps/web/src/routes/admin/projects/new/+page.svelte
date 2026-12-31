@@ -13,7 +13,7 @@
 		<h1 class="page-title">{m.admin_new_project_title()}</h1>
 		<p class="page-desc">{m.admin_new_project_desc()}</p>
 	</div>
-	<form method="POST" use:enhance class="card">
+	<form method="POST" {@attach enhance()} class="card">
 		{#if form?.message}<FormAlert message={form.message} />{/if}
 		<div class="field">
 			<label class="label" for="name">{m.settings_project_name()}</label>

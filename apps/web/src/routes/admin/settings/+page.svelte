@@ -93,14 +93,13 @@
 				action="?/setAppIcon"
 				enctype="multipart/form-data"
 				class="flex flex-wrap items-end gap-2"
-				use:enhance={() =>
-					async ({ result, update }) => {
-						await update();
-						if (result.type === 'success') {
-							if (iconPreview) URL.revokeObjectURL(iconPreview);
-							iconPreview = null;
-						}
-					}}
+				{@attach enhance(() => async ({ result, update }) => {
+					await update();
+					if (result.type === 'success') {
+						if (iconPreview) URL.revokeObjectURL(iconPreview);
+						iconPreview = null;
+					}
+				})}
 			>
 				<div class="field">
 					<label class="label" for="app-icon">{m.admin_settings_app_icon_file()}</label>
@@ -119,7 +118,7 @@
 				</button>
 			</form>
 			{#if data.appIconId}
-				<form method="POST" action="?/removeAppIcon" use:enhance>
+				<form method="POST" action="?/removeAppIcon" {@attach enhance()}>
 					<button type="submit" class="btn btn-outline">
 						{m.admin_settings_app_icon_remove()}
 					</button>
@@ -139,9 +138,11 @@
 		<form
 			method="POST"
 			action="?/policy"
-			use:enhance={() =>
-				async ({ update }) =>
-					update({ reset: false })}
+			{@attach enhance(
+				() =>
+					async ({ update }) =>
+						update({ reset: false })
+			)}
 			class="grid gap-5"
 		>
 			{#each OPS as { op, label, desc, choices } (op)}

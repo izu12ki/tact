@@ -141,8 +141,7 @@
 							<a href={c.href} class="crumb">{c.label}</a>
 						{:else}
 							<span
-								class="crumb"
-								class:current={i === crumbs.length - 1}
+								class={['crumb', { current: i === crumbs.length - 1 }]}
 								aria-current={i === crumbs.length - 1 ? 'page' : undefined}
 							>
 								{c.label}

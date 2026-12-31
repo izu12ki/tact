@@ -113,7 +113,7 @@
 								<form
 									method="POST"
 									action="?/updateWebhook"
-									use:enhance={closeOnSuccess}
+									{@attach enhance(closeOnSuccess)}
 									class="edit-form"
 								>
 									<input type="hidden" name="id" value={h.id} />
@@ -145,7 +145,7 @@
 						{/if}
 						{#if writable}
 							<div class="actions">
-								<form method="POST" action="?/testWebhook" use:enhance={trackTest}>
+								<form method="POST" action="?/testWebhook" {@attach enhance(trackTest)}>
 									<input type="hidden" name="id" value={h.id} />
 									<button type="submit" class="btn btn-ghost btn-xs" disabled={testing === h.id}>
 										{#if testing === h.id}<LoaderCircle
@@ -230,7 +230,7 @@
 		{#if webhooks.length >= LIMIT}
 			<p class="hint">{m.webhook_limit({ max: LIMIT })}</p>
 		{:else}
-			<form method="POST" action="?/addWebhook" use:enhance class="grid gap-3">
+			<form method="POST" action="?/addWebhook" {@attach enhance()} class="grid gap-3">
 				<div class="grid items-end gap-3" style="grid-template-columns: 200px minmax(0, 1fr)">
 					<div class="field">
 						<label class="label" for="webhook-name">{m.webhook_name()}</label>

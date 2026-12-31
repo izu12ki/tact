@@ -51,15 +51,14 @@
 				action="?/add"
 				enctype="multipart/form-data"
 				class="grid gap-4"
-				use:enhance={() =>
-					async ({ result, update }) => {
-						await update();
-						if (result.type === 'success') {
-							name = '';
-							if (preview) URL.revokeObjectURL(preview);
-							preview = null;
-						}
-					}}
+				{@attach enhance(() => async ({ result, update }) => {
+					await update();
+					if (result.type === 'success') {
+						name = '';
+						if (preview) URL.revokeObjectURL(preview);
+						preview = null;
+					}
+				})}
 			>
 				<div class="add-grid">
 					<div class="field">

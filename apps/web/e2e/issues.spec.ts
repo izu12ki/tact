@@ -1848,6 +1848,31 @@ test('本文の変更履歴は開いたときに差分を取り寄せる', async
 	expect(diffRequests).toBe(1);
 });
 
+test('親課題の候補は欄を使うときに取り、取れなくても番号を入力できる', async ({ page }) => {
+	await login(page, ADMIN);
+	await createProject(page, 'PCAND', '桃システム');
+	await createIssue(page, 'PCAND', '親にする課題');
+	await createIssue(page, 'PCAND', '子にする課題');
+	const parent = page.getByLabel('親課題');
+	const options = page.locator('datalist option');
+
+	const url = /\/getParentCandidates/;
+	await page.route(url, (r) => r.abort());
+	const failed = page.waitForEvent('requestfailed', (r) => url.test(r.url()));
+	await parent.click();
+	await failed;
+	await parent.fill('1');
+	await expect(parent).toHaveValue('1');
+	await expect(options).toHaveCount(0);
+
+	await page.unroute(url);
+	await page.reload();
+	await expect(parent).toBeVisible();
+	await expect(options).toHaveCount(0);
+	await parent.click();
+	await expect(options).toHaveText(['PCAND-1 親にする課題']);
+});
+
 // カスタム絵文字の一覧（getCustomEmojis）は、ピッカーを開いたときと、カスタム絵文字のリアクションを出すときに取る。
 // SvelteKit の query は、呼んだ戻り値（proxy）が GC で消えるとキャッシュから外し、取得中なら届いた値を画面に出さない。
 // 取得中に GC を走らせても、ピッカーとリアクションに出る

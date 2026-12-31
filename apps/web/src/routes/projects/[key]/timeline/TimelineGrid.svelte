@@ -213,7 +213,11 @@
 	}}
 />
 
-<div class="grid-wrap" class:resizing={!!resize} style:--label-w="{labelW}px" style:--day-w={dayW}>
+<div
+	class={['grid-wrap', { resizing: !!resize }]}
+	style:--label-w="{labelW}px"
+	style:--day-w={dayW}
+>
 	<div class="scroller" bind:this={scroller} onscroll={() => syncScroll(scroller, hbar)}>
 		<div class="canvas" bind:this={canvas} style:width="calc({labelW}px + {colW(range.days)})">
 			<div class="head">
@@ -249,11 +253,10 @@
 							onkeydown={resizeKey}
 						></div>
 					</div>
-					<div class="track gridlines" class:fine={!wide}>
+					<div class={['track gridlines', { fine: !wide }]}>
 						{#each cells as c (c.date)}
 							<div
-								class="day"
-								class:off={c.off}
+								class={['day', { off: c.off }]}
 								style:left={colW(c.col)}
 								style:width={colW(1)}
 								data-date={c.date}
@@ -272,7 +275,7 @@
 			</div>
 
 			<div class="body">
-				<div class="overlay gridlines" class:fine={!wide} aria-hidden="true">
+				<div class={['overlay gridlines', { fine: !wide }]} aria-hidden="true">
 					{#each cells as c (c.date)}
 						{#if c.off}
 							<div class="offday" style:left={colW(c.col)} style:width={colW(1)}></div>
@@ -297,13 +300,14 @@
 							</div>
 						{/if}
 						{#each g.items as item (item.id)}
-							{@const dates = shown(item)}
-							{@const span = barSpan(dates, range)}
-							{@const resizable = item.canEdit && !!onsave && span?.kind === 'in'}
-							{@const narrow =
+							{const dates = $derived(shown(item))}
+							{const span = $derived(barSpan(dates, range))}
+							{const resizable = $derived(item.canEdit && !!onsave && span?.kind === 'in')}
+							{const narrow = $derived(
 								span?.kind === 'in' &&
-								(span.endCol - span.startCol + 1) * range.dayWidth < MIN_GRIP_W}
-							<div class="row" class:selected={selected === item.number}>
+									(span.endCol - span.startCol + 1) * range.dayWidth < MIN_GRIP_W
+							)}
+							<div class={['row', { selected: selected === item.number }]}>
 								<div class="name">
 									<a
 										href={href(item)}
@@ -327,15 +331,19 @@
 									{#if span?.kind === 'in'}
 										<a
 											href={href(item)}
-											class="bar"
-											class:editable={item.canEdit && !!onsave}
-											class:dragging={drag?.moved && drag.item.id === item.id}
-											class:done={item.status === DONE_STATUS}
-											class:clip-start={span.clippedStart}
-											class:clip-end={span.clippedEnd}
-											class:open-start={span.missingStart}
-											class:open-end={span.missingDue}
-											class:narrow
+											class={[
+												'bar',
+												{
+													editable: item.canEdit && !!onsave,
+													dragging: drag?.moved && drag.item.id === item.id,
+													done: item.status === DONE_STATUS,
+													'clip-start': span.clippedStart,
+													'clip-end': span.clippedEnd,
+													'open-start': span.missingStart,
+													'open-end': span.missingDue,
+													narrow
+												}
+											]}
 											style:--l={span.startCol}
 											style:--w={span.endCol - span.startCol + 1}
 											style:--c={statusColor(page.data.statuses, item.status)}
@@ -353,8 +361,7 @@
 										{#if resizable && !span.clippedStart}
 											<!-- svelte-ignore a11y_no_static_element_interactions -->
 											<span
-												class="handle start"
-												class:narrow
+												class={['handle start', { narrow }]}
 												data-handle="start"
 												data-number={item.number}
 												style:left={colW(span.startCol)}
@@ -365,8 +372,7 @@
 										{#if resizable && !span.clippedEnd}
 											<!-- svelte-ignore a11y_no_static_element_interactions -->
 											<span
-												class="handle end"
-												class:narrow
+												class={['handle end', { narrow }]}
 												data-handle="end"
 												data-number={item.number}
 												style:left={colW(span.endCol + 1)}

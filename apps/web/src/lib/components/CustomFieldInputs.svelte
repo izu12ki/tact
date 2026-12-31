@@ -29,9 +29,9 @@
 </script>
 
 {#each shownDefs as def (def.id)}
-	{@const id = `custom-field-${def.id}`}
-	{@const value = values[def.id]}
-	{@const mark = def.required ? ' *' : ''}
+	{const id = $derived(`custom-field-${def.id}`)}
+	{const value = $derived(values[def.id])}
+	{const mark = $derived(def.required ? ' *' : '')}
 	<div class="prop-row">
 		{#if def.type === 'radio' || def.type === 'checkbox' || def.type === 'multiSelect'}
 			<span class="prop-label" id={`${id}-label`}>

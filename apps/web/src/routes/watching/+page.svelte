@@ -128,8 +128,8 @@
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.items as i (`${i.projectKey}-${i.number}`)}
-					{@const issueKey = `${i.projectKey}-${i.number}`}
-					{@const assignees = i.assignees.map((u) => u.name).join(m.list_name_separator())}
+					{const issueKey = $derived(`${i.projectKey}-${i.number}`)}
+					{const assignees = $derived(i.assignees.map((u) => u.name).join(m.list_name_separator()))}
 					<div role="row" class={['issue-row', i.unread && 'unread']}>
 						<span role="cell" class="key">
 							{#if i.unread}<span class="unread-dot" role="img" aria-label={m.watching_unread()}
@@ -170,7 +170,7 @@
 						</span>
 						<span role="cell" class="note-cell">
 							{#if editingNote === issueKey}
-								<form method="POST" action="?/note" use:enhance={saveNote} class="note-form">
+								<form method="POST" action="?/note" {@attach enhance(saveNote)} class="note-form">
 									<input type="hidden" name="key" value={i.projectKey} />
 									<input type="hidden" name="number" value={i.number} />
 									<!-- svelte-ignore a11y_autofocus -->
@@ -208,7 +208,7 @@
 							{/if}
 						</span>
 						<span role="cell" class="actions">
-							<form method="POST" action="?/unwatch" use:enhance={unwatch}>
+							<form method="POST" action="?/unwatch" {@attach enhance(unwatch)}>
 								<input type="hidden" name="key" value={i.projectKey} />
 								<input type="hidden" name="number" value={i.number} />
 								<button

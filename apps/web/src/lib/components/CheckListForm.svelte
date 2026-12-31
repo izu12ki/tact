@@ -58,14 +58,13 @@
 <form
 	method="POST"
 	{action}
-	use:enhance={() =>
-		async ({ result, update }) => {
-			if (result.type === 'success') {
-				checked = [];
-				query = '';
-			}
-			await update();
-		}}
+	{@attach enhance(() => async ({ result, update }) => {
+		if (result.type === 'success') {
+			checked = [];
+			query = '';
+		}
+		await update();
+	})}
 	class="grid gap-3"
 >
 	{#each selected as id (id)}<input type="hidden" name="id" value={id} />{/each}

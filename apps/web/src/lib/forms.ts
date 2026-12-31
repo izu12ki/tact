@@ -1,4 +1,4 @@
-// フォームの use:enhance は $app/forms ではなくここから使う（ESLint で $app/forms の enhance を禁止している）
+// フォームの {@attach enhance()} は $app/forms ではなくここから使う（ESLint で $app/forms の enhance を禁止している）
 import { enhance as kitEnhance, type SubmitFunction } from '$app/forms';
 import { m } from './paraglide/messages.js';
 import { derivePasswordKey } from './password-key';
@@ -45,10 +45,8 @@ export function once<S extends Data, F extends Data>(
 }
 
 /** $app/forms の enhance に、送信中の二度押しを無視する処理を足したもの */
-export const enhance = <S extends Data, F extends Data>(
-	form: HTMLFormElement,
-	submit?: SubmitFunction<S, F>
-) => kitEnhance(form, once(submit));
+export const enhance = <S extends Data, F extends Data>(submit?: SubmitFunction<S, F>) =>
+	kitEnhance(once(submit));
 
 type PasswordKeyOptions = {
 	/** ソルトに使うメールアドレス。省略するとフォームの email 欄を使う */

@@ -16,7 +16,7 @@
 	</div>
 	<form
 		method="POST"
-		use:enhance={withPasswordKeys({ fields: [{ name: 'password' }] })}
+		{@attach enhance(withPasswordKeys({ fields: [{ name: 'password' }] }))}
 		class="auth-form"
 	>
 		{#if form?.message}<FormAlert message={form.message} />{/if}

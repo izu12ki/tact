@@ -105,8 +105,8 @@
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.issues as i (`${i.projectKey}-${i.number}`)}
-					{@const base = `/projects/${i.projectKey}`}
-					{@const assignees = i.assignees.map((u) => u.name).join(m.list_name_separator())}
+					{const base = $derived(`/projects/${i.projectKey}`)}
+					{const assignees = $derived(i.assignees.map((u) => u.name).join(m.list_name_separator()))}
 					<div role="row" class="issue-row">
 						<span role="cell" class="key">{i.projectKey}-{i.number}</span>
 						<span role="cell" class="main">

@@ -45,7 +45,7 @@
 
 <svelte:window onpointerdown={closeOnOutside} onkeydown={closeOnEscape} />
 
-<details class="multi" class:disabled bind:this={root}>
+<details class={['multi', { disabled }]} bind:this={root}>
 	<summary
 		class="select"
 		{id}
@@ -70,14 +70,13 @@
 				{/each}
 			</span>
 		{:else}
-			<span id={`${id}-value`} class="truncate" class:text-muted-foreground={!summary}>
+			<span id={`${id}-value`} class={['truncate', { 'text-muted-foreground': !summary }]}>
 				{summary || placeholder}
 			</span>
 		{/if}
 	</summary>
 	<div
-		class="menu"
-		class:above={placement === 'above'}
+		class={['menu', { above: placement === 'above' }]}
 		role="group"
 		aria-labelledby={`${id}-label`}
 	>
