@@ -86,7 +86,7 @@
 
 {#snippet row(n: NotificationItem)}
 	<li>
-		<button type="button" class="notif" class:unread={!n.read} onclick={() => open(n.id)}>
+		<button type="button" class={['notif', { unread: !n.read }]} onclick={() => open(n.id)}>
 			<span class="avatar" style:--c={colorFor(n.actorName)}>{n.actorName[0]}</span>
 			<span class="grid min-w-0 gap-0.5 text-left">
 				<span class="truncate">

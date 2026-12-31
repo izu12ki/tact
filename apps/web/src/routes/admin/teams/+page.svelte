@@ -22,7 +22,7 @@
 		<form
 			method="POST"
 			action="?/create"
-			use:enhance
+			{@attach enhance()}
 			class="grid items-end gap-3"
 			style="grid-template-columns: minmax(0, 1fr) auto"
 		>

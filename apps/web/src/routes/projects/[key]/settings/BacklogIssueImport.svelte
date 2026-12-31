@@ -201,7 +201,7 @@
 	{/if}
 
 	{#if preview}
-		{@const { plan } = preview}
+		{const { plan } = $derived(preview)}
 		<div class="grid gap-4">
 			<p class="m-0 font-medium" data-testid="issue-import-summary">{summary}</p>
 
@@ -390,13 +390,15 @@
 							<span role="columnheader">{m.import_note()}</span>
 						</div>
 						{#each plan.people as person (person.key)}
-							{@const selected = usersById.get(chosen[person.key])}
-							{@const label = person.sameName
-								? m.admin_name_paren({
-										name: person.name,
-										detail: person.samples.join(m.admin_list_sep())
-									})
-								: person.name}
+							{const selected = $derived(usersById.get(chosen[person.key]))}
+							{const label = $derived(
+								person.sameName
+									? m.admin_name_paren({
+											name: person.name,
+											detail: person.samples.join(m.admin_list_sep())
+										})
+									: person.name
+							)}
 							<div role="row" class="row">
 								<span role="cell" class="grid min-w-0">
 									<span class="truncate font-medium">{person.name}</span>

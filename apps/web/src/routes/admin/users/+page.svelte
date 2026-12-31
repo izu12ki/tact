@@ -66,7 +66,7 @@
 			<h2 class="card-title">{m.users_invite_title()}</h2>
 			<p class="card-desc">{m.users_invite_desc()}</p>
 		</div>
-		<form method="POST" action="?/invite" use:enhance={trackInvite} class="grid gap-5">
+		<form method="POST" action="?/invite" {@attach enhance(trackInvite)} class="grid gap-5">
 			<div class="invite-grid">
 				<div class="field">
 					<label class="label" for="invite-email">{m.admin_email()}</label>
@@ -148,7 +148,7 @@
 					<span role="columnheader"><span class="sr-only">{m.admin_actions()}</span></span>
 				</div>
 				{#each data.users as u (u.id)}
-					<div role="row" class:opacity-65={!!u.disabledAt}>
+					<div role="row" class={{ 'opacity-65': !!u.disabledAt }}>
 						<span role="cell" class="truncate font-medium">{u.name}</span>
 						<span role="cell" class="truncate text-[0.8125rem] text-muted-foreground">
 							{u.email}
@@ -179,7 +179,7 @@
 						</span>
 						<span role="cell" class="flex justify-end">
 							{#if u.disabledAt}
-								<form method="POST" action="?/enable" use:enhance>
+								<form method="POST" action="?/enable" {@attach enhance()}>
 									<input type="hidden" name="id" value={u.id} />
 									<button type="submit" class="btn btn-outline btn-sm">{m.users_enable()}</button>
 								</form>
@@ -243,7 +243,7 @@
 						<span class="text-xs text-muted-foreground tabular-nums">
 							{m.users_expires({ date: formatDate(inv.expiresAt) })}
 						</span>
-						<form method="POST" action="?/reissue" use:enhance>
+						<form method="POST" action="?/reissue" {@attach enhance()}>
 							<input type="hidden" name="id" value={inv.id} />
 							<button type="submit" class="btn btn-ghost btn-xs" title={m.admin_reissue_hint()}>
 								{m.admin_reissue()}

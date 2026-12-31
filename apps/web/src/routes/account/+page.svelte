@@ -130,9 +130,11 @@
 		<form
 			method="POST"
 			action="?/updateName"
-			use:enhance={() =>
-				({ update }) =>
-					update({ reset: false })}
+			{@attach enhance(
+				() =>
+					({ update }) =>
+						update({ reset: false })
+			)}
 			class="card"
 		>
 			<div class="card-head">
@@ -181,14 +183,13 @@
 					action="?/setAvatar"
 					enctype="multipart/form-data"
 					class="flex flex-wrap items-end gap-2"
-					use:enhance={() =>
-						async ({ result, update }) => {
-							await update();
-							if (result.type === 'success') {
-								if (avatarPreview) URL.revokeObjectURL(avatarPreview);
-								avatarPreview = null;
-							}
-						}}
+					{@attach enhance(() => async ({ result, update }) => {
+						await update();
+						if (result.type === 'success') {
+							if (avatarPreview) URL.revokeObjectURL(avatarPreview);
+							avatarPreview = null;
+						}
+					})}
 				>
 					<div class="field">
 						<label class="label" for="account-avatar">{m.account_avatar_image()}</label>
@@ -207,7 +208,7 @@
 					</button>
 				</form>
 				{#if data.image}
-					<form method="POST" action="?/removeAvatar" use:enhance>
+					<form method="POST" action="?/removeAvatar" {@attach enhance()}>
 						<button type="submit" class="btn btn-outline">{m.account_avatar_remove()}</button>
 					</form>
 				{/if}
@@ -264,10 +265,12 @@
 		<form
 			method="POST"
 			action="?/changePassword"
-			use:enhance={withPasswordKeys({
-				email: data.user?.email ?? '',
-				fields: [{ name: 'currentPassword' }, { name: 'newPassword' }]
-			})}
+			{@attach enhance(
+				withPasswordKeys({
+					email: data.user?.email ?? '',
+					fields: [{ name: 'currentPassword' }, { name: 'newPassword' }]
+				})
+			)}
 			class="card"
 		>
 			<div class="card-head">
@@ -309,7 +312,7 @@
 			<form
 				method="POST"
 				action={data.email.on ? '?/disableEmail' : '?/enableEmail'}
-				use:enhance
+				{@attach enhance()}
 				class="flex items-center gap-3"
 			>
 				<button
@@ -336,7 +339,7 @@
 			<form
 				method="POST"
 				action={data.slack.linked ? '?/disableSlack' : '?/enableSlack'}
-				use:enhance
+				{@attach enhance()}
 				class="flex items-center gap-3"
 			>
 				<button
@@ -389,7 +392,12 @@
 					{m.account_api_restricted_note()}{#if data.apiKeys.length}{m.account_api_restricted_existing()}{/if}
 				</p>
 			{:else}
-				<form method="POST" action="?/createApiKey" use:enhance class="flex items-end gap-3">
+				<form
+					method="POST"
+					action="?/createApiKey"
+					{@attach enhance()}
+					class="flex items-end gap-3"
+				>
 					<div class="field flex-1">
 						<label class="label" for="api-key-name">{m.account_api_key_name()}</label>
 						<input

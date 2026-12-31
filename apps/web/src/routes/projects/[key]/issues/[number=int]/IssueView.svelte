@@ -889,19 +889,17 @@
 )}
 	<ul class="change-list">
 		{#each items as ch (ch.customFieldId ?? ch.field)}
-			<li class:full={ch.field === 'description'}>
+			<li class={{ full: ch.field === 'description' }}>
 				{#if ch.field === 'description' && ch.from !== null && ch.to !== null}
-					{@const before = ch.from}
-					{@const after = ch.to}
+					{const before = $derived(ch.from)}
+					{const after = $derived(ch.to)}
 					<details
 						class="desc-diff"
 						ontoggle={(e) => (e.currentTarget.open ? openDiffs.add(id) : openDiffs.delete(id))}
 					>
 						<summary>{m.issue_change_description_diff()}</summary>
 						{#if openDiffs.has(id)}
-							{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
-								<DescriptionDiff {before} {after} />
-							{/await}
+							{@render descriptionDiff(before, after)}
 						{/if}
 					</details>
 				{:else if ch.field === 'description' && hasDescriptionDiff}
@@ -912,17 +910,17 @@
 					>
 						<summary>{m.issue_change_description_diff()}</summary>
 						{#if openDiffs.has(id)}
-							{@const diffQuery = getDescriptionDiff({
-								key: projectKey,
-								number,
-								changeId: id,
-								createdAt: createdAt.getTime()
-							})}
+							{const diffQuery = $derived(
+								getDescriptionDiff({
+									key: projectKey,
+									number,
+									changeId: id,
+									createdAt: createdAt.getTime()
+								})
+							)}
 							{#if diffQuery.current}
-								{@const { before, after } = diffQuery.current}
-								{#await import('#lib/components/DescriptionDiff.svelte') then { default: DescriptionDiff }}
-									<DescriptionDiff {before} {after} />
-								{/await}
+								{const { before, after } = $derived(diffQuery.current)}
+								{@render descriptionDiff(before, after)}
 							{:else}
 								<p class="activity-empty" role="status">
 									{diffQuery.error ? m.issue_diff_failed() : m.issue_loading()}
@@ -948,6 +946,20 @@
 			</li>
 		{/each}
 	</ul>
+{/snippet}
+
+<!-- 差分の表示は開いたときに読み込む -->
+{#snippet descriptionDiff(before: string, after: string)}
+	<svelte:boundary>
+		{const { default: DescriptionDiff } = await import('#lib/components/DescriptionDiff.svelte')}
+		<DescriptionDiff {before} {after} />
+		{#snippet pending()}
+			<p class="activity-empty" role="status">{m.issue_loading()}</p>
+		{/snippet}
+		{#snippet failed()}
+			<p class="activity-empty" role="status">{m.issue_diff_failed()}</p>
+		{/snippet}
+	</svelte:boundary>
 {/snippet}
 
 {#snippet attributes()}
@@ -1089,13 +1101,14 @@
 					<!-- 候補はプロジェクトの課題数だけ増えるので、欄を使うときに取る -->
 					<datalist id={`issue-parent-${variant}-options`}>
 						{#if parentOptionsFor === issueKey}
-							{#await getParentCandidates(ref) then candidates}
-								{#each candidates as c (c.number)}
+							<svelte:boundary>
+								{#each await getParentCandidates(ref) as c (c.number)}
 									<option value={String(c.number)}>{projectKey}-{c.number} {c.title}</option>
 								{/each}
-							{:catch}
-								<!-- 候補が出ないだけで、番号の入力はできる -->
-							{/await}
+								{#snippet pending()}{/snippet}
+								<!-- 取れなくても候補が出ないだけで、番号の入力はできる -->
+								{#snippet failed()}{/snippet}
+							</svelte:boundary>
 						{/if}
 					</datalist>
 				</div>
@@ -1221,7 +1234,7 @@
 	</form>
 {/snippet}
 
-<section class="detail" class:sheet={variant === 'sheet'}>
+<section class={['detail', { sheet: variant === 'sheet' }]}>
 	<div class="grid min-w-0 grid-cols-1 gap-6">
 		{#if issue.deletedAt}
 			<div role="status" class="alert">
@@ -1519,7 +1532,7 @@
 					{/if}
 					{#each visibleActivity as e (`${e.kind}-${e.id}`)}
 						{#if e.kind === 'change'}
-							{@const h = e.h}
+							{const h = $derived(e.h)}
 							<article class="entry change" id={`change-${h.id}`}>
 								<span class="avatar" style:--c={colorFor(h.actorName)}>{h.actorName[0]}</span>
 								<div class="entry-main">
@@ -1533,7 +1546,7 @@
 								</div>
 							</article>
 						{:else}
-							{@const c = e.c}
+							{const c = $derived(e.c)}
 							<article class="entry comment" id={`comment-${c.id}`}>
 								<span class="avatar" style:--c={colorFor(c.authorName)}>{c.authorName[0]}</span>
 								<div class="entry-main">
@@ -1587,7 +1600,7 @@
 										</div>
 									</div>
 									{#if editingComment === c.id}
-										{@const edit = updateComment.for(c.id)}
+										{const edit = $derived(updateComment.for(c.id))}
 										<form
 											class="grid gap-2"
 											{@attach submitOnShortcut()}
@@ -1676,9 +1689,7 @@
 			<!-- 下に固定したコメント欄。フォーカスが入ると広がり、コメントと属性の変更を 1 回の「登録」で送る -->
 			<form
 				{...commentForm}
-				class="new-comment"
-				class:open={barOpen}
-				class:wide={barWide}
+				class={['new-comment', { open: barOpen, wide: barWide }]}
 				bind:clientWidth={barWidth}
 				aria-label={m.comment_bar()}
 				bind:this={commentFormEl}

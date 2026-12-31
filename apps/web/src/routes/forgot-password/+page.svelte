@@ -20,7 +20,7 @@
 				<div>{m.auth_forgot_sent()}</div>
 			</div>
 		{:else}
-			<form method="POST" use:enhance class="auth-form">
+			<form method="POST" {@attach enhance()} class="auth-form">
 				{#if form?.message}<FormAlert message={form.message} />{/if}
 				<div class="field">
 					<label class="label" for="email">{m.auth_email()}</label>

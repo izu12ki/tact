@@ -140,7 +140,7 @@
 		method="POST"
 		{action}
 		style="display: contents"
-		use:enhance={() => {
+		{@attach enhance(() => {
 			pending = true;
 			return async ({ result, update }) => {
 				dialog?.close();
@@ -148,7 +148,7 @@
 				onresult?.(result);
 				await update();
 			};
-		}}
+		})}
 	>
 		{@render body()}
 	</form>

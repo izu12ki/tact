@@ -137,15 +137,14 @@
 </script>
 
 {#snippet sortHeader(key: IssueSortKey, label: string)}
-	{@const active = data.sort.key === key}
+	{const active = $derived(data.sort.key === key)}
 	<span
 		role="columnheader"
 		aria-sort={active ? (data.sort.order === 'asc' ? 'ascending' : 'descending') : 'none'}
 	>
 		<a
 			href={sortHref(key)}
-			class="sort"
-			class:active
+			class={['sort', { active }]}
 			data-sveltekit-reset="false"
 			title={m.list_sort_by({ label })}
 		>
@@ -276,7 +275,7 @@
 				</div>
 				<!-- セルの見た目は layout.css の .issue-row の規則で付ける（HTML を小さくするため） -->
 				{#each data.issues as i (i.number)}
-					{@const assignees = i.assignees.map((u) => u.name).join(m.list_name_separator())}
+					{const assignees = $derived(i.assignees.map((u) => u.name).join(m.list_name_separator()))}
 					<div role="row" class="issue-row">
 						{#if bulkMode}
 							<span role="cell" class="pick">

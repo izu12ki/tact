@@ -39,10 +39,12 @@
 		</div>
 		<form
 			method="POST"
-			use:enhance={withPasswordKeys({
-				email: data.invitation.email,
-				fields: [{ name: 'password' }]
-			})}
+			{@attach enhance(
+				withPasswordKeys({
+					email: data.invitation.email,
+					fields: [{ name: 'password' }]
+				})
+			)}
 			class="auth-form"
 		>
 			{#if form?.message}<FormAlert message={form.message} />{/if}

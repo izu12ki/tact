@@ -182,7 +182,7 @@
 	{/if}
 
 	{#if preview}
-		{@const { plan } = preview}
+		{const { plan } = $derived(preview)}
 		<div class="grid gap-4">
 			{#if plan.missingKeys.length > 0}
 				<div class="alert">
@@ -236,8 +236,8 @@
 						<span role="columnheader">{m.import_users_action_col()}</span>
 					</div>
 					{#each plan.rows as row (row.rowNumber)}
-						{@const ok = importable(row)}
-						{@const label = row.name || row.email}
+						{const ok = $derived(importable(row))}
+						{const label = $derived(row.name || row.email)}
 						<div role="row" class={['row', { 'text-muted-foreground': !ok }]}>
 							<span role="cell">
 								<input

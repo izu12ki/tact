@@ -48,7 +48,7 @@
 		<form
 			method="POST"
 			action="?/rename"
-			use:enhance
+			{@attach enhance()}
 			class="grid items-end gap-3"
 			style="grid-template-columns: minmax(0, 1fr) auto"
 		>
@@ -73,7 +73,7 @@
 		</div>
 		<ul class="list">
 			{#each data.members as member (member.id)}
-				<li class="member" class:opacity-65={member.disabled}>
+				<li class={['member', { 'opacity-65': member.disabled }]}>
 					<span class="avatar" style:--c={colorFor(member.name)}>{member.name[0]}</span>
 					<div class="grid min-w-0" style="line-height: 1.3">
 						<span class="font-medium">{member.name}</span>
@@ -95,7 +95,12 @@
 							{#snippet trigger()}{m.admin_remove()}{/snippet}
 						</ConfirmAction>
 					{:else}
-						<form method="POST" action="?/removeMember" use:enhance style="display: contents">
+						<form
+							method="POST"
+							action="?/removeMember"
+							{@attach enhance()}
+							style="display: contents"
+						>
 							<input type="hidden" name="id" value={member.id} />
 							<button type="submit" class="btn btn-outline btn-sm">{m.admin_remove()}</button>
 						</form>

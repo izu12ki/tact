@@ -124,13 +124,12 @@
 
 <form
 	method="POST"
-	use:enhance={() =>
-		async ({ result, update }) => {
-			// 起票できたら（課題の画面へ移る）バックアップを消す。セッションが切れていたときの
-			// ログイン画面へのリダイレクトでは残す（ログインし直した後に復元できるように）
-			if (result.type === 'redirect' && isIssuePage(result.location)) discardBackup();
-			await update();
-		}}
+	{@attach enhance(() => async ({ result, update }) => {
+		// 起票できたら（課題の画面へ移る）バックアップを消す。セッションが切れていたときの
+		// ログイン画面へのリダイレクトでは残す（ログインし直した後に復元できるように）
+		if (result.type === 'redirect' && isIssuePage(result.location)) discardBackup();
+		await update();
+	})}
 	class="grid gap-3"
 	oninput={scheduleBackup}
 	{@attach submitOnShortcut()}

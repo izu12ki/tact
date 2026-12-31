@@ -396,7 +396,7 @@
 	const keepFocus = (e: MouseEvent) => e.preventDefault();
 </script>
 
-<div class="editor" class:compact class:fill style:--rows={minRows}>
+<div class={['editor', { compact, fill }]} style:--rows={minRows}>
 	<textarea
 		bind:this={textarea}
 		bind:value
@@ -450,11 +450,10 @@
 		</span>
 		<span class="fmt" style="flex: 1"></span>
 		{#each tools as t (t.f)}
-			{@const on = rich && active.has(t.f)}
+			{const on = $derived(rich && active.has(t.f))}
 			<button
 				type="button"
-				class="icon-btn fmt"
-				class:active={on}
+				class={['icon-btn fmt', { active: on }]}
 				aria-label={t.label()}
 				title={t.label()}
 				aria-pressed={rich ? on : undefined}
@@ -469,8 +468,7 @@
 		{/if}
 		<button
 			type="button"
-			class="icon-btn md-toggle fmt"
-			class:active={mode === 'source'}
+			class={['icon-btn md-toggle fmt', { active: mode === 'source' }]}
 			aria-label={m.editor_source_mode()}
 			title={uploading ? m.editor_source_mode_uploading() : m.editor_source_mode()}
 			aria-pressed={mode === 'source'}

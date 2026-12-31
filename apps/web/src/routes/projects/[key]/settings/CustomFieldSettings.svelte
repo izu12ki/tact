@@ -116,7 +116,7 @@
 							<form
 								method="POST"
 								action="?/updateCustomField"
-								use:enhance={closeOnSuccess}
+								{@attach enhance(closeOnSuccess)}
 								class="edit-form"
 							>
 								<input type="hidden" name="id" value={f.id} />
@@ -172,7 +172,12 @@
 							: ''}
 					</span>
 					{#if writable}
-						<form method="POST" action="?/moveCustomField" use:enhance class="row-meta flex">
+						<form
+							method="POST"
+							action="?/moveCustomField"
+							{@attach enhance()}
+							class="row-meta flex"
+						>
 							<input type="hidden" name="id" value={f.id} />
 							<button
 								type="submit"
@@ -216,7 +221,7 @@
 		{#if customFields.length >= MAX_CUSTOM_FIELDS}
 			<p class="hint">{m.settings_cf_max({ max: MAX_CUSTOM_FIELDS })}</p>
 		{:else}
-			<form method="POST" action="?/addCustomField" use:enhance={trackAdd} class="grid gap-3">
+			<form method="POST" action="?/addCustomField" {@attach enhance(trackAdd)} class="grid gap-3">
 				<div class="add-head grid items-end gap-3">
 					<div class="field">
 						<label class="label" for="cf-name">{m.settings_cf_name()}</label>

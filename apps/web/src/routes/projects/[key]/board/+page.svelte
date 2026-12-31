@@ -3,7 +3,7 @@
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import { dndzone, type DndEvent } from 'svelte-dnd-action';
-	import type { Attachment } from 'svelte/attachments';
+	import { fromAction, type Attachment } from 'svelte/attachments';
 	import {
 		BOARD_COLUMN_MAX,
 		BOARD_PAGE_SIZE,
@@ -233,13 +233,12 @@
 	{/if}
 
 	<div
-		class="board"
-		class:with-sheet={opened !== null}
+		class={['board', { 'with-sheet': opened !== null }]}
 		style:--columns={board.statuses.length}
 		{@attach fitToViewport}
 	>
 		{#each board.statuses as { key: status, name: stored, color } (status)}
-			{@const name = statusLabel({ key: status, name: stored })}
+			{const name = $derived(statusLabel({ key: status, name: stored }))}
 			<section
 				class="column"
 				style:--c={colorVar(color)}
@@ -252,13 +251,13 @@
 				</h2>
 				<div class="cards">
 					<ul
-						use:dndzone={{
+						{@attach fromAction(dndzone, () => ({
 							items: columns[status],
 							flipDurationMs: 150,
 							type: 'issue',
 							dragDisabled: !!data.project.archivedAt || !data.canChangeStatus || pending,
 							dropTargetStyle: { outline: '2px dashed var(--ring)', outlineOffset: '2px' }
-						}}
+						}))}
 						onconsider={(e) => consider(status, e)}
 						onfinalize={(e) => finalize(status, e)}
 					>
@@ -266,8 +265,7 @@
 							<!-- キーボードではタイトルのリンクから開ける -->
 							<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 							<li
-								class="card-item"
-								class:selected={opened === card.number}
+								class={['card-item', { selected: opened === card.number }]}
 								data-testid={`card-${card.number}`}
 								onclick={(e) => openSheet(e, card)}
 							>
@@ -326,7 +324,7 @@
 														})}
 										</span>
 									</span>
-									<span class="due" class:late={isDueAlert(card.dueDate, status)}>
+									<span class={['due', { late: isDueAlert(card.dueDate, status) }]}>
 										<svg width="12" height="12" aria-hidden="true">
 											<use href="#bi-calendar" />
 										</svg>{formatDue(card.dueDate)}

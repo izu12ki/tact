@@ -51,8 +51,7 @@
 {#snippet option(emoji: string, label: string, img?: string)}
 	<button
 		type="button"
-		class="option"
-		class:on={selected.includes(emoji)}
+		class={['option', { on: selected.includes(emoji) }]}
 		aria-pressed={selected.includes(emoji)}
 		aria-label={label}
 		title={img ? label : undefined}
@@ -66,7 +65,7 @@
 	<summary class="icon-btn" aria-label={m.reaction_add()} title={m.reaction_add()}>
 		<SmilePlus />
 	</summary>
-	<div class="menu" class:end={align === 'end'} role="group" aria-label={m.reaction_group()}>
+	<div class={['menu', { end: align === 'end' }]} role="group" aria-label={m.reaction_group()}>
 		<div class="grid">
 			{#each REACTION_EMOJIS as emoji (emoji)}
 				{@render option(emoji, emoji)}
