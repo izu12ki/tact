@@ -4,6 +4,9 @@ import js from '@eslint/js';
 import svelte from 'eslint-plugin-svelte';
 import { defineConfig, includeIgnoreFile } from 'eslint/config';
 import globals from 'globals';
+// typescript-eslint は TypeScript 7 をまだ受け付けないので、package.json の typescript は 6 の API
+// （@typescript/typescript6）にしている。型チェックは @typescript/native（7.1）で行う（svelte-check --tsgo）。
+// typescript-eslint が 7.1 に対応したら、typescript を 7 に上げて @typescript/native と --tsgo を外す
 import ts from 'typescript-eslint';
 
 const gitignorePath = path.resolve(import.meta.dirname, '.gitignore');
