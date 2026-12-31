@@ -1223,6 +1223,20 @@ test('起票の添付（ドロップ・アップロード中）・ダウンロ�
 	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-start', jstDay(2));
 	await expect(page.getByTestId('bar-2')).toHaveAttribute('data-due', jstDay(4));
 	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(1));
+	// TIMELINE-1 を TIMELINE-2 より後ろへ動かしても、行はその場で入れ替わらない。読み込み直すと開始日の順に並ぶ
+	const rows = () =>
+		page
+			.locator('[data-testid^="bar-"]')
+			.evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
+	expect(await rows()).toEqual(['bar-1', 'bar-2']);
+	const saved1 = savedResponse(page);
+	await dragBy(page, page.getByTestId('bar-1'), 96);
+	await saved1;
+	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(4));
+	expect(await rows()).toEqual(['bar-1', 'bar-2']);
+	await page.reload();
+	await expect(page.getByTestId('bar-1')).toHaveAttribute('data-start', jstDay(4));
+	expect(await rows()).toEqual(['bar-2', 'bar-1']);
 	// グループ切替（なし）
 	await page.getByLabel('グルーピング').selectOption('none');
 	await expect(page).toHaveURL(/group=none/);

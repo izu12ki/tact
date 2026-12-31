@@ -23,5 +23,6 @@ The **Timeline** tab of a project shows issues as bars from their start date to 
 
 - Drag the middle of a bar to shift the start date and due date by the same number of days.
 - Drag the left or right end of a bar to change the start date or the due date. The start date can't go past the due date. You can grab the end from just outside the bar, and hovering over a row shows a line at the ends. You can also stretch one-day bars and short bars in the week view. Issues with only a start date or only a due date can also be stretched from either end. The other end doesn't move, and the missing date is set to the day at that end.
+- Rows are sorted by start date (or due date if there's no start date), earliest first. Changing dates doesn't reorder the rows right away. They're sorted by the new dates the next time you open the page.
 - Press Esc while dragging to cancel.
 - Only people who can edit issues can change dates ([Permissions](/en/reference/permissions/)). Viewers can't move bars. In archived projects, no one can.

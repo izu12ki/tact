@@ -16,6 +16,7 @@
 		groupItems,
 		lastDate,
 		parseView,
+		rememberStarts,
 		timelineArg,
 		viewRange,
 		type Dated,
@@ -57,7 +58,14 @@
 	const me = $derived(
 		timeline.assignees.some((u) => u.id === data.user?.id) ? data.user?.id : undefined
 	);
-	const groups = $derived(groupItems(scheduled, view.group, timeline.milestones));
+	// 行の並びは画面を開いたときの日付で決め、日付を変えても入れ替えない（開き直すと今の日付で並ぶ）
+	const startsOf = $derived.by(() => {
+		void params.key;
+		return rememberStarts();
+	});
+	const groups = $derived(
+		groupItems(scheduled, view.group, timeline.milestones, startsOf(timeline.scheduled))
+	);
 	// 最後の期限日の課題まで右に広げる
 	const range = $derived(viewRange(view.from, view.scale, lastDate(scheduled)));
 	// 日付のない課題は課題一覧で見る。タイムラインの絞り込みを引き継ぐ（ステータスが「すべて」なら一覧の既定の完了以外）
